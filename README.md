@@ -15,7 +15,7 @@ Install as `Interface/AddOns/TyGear`. Disable AutoGear while using TyGear — bo
 
 ## What to expect
 
-- Main-spec rolling is unchanged: NEED on main-spec upgrades, GREED otherwise. BoP blues/epics stay checkboxes. Green gear, BoE blues, and BoE epics each use one menu: **Need if upgrade** (NEED on upgrades; otherwise leave the roll to you), **Always Need**, or **Don't roll**. Non-gear greens follow **Roll on non-gear loot**. Soul-binding confirmation uses the same BoP and BoE split for blues and epics. Lower rarities stay one checkbox. An equip-bind prompt whose bind type is not BoP uses the BoE checkbox.
+- Main-spec rolling is unchanged: NEED on main-spec upgrades, GREED otherwise. BoP blues/epics stay checkboxes. Green gear, BoE blues, and BoE epics each use one menu: **Need if upgrade** (NEED on upgrades; otherwise leave the roll to you), **Always Need**, or **Don't roll**. Non-gear greens follow **Roll greed on non-gear loot**. Soul-binding confirmation for greens is one checkbox; blues and epics use the same BoP and BoE split. An equip-bind prompt whose bind type is not BoP uses the BoE checkbox. White gear vendor selling is one menu: **Don't sell**, **Unsuitable only**, or **All white gear**.
 - With **Secondary specialization** enabled, if a drop is not a main-spec upgrade TyGear scores it with the secondary weights against gear in your bags. When the drop beats your bag gear for that slot, it waits until everyone else greeds (or the roll is almost over), then NEEDs; if anyone else NEEDs, it greeds instead.
 - Upgrades found in combat are equipped when combat ends.
 - Bag items TyGear considers upgrades are marked in Baganator when TyGear is chosen as the upgrade source there (same idea as choosing TyGear as the junk source for vendor-sell items).
@@ -25,7 +25,7 @@ Install as `Interface/AddOns/TyGear`. Disable AutoGear while using TyGear — bo
 - Items you always want to **GREED** (for example a BoE you want for the auction house instead of needing) go on the **Greed List** tab. The Need List wins if an item is on both.
 - Weapons your class can never learn are skipped (no roll). Weapons the class can learn but you have not trained yet are still rolled on — need when they are an upgrade — and show a score with "(won't equip)" until the skill is learned. They are not equipped until then.
 - Mounts and crafting patterns are never rolled on automatically.
-- **Roll on non-gear loot** is off by default. If you turn it on, TyGear greeds non-upgrade loot (including crafting reagents). Need-list and greed-list items still roll even when that option is off.
+- **Roll greed on non-gear loot** is off by default. If you turn it on, TyGear greeds non-gear loot (including crafting reagents). Need-list and greed-list items still roll even when that option is off.
 
 ## Commands
 
