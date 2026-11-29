@@ -102,7 +102,7 @@ eq(env.TyGearBoERollModeForItem({ rarity = 3, bop = 1 }, db), nil, "BoP blue has
 eq(env.TyGearBoERollModeForItem({ rarity = 4, boe = 1 }, db), "evaluate", "BoE epic uses its roll menu")
 eq(env.TyGearShouldAlwaysNeedByRollMode({ rarity = 3, boe = 1 }, db), true, "Always Need is only the need mode")
 eq(env.TyGearShouldAlwaysNeedByRollMode({ rarity = 2, isGear = 1 }, db), false, "green Need if upgrade is not Always Need")
-eq(env.TyGearShouldLeaveNonUpgradeByRollMode({ rarity = 2, isGear = 1 }, db), true, "green Need if upgrade leaves non-upgrades alone")
+eq(env.TyGearShouldLeaveNonUpgradeByRollMode({ rarity = 2, isGear = 1 }, db), false, "green Need if upgrade greeds non-upgrades")
 eq(env.TyGearShouldLeaveNonUpgradeByRollMode({ rarity = 4, boe = 1 }, db), true, "BoE Need if upgrade leaves non-upgrades alone")
 eq(env.TyGearShouldLeaveNonUpgradeByRollMode({ rarity = 3, boe = 1 }, db), false, "Always Need does not leave non-upgrades alone")
 eq(env.TyGearBoERollModeAutoRolls("evaluate"), true, "Need if upgrade still auto-rolls upgrades")
