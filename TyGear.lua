@@ -1119,6 +1119,7 @@ function TyGearMigrateBindRollOptions()
 			TyGearDB[modeKey] = TyGearNormalizeBoERollMode(mode)
 		end
 	end
+	foldBoEAutoRoll("AutoRollOnGreens", "GreenRollMode")
 	foldBoEAutoRoll("AutoRollOnBoEBlues", "BoEBlueRollMode")
 	foldBoEAutoRoll("AutoRollOnBoEEpics", "BoEEpicRollMode")
 end
@@ -1157,26 +1158,44 @@ function TyGearBoERollModeAutoRolls(mode)
 	return mode == TyGearBoERollModeEvaluate or mode == TyGearBoERollModeNeed
 end
 
--- BoE blues and BoE epics use a three-way menu. A BoP item, or a BoE of another rarity, returns nil.
-function TyGearBoERollModeForItem(rollItemInfo, db)
+-- Green gear, BoE blues, and BoE epics use the three-way menu. Other loot returns nil.
+function TyGearGearRollModeForItem(rollItemInfo, db)
 	db = db or TyGearDB
-	if not rollItemInfo or type(db) ~= "table" or not rollItemInfo.boe then return end
-	if rollItemInfo.rarity == 3 then
-		return TyGearNormalizeBoERollMode(db.BoEBlueRollMode)
+	if not rollItemInfo or type(db) ~= "table" then return end
+	if rollItemInfo.isGear and rollItemInfo.rarity == 2 then
+		return TyGearNormalizeBoERollMode(db.GreenRollMode)
 	end
-	if rollItemInfo.rarity == 4 then
-		return TyGearNormalizeBoERollMode(db.BoEEpicRollMode)
+	if rollItemInfo.boe then
+		if rollItemInfo.rarity == 3 then
+			return TyGearNormalizeBoERollMode(db.BoEBlueRollMode)
+		end
+		if rollItemInfo.rarity == 4 then
+			return TyGearNormalizeBoERollMode(db.BoEEpicRollMode)
+		end
 	end
+end
+
+function TyGearBoERollModeForItem(rollItemInfo, db)
+	if not rollItemInfo or not rollItemInfo.boe then return end
+	return TyGearGearRollModeForItem(rollItemInfo, db)
+end
+
+function TyGearShouldAlwaysNeedByRollMode(rollItemInfo, db)
+	return TyGearGearRollModeForItem(rollItemInfo, db) == TyGearBoERollModeNeed
 end
 
 function TyGearShouldAlwaysNeedBoE(rollItemInfo, db)
-	return TyGearBoERollModeForItem(rollItemInfo, db) == TyGearBoERollModeNeed
+	return TyGearShouldAlwaysNeedByRollMode(rollItemInfo, db)
 end
 
--- Need if upgrade NEEDs upgrades only. When the BoE is not an upgrade, leave the roll open
+-- Need if upgrade NEEDs upgrades only. When the item is not an upgrade, leave the roll open
 -- instead of greeding or passing.
+function TyGearShouldLeaveNonUpgradeByRollMode(rollItemInfo, db)
+	return TyGearGearRollModeForItem(rollItemInfo, db) == TyGearBoERollModeEvaluate
+end
+
 function TyGearShouldLeaveBoENonUpgradeRoll(rollItemInfo, db)
-	return TyGearBoERollModeForItem(rollItemInfo, db) == TyGearBoERollModeEvaluate
+	return TyGearShouldLeaveNonUpgradeByRollMode(rollItemInfo, db)
 end
 
 -- Equip-bind confirmation. Blues and epics follow BoP vs BoE. Anything else uses the
@@ -8137,15 +8156,20 @@ local function optionsSetup(optionsMenu)
 			row.infoButton = info
 			measureDropdownRow()
 			tyGearAttachBlockRowHover(row, dropDown, info)
+			local function isLootRollModeOption()
+				return v["option"] == "GreenRollMode"
+					or v["option"] == "BoEBlueRollMode"
+					or v["option"] == "BoEEpicRollMode"
+			end
 			local function currentDropdownValue()
 				local value = TyGearSettingsTable(v["option"])[v["option"]]
-				if v["option"] == "BoEBlueRollMode" or v["option"] == "BoEEpicRollMode" then
+				if isLootRollModeOption() then
 					return TyGearNormalizeBoERollMode(value)
 				end
 				return value
 			end
 			local function valueIsSelected(value)
-				if v["option"] == "BoEBlueRollMode" or v["option"] == "BoEEpicRollMode" then
+				if isLootRollModeOption() then
 					return TyGearBoERollModeIsSelected(currentDropdownValue(), value)
 				end
 				return currentDropdownValue() == value
@@ -8157,7 +8181,7 @@ local function optionsSetup(optionsMenu)
 						return
 					end
 				end
-				if v["option"] == "BoEBlueRollMode" or v["option"] == "BoEEpicRollMode" then
+				if isLootRollModeOption() then
 					value = TyGearNormalizeBoERollMode(value)
 				end
 				TyGearSettingsTable(v["option"])[v["option"]] = value
@@ -8205,7 +8229,7 @@ local function optionsSetup(optionsMenu)
 			end
 			frame[i] = row
 			optionsPage:AddBlockRow(frame[i])
-			if v["option"] == "BoEBlueRollMode" or v["option"] == "BoEEpicRollMode" then
+			if v["option"] == "GreenRollMode" or v["option"] == "BoEBlueRollMode" or v["option"] == "BoEEpicRollMode" then
 				_G["TyGearToggle"..v["option"]] = function(force)
 					local lowered = type(force) == "string" and string.lower(force) or nil
 					local mode
@@ -9488,7 +9512,7 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 		--default values for variables saved between sessions
 		TyGearDBDefaults = {
 			Enabled = true,
-			AutoRollOnGreens = true,
+			GreenRollMode = TyGearBoERollModeEvaluate,
 			AutoRollOnBoPBlues = true,
 			BoEBlueRollMode = TyGearBoERollModeOff,
 			AutoRollOnBoPEpics = false,
@@ -9568,16 +9592,15 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["toggleDescriptionFalse"] = L["The upgrade equipped sound is now disabled."]
 			},
 			{
-				["option"] = "AutoRollOnGreens",
+				["option"] = "GreenRollMode",
 				["tab"] = L["Loot"],
 				["section"] = L["Rolling"],
-				["cliCommands"] = { "rollgreens", "rollongreens", "lootgreens", "roll", "loot", "rolling" },
-				["cliTrue"] = { "enable", "on", "start" },
-				["cliFalse"] = { "disable", "off", "stop" },
-				["label"] = L["Automatically roll on greens"],
-				["description"] = L["Automatically roll on group loot of green rarity, depending on internal stat weights.  If this is disabled, TyGear will still evaluate these loot rolls and print its evaluation if verbosity is set to 1 (%s) or higher."]:format(TyGearGetAllowedVerbosityName(1)),
-				["toggleDescriptionTrue"] = L["Automatically rolling on loot of green rarity is now enabled."],
-				["toggleDescriptionFalse"] = L["Automatically rolling on loot of green rarity is now disabled.  TyGear will still try to equip gear received through other means, but you will have to roll on this loot manually."]
+				["dropdown"] = true,
+				["options"] = TyGearBoERollModeChoices,
+				["dropdownWidth"] = 180,
+				["cliCommands"] = { "greengearroll", "rollgreens", "rollongreens", "lootgreens", "roll", "loot", "rolling" },
+				["label"] = L["Green gear roll"],
+				["description"] = L["How to handle group loot of green rarity gear.  Need if upgrade rolls NEED when the item is an upgrade, and otherwise leaves the roll to you.  Always Need rolls NEED even when it is not an upgrade.  Don't roll leaves every green gear roll to you.  Non-gear greens follow Roll on non-gear loot.  TyGear still evaluates these rolls and prints its evaluation if verbosity is set to 1 (%s) or higher.  The Greed List, Need List, and Never auto-need still win."]:format(TyGearGetAllowedVerbosityName(1))
 			},
 			{
 				["option"] = "AutoRollOnBoPBlues",
@@ -10238,7 +10261,7 @@ function TyGearPrintHelp()
 	TyGearPrint("TyGear:    '/tg spec': get name of current talent specialization", 0)
 	TyGearPrint("TyGear:    '/tg [gear/toggle]/[enable/on/start]/[disable/off/stop]': toggle automatic gearing", 0)
 	TyGearPrint("TyGear:    '/tg chime [enable/on/start]/[disable/off/stop]': toggle the sound played when an upgrade is equipped", 0)
-	TyGearPrint("TyGear:    '/tg roll [enable/on/start]/[disable/off/stop]': toggle automatic loot rolling", 0)
+	TyGearPrint("TyGear:    '/tg roll [upgrade/need/off]: set or cycle green gear roll (Need if upgrade / Always Need / Don't roll)", 0)
 	TyGearPrint("TyGear:    '/tg bind [enable/on/start]/[disable/off/stop]': toggle automatic soul-binding confirmation", 0)
 	TyGearPrint("TyGear:    '/tg neverneed [enable/on/start]/[disable/off/stop]': toggle preventing automatically rolling NEED", 0)
 	TyGearPrint("TyGear:    '/tg tooltip [toggle/show/hide]': toggle showing score in item tooltips", 0)
@@ -10672,8 +10695,12 @@ function TyGearAutoRollEnabledForItem(rollItemInfo)
 	if not rollItemInfo or not TyGearDB then return false end
 	local rarity = rollItemInfo.rarity
 	if rarity == nil then return false end
-	if rarity < 3 then
-		return TyGearDB.AutoRollOnGreens == true
+	if rarity == 2 then
+		if rollItemInfo.isGear then
+			return TyGearBoERollModeAutoRolls(TyGearDB.GreenRollMode)
+		end
+		-- Non-gear greens only auto-roll when "Roll on non-gear loot" is on.
+		return TyGearDB.RollOnNonGearLoot == true
 	elseif rarity == 3 then
 		if rollItemInfo.boe then
 			return TyGearBoERollModeAutoRolls(TyGearDB.BoEBlueRollMode)
@@ -10803,8 +10830,8 @@ function TyGearDecideRoll(link, lootRollID)
 			return nil, rollItemInfo, reason
 		end
 		local wouldNeed = onNeedList or ((not onGreedList) and TyGearConsiderAllItems(lootRollItemID, rollItemInfo, true))
-		-- Always Need skips the upgrade test for this BoE, but not an explicit greed-list item.
-		local alwaysNeedBoE = (not onNeedList) and (not onGreedList) and TyGearShouldAlwaysNeedBoE(rollItemInfo)
+		-- Always Need skips the upgrade test for green gear / BoE menus, but not an explicit greed-list item.
+		local alwaysNeedByMode = (not onNeedList) and (not onGreedList) and TyGearShouldAlwaysNeedByRollMode(rollItemInfo)
 		if (not onNeedList) and (not onGreedList) and TyGearAllValidGearSlotsProtected(rollItemInfo) then
 			TyGearPrint("TyGear: "..(rollItemInfo.link or link).." only fits ignored slots, so not rolling.", 1)
 			return nil, rollItemInfo, reason
@@ -10817,12 +10844,12 @@ function TyGearDecideRoll(link, lootRollID)
 			--local rollDecision is nil, so no roll
 		elseif onGreedList then
 			rollDecision = 2 --greed; explicit greed-list items always greed
-		elseif (wouldNeed or alwaysNeedBoE) and canNeed then
+		elseif (wouldNeed or alwaysNeedByMode) and canNeed then
 			if onNeedList then
 				rollDecision = 1 --need; explicit need-list items always need when possible
-			elseif alwaysNeedBoE and (not wouldNeed) then
-				rollDecision = 1 --need; BoE menu is Always Need, even when it is not an upgrade
-				TyGearPrint("TyGear: "..(rollItemInfo.link or link).." is not an upgrade. BoE rolling is set to Always Need, so the roll is "..GREEN_FONT_COLOR_CODE.."NEED"..FONT_COLOR_CODE_CLOSE..".", 1)
+			elseif alwaysNeedByMode and (not wouldNeed) then
+				rollDecision = 1 --need; menu is Always Need, even when it is not an upgrade
+				TyGearPrint("TyGear: "..(rollItemInfo.link or link).." is not an upgrade. Rolling is set to Always Need, so the roll is "..GREEN_FONT_COLOR_CODE.."NEED"..FONT_COLOR_CODE_CLOSE..".", 1)
 			elseif rollItemInfo.Within5levels or rollItemInfo.rollDespiteMissingWeaponSkill or (not rollItemInfo.unusable) then
 				local maxNumberOfCopiesAllowedToNeed = rollItemInfo.unique and 1
 					or rollItemInfo.numEquippable
@@ -10844,12 +10871,12 @@ function TyGearDecideRoll(link, lootRollID)
 			and TyGearIsSecondarySpecActive()
 			and TyGearIsSecondaryBagUpgrade(rollItemInfo) then
 				waitForOffspec = true
-			elseif (not wouldNeed) and (not alwaysNeedBoE) and TyGearShouldLeaveBoENonUpgradeRoll(rollItemInfo) then
-				-- BoE Need if upgrade: not an upgrade, so do not greed or pass automatically.
-				TyGearPrint("TyGear: "..(rollItemInfo.link or link).." is not an upgrade. BoE rolling is set to Need if upgrade, so leaving the roll for you.", 1)
+			elseif (not wouldNeed) and (not alwaysNeedByMode) and TyGearShouldLeaveNonUpgradeByRollMode(rollItemInfo) then
+				-- Need if upgrade: not an upgrade, so do not greed or pass automatically.
+				TyGearPrint("TyGear: "..(rollItemInfo.link or link).." is not an upgrade. Rolling is set to Need if upgrade, so leaving the roll for you.", 1)
 			else
 				rollDecision = 2 --greed
-				if ((wouldNeed or alwaysNeedBoE) and not canNeed) then
+				if ((wouldNeed or alwaysNeedByMode) and not canNeed) then
 					TyGearPrint("TyGear: Would roll NEED, but NEED is not an option for "..rollItemInfo.link..".", 1)
 				end
 			end

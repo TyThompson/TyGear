@@ -58,7 +58,17 @@ env.TyGearDB = {
 env.TyGearMigrateBindRollOptions()
 eq(env.TyGearDB.BoEBlueRollMode, "off", "disabled checkbox wins over a stored Always Need mode")
 
+env.TyGearDB = { AutoRollOnGreens = true }
+env.TyGearMigrateBindRollOptions()
+eq(env.TyGearDB.AutoRollOnGreens, nil, "green checkbox key is cleared")
+eq(env.TyGearDB.GreenRollMode, "evaluate", "enabled green checkbox becomes Need if upgrade")
+
+env.TyGearDB = { AutoRollOnGreens = false, GreenRollMode = "need" }
+env.TyGearMigrateBindRollOptions()
+eq(env.TyGearDB.GreenRollMode, "off", "disabled green checkbox becomes Don't roll")
+
 local db = {
+	GreenRollMode = "evaluate",
 	BoEBlueRollMode = "need",
 	BoEEpicRollMode = "evaluate",
 	AutoConfirmBinding = true,
@@ -67,13 +77,16 @@ local db = {
 	AutoConfirmBindingBoPEpics = true,
 	AutoConfirmBindingBoEEpics = false,
 }
+eq(env.TyGearGearRollModeForItem({ rarity = 2, isGear = 1 }, db), "evaluate", "green gear uses its roll menu")
+eq(env.TyGearGearRollModeForItem({ rarity = 2 }, db), nil, "non-gear greens have no gear roll menu")
 eq(env.TyGearBoERollModeForItem({ rarity = 3, boe = 1 }, db), "need", "BoE blue uses its roll menu")
 eq(env.TyGearBoERollModeForItem({ rarity = 3, bop = 1 }, db), nil, "BoP blue has no roll menu")
 eq(env.TyGearBoERollModeForItem({ rarity = 4, boe = 1 }, db), "evaluate", "BoE epic uses its roll menu")
-eq(env.TyGearShouldAlwaysNeedBoE({ rarity = 3, boe = 1 }, db), true, "Always Need is only the need mode")
-eq(env.TyGearShouldAlwaysNeedBoE({ rarity = 4, boe = 1 }, db), false, "Need if upgrade is not Always Need")
-eq(env.TyGearShouldLeaveBoENonUpgradeRoll({ rarity = 4, boe = 1 }, db), true, "Need if upgrade leaves non-upgrades alone")
-eq(env.TyGearShouldLeaveBoENonUpgradeRoll({ rarity = 3, boe = 1 }, db), false, "Always Need does not leave non-upgrades alone")
+eq(env.TyGearShouldAlwaysNeedByRollMode({ rarity = 3, boe = 1 }, db), true, "Always Need is only the need mode")
+eq(env.TyGearShouldAlwaysNeedByRollMode({ rarity = 2, isGear = 1 }, db), false, "green Need if upgrade is not Always Need")
+eq(env.TyGearShouldLeaveNonUpgradeByRollMode({ rarity = 2, isGear = 1 }, db), true, "green Need if upgrade leaves non-upgrades alone")
+eq(env.TyGearShouldLeaveNonUpgradeByRollMode({ rarity = 4, boe = 1 }, db), true, "BoE Need if upgrade leaves non-upgrades alone")
+eq(env.TyGearShouldLeaveNonUpgradeByRollMode({ rarity = 3, boe = 1 }, db), false, "Always Need does not leave non-upgrades alone")
 eq(env.TyGearBoERollModeAutoRolls("evaluate"), true, "Need if upgrade still auto-rolls upgrades")
 eq(env.TyGearBoERollModeAutoRolls("need"), true, "Always Need still auto-rolls")
 eq(env.TyGearBoERollModeAutoRolls("off"), false, "Don't roll disables auto-roll")
