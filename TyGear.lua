@@ -1198,13 +1198,15 @@ function TyGearShouldLeaveBoENonUpgradeRoll(rollItemInfo, db)
 	return TyGearShouldLeaveNonUpgradeByRollMode(rollItemInfo, db)
 end
 
--- Equip-bind confirmation. Blues and epics follow BoP vs BoE. Anything else uses the
--- single lower-rarity toggle. Unknown bind type uses the BoE checkbox: this dialog
--- is the "binds when equipped" prompt.
+-- Equip-bind confirmation. Greens use one toggle. Blues and epics follow BoP vs BoE.
+-- Unknown bind type on blue/epic uses the BoE checkbox: this dialog is the "binds when equipped" prompt.
 function TyGearShouldAutoConfirmBinding(rarity, boe, bop, db)
 	db = db or TyGearDB
 	if type(db) ~= "table" or rarity == nil then return false end
 	local useBoP = bop and not boe
+	if rarity == 2 then
+		return db.AutoConfirmBindingGreens == true
+	end
 	if rarity == 3 then
 		if useBoP then return db.AutoConfirmBindingBoPBlues == true end
 		return db.AutoConfirmBindingBoEBlues == true
@@ -1213,9 +1215,95 @@ function TyGearShouldAutoConfirmBinding(rarity, boe, bop, db)
 		if useBoP then return db.AutoConfirmBindingBoPEpics == true end
 		return db.AutoConfirmBindingBoEEpics == true
 	end
-	return db.AutoConfirmBinding == true
+	return false
 end
 -- tygear-bindroll:end
+
+-- tygear-whitesell:begin
+TyGearWhiteGearSellOff = "off"
+TyGearWhiteGearSellUnsuitable = "unsuitable"
+TyGearWhiteGearSellAll = "all"
+
+-- AutoSellUnsuitableWhites / AutoSellAllWhiteGear fold into WhiteGearSellMode.
+-- AutoConfirmBinding becomes AutoConfirmBindingGreens (greens only).
+function TyGearMigrateVendorAndBindingOptions()
+	if type(TyGearDB) ~= "table" then return end
+	if TyGearDB.AutoConfirmBinding ~= nil then
+		if TyGearDB.AutoConfirmBindingGreens == nil then
+			TyGearDB.AutoConfirmBindingGreens = TyGearDB.AutoConfirmBinding
+		end
+		TyGearDB.AutoConfirmBinding = nil
+	end
+	if TyGearDB.WhiteGearSellMode == nil then
+		if TyGearDB.AutoSellAllWhiteGear == true then
+			TyGearDB.WhiteGearSellMode = TyGearWhiteGearSellAll
+		elseif TyGearDB.AutoSellUnsuitableWhites == true then
+			TyGearDB.WhiteGearSellMode = TyGearWhiteGearSellUnsuitable
+		elseif TyGearDB.AutoSellAllWhiteGear ~= nil or TyGearDB.AutoSellUnsuitableWhites ~= nil then
+			TyGearDB.WhiteGearSellMode = TyGearWhiteGearSellOff
+		end
+	else
+		TyGearDB.WhiteGearSellMode = TyGearNormalizeWhiteGearSellMode(TyGearDB.WhiteGearSellMode)
+	end
+	TyGearDB.AutoSellAllWhiteGear = nil
+	TyGearDB.AutoSellUnsuitableWhites = nil
+end
+
+function TyGearNormalizeWhiteGearSellMode(mode)
+	if mode == TyGearWhiteGearSellOff or mode == TyGearWhiteGearSellUnsuitable or mode == TyGearWhiteGearSellAll then
+		return mode
+	end
+	if type(mode) == "string" then
+		local lowered = string.lower(mode)
+		if lowered == "all" or lowered == "all white gear" or lowered == "allwhite" then
+			return TyGearWhiteGearSellAll
+		end
+		if lowered == "unsuitable" or lowered == "unsuitable only" or lowered == "unsuitableonly" then
+			return TyGearWhiteGearSellUnsuitable
+		end
+		if lowered == "off" or lowered == "none" or lowered == "don't sell" or lowered == "dont sell" or lowered == "do not sell" then
+			return TyGearWhiteGearSellOff
+		end
+		if L then
+			if mode == L["All white gear"] then return TyGearWhiteGearSellAll end
+			if mode == L["Unsuitable only"] then return TyGearWhiteGearSellUnsuitable end
+			if mode == L["Don't sell"] then return TyGearWhiteGearSellOff end
+		end
+	end
+	return TyGearWhiteGearSellOff
+end
+
+function TyGearWhiteGearSellModeIsSelected(current, value)
+	return TyGearNormalizeWhiteGearSellMode(current) == TyGearNormalizeWhiteGearSellMode(value)
+end
+
+function TyGearWhiteGearSellModeSells(mode)
+	mode = TyGearNormalizeWhiteGearSellMode(mode)
+	return mode == TyGearWhiteGearSellUnsuitable or mode == TyGearWhiteGearSellAll
+end
+
+function TyGearWhiteGearSellModeSellsAll(mode)
+	return TyGearNormalizeWhiteGearSellMode(mode) == TyGearWhiteGearSellAll
+end
+-- tygear-whitesell:end
+
+function TyGearWhiteGearSellModeChoices()
+	return {
+		{ ["value"] = TyGearWhiteGearSellOff, ["label"] = L["Don't sell"] },
+		{ ["value"] = TyGearWhiteGearSellUnsuitable, ["label"] = L["Unsuitable only"] },
+		{ ["value"] = TyGearWhiteGearSellAll, ["label"] = L["All white gear"] },
+	}
+end
+
+function TyGearWhiteGearSellModeLabel(mode)
+	mode = TyGearNormalizeWhiteGearSellMode(mode)
+	for _, entry in ipairs(TyGearWhiteGearSellModeChoices()) do
+		if entry["value"] == mode then
+			return entry["label"]
+		end
+	end
+	return mode
+end
 
 function TyGearBoERollModeChoices()
 	return {
@@ -8161,16 +8249,25 @@ local function optionsSetup(optionsMenu)
 					or v["option"] == "BoEBlueRollMode"
 					or v["option"] == "BoEEpicRollMode"
 			end
+			local function isWhiteGearSellModeOption()
+				return v["option"] == "WhiteGearSellMode"
+			end
 			local function currentDropdownValue()
 				local value = TyGearSettingsTable(v["option"])[v["option"]]
 				if isLootRollModeOption() then
 					return TyGearNormalizeBoERollMode(value)
+				end
+				if isWhiteGearSellModeOption() then
+					return TyGearNormalizeWhiteGearSellMode(value)
 				end
 				return value
 			end
 			local function valueIsSelected(value)
 				if isLootRollModeOption() then
 					return TyGearBoERollModeIsSelected(currentDropdownValue(), value)
+				end
+				if isWhiteGearSellModeOption() then
+					return TyGearWhiteGearSellModeIsSelected(currentDropdownValue(), value)
 				end
 				return currentDropdownValue() == value
 			end
@@ -8183,6 +8280,8 @@ local function optionsSetup(optionsMenu)
 				end
 				if isLootRollModeOption() then
 					value = TyGearNormalizeBoERollMode(value)
+				elseif isWhiteGearSellModeOption() then
+					value = TyGearNormalizeWhiteGearSellMode(value)
 				end
 				TyGearSettingsTable(v["option"])[v["option"]] = value
 				setDropdownText(self, labelForValue(value))
@@ -8252,6 +8351,47 @@ local function optionsSetup(optionsMenu)
 					end
 					dropDown:SetValue(mode)
 					TyGearPrint("TyGear: "..v["label"].." is now "..TyGearBoERollModeLabel(mode)..".", 0)
+				end
+				if v["cliCommands"] then
+					hooksecurefunc(SlashCmdList, "TyGear", function(msg, ...)
+						local command = nil
+						local force = nil
+						for _, w in ipairs(v["cliCommands"]) do
+							if param1 == w then
+								command = v["option"]
+								shouldPrintHelp = false
+								force = param2
+								break
+							end
+						end
+						if command then _G["TyGearToggle"..command](force) end
+					end)
+				end
+				return
+			end
+			if v["option"] == "WhiteGearSellMode" then
+				_G["TyGearToggle"..v["option"]] = function(force)
+					local lowered = type(force) == "string" and string.lower(force) or nil
+					local mode
+					if force == false or lowered == "off" or lowered == "none" or lowered == "dont" or lowered == "don't" or lowered == "disable" then
+						mode = TyGearWhiteGearSellOff
+					elseif force == true or lowered == "all" or lowered == "allwhite" or lowered == "all white gear" then
+						mode = TyGearWhiteGearSellAll
+					elseif lowered == "unsuitable" or lowered == "unsuitableonly" or lowered == "unsuitable only" then
+						mode = TyGearWhiteGearSellUnsuitable
+					else
+						local current = TyGearNormalizeWhiteGearSellMode(TyGearSettingsTable(v["option"])[v["option"]])
+						local order = { TyGearWhiteGearSellOff, TyGearWhiteGearSellUnsuitable, TyGearWhiteGearSellAll }
+						mode = order[1]
+						for i, candidate in ipairs(order) do
+							if candidate == current then
+								mode = order[(i % #order) + 1]
+								break
+							end
+						end
+					end
+					dropDown:SetValue(mode)
+					TyGearPrint("TyGear: "..v["label"].." is now "..TyGearWhiteGearSellModeLabel(mode)..".", 0)
 				end
 				if v["cliCommands"] then
 					hooksecurefunc(SlashCmdList, "TyGear", function(msg, ...)
@@ -9519,7 +9659,7 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 			BoEEpicRollMode = TyGearBoERollModeOff,
 			RollOnNonGearLoot = not IS_WOW_FOREVER, --off on WoW Forever: leave non-gear loot rolls to the player
 			NeverAutoNeed = false,
-			AutoConfirmBinding = true,
+			AutoConfirmBindingGreens = true,
 			AutoConfirmBindingBoPBlues = false,
 			AutoConfirmBindingBoEBlues = false,
 			AutoConfirmBindingBoPEpics = false,
@@ -9537,8 +9677,7 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 			GreedList = "",
 			KeepKeeperTahultPetItems = true,
 			KeepUnboundGreyGear = false,
-			AutoSellUnsuitableWhites = false,
-			AutoSellAllWhiteGear = false,
+			WhiteGearSellMode = TyGearWhiteGearSellOff,
 			-- Forever defaults to MythicSim EP weights; Pawn remains the optional fallback / alternate system.
 			StatWeightSystem = TyGearStatWeightSystemMythicSim,
 			UsePawn = false, -- kept in sync with StatWeightSystem for older saved-variable readers and slash commands
@@ -9551,6 +9690,7 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 
 		TyGearMigrateAutoLootRoll()
 		TyGearMigrateBindRollOptions()
+		TyGearMigrateVendorAndBindingOptions()
 		TyGearInitializeDB(TyGearDBDefaults)
 		TyGearMigrateStatWeightSystem()
 		TyGearEnsureForeverLevelingBISOnChanged()
@@ -9600,7 +9740,7 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["dropdownWidth"] = 180,
 				["cliCommands"] = { "greengearroll", "rollgreens", "rollongreens", "lootgreens", "roll", "loot", "rolling" },
 				["label"] = L["Green gear roll"],
-				["description"] = L["How to handle group loot of green rarity gear.  Need if upgrade rolls NEED when the item is an upgrade, and otherwise leaves the roll to you.  Always Need rolls NEED even when it is not an upgrade.  Don't roll leaves every green gear roll to you.  Non-gear greens follow Roll on non-gear loot.  TyGear still evaluates these rolls and prints its evaluation if verbosity is set to 1 (%s) or higher.  The Greed List, Need List, and Never auto-need still win."]:format(TyGearGetAllowedVerbosityName(1))
+				["description"] = L["How to handle group loot of green rarity gear.  Need if upgrade rolls NEED when the item is an upgrade, and otherwise leaves the roll to you.  Always Need rolls NEED even when it is not an upgrade.  Don't roll leaves every green gear roll to you.  Non-gear greens follow Roll greed on non-gear loot.  TyGear still evaluates these rolls and prints its evaluation if verbosity is set to 1 (%s) or higher.  The Greed List, Need List, and Never auto-need still win."]:format(TyGearGetAllowedVerbosityName(1))
 			},
 			{
 				["option"] = "AutoRollOnBoPBlues",
@@ -9655,10 +9795,10 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["cliCommands"] = { "nongear", "nongearloot", "allloot" },
 				["cliTrue"] = { "enable", "on", "start" },
 				["cliFalse"] = { "disable", "off", "stop" },
-				["label"] = L["Roll on non-gear loot"],
-				["description"] = L["Roll on all group loot, including loot that is not gear.  If this is enabled, TyGear will roll GREED on non-gear loot.  Mounts and crafting patterns are never rolled on automatically."],
-				["toggleDescriptionTrue"] = L["Rolling on non-gear loot is now enabled.  TyGear will roll GREED on non-gear loot.  Mounts and crafting patterns are never rolled on automatically."],
-				["toggleDescriptionFalse"] = L["Rolling on non-gear loot is now disabled."]
+				["label"] = L["Roll greed on non-gear loot"],
+				["description"] = L["Roll GREED on group loot that is not gear.  Mounts and crafting patterns are never rolled on automatically."],
+				["toggleDescriptionTrue"] = L["Rolling greed on non-gear loot is now enabled.  TyGear will roll GREED on non-gear loot.  Mounts and crafting patterns are never rolled on automatically."],
+				["toggleDescriptionFalse"] = L["Rolling greed on non-gear loot is now disabled."]
 			},
 			{
 				["option"] = "NeverAutoNeed",
@@ -9673,16 +9813,16 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["toggleDescriptionFalse"] = L["Rolling only GREED automatically is now disabled.  TyGear will be able to roll NEED on detected upgrades automatically."]
 			},
 			{
-				["option"] = "AutoConfirmBinding",
+				["option"] = "AutoConfirmBindingGreens",
 				["tab"] = L["Loot"],
 				["section"] = L["Soul-binding"],
-				["cliCommands"] = { "bind", "boe", "soulbinding" },
+				["cliCommands"] = { "bind", "bindgreens", "soulbinding" },
 				["cliTrue"] = { "enable", "on", "start" },
 				["cliFalse"] = { "disable", "off", "stop" },
-				["label"] = L["Automatically confirm soul-binding for non-blues/non-epics"],
-				["description"] = L["Automatically confirm soul-binding when equipping an upgrade that does not have blue or epic rarity, causing it to become soulbound.  If this is disabled, TyGear will still try to equip non-blue/non-epic binding gear, but you will have to confirm soul-binding manually."],
-				["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for non-blues/non-epics is now enabled."],
-				["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for non-blues/non-epics is now disabled.  TyGear will still try to equip non-blue/non-epic binding gear, but you will have to confirm soul-binding manually."]
+				["label"] = L["Automatically confirm soul-binding for greens"],
+				["description"] = L["Automatically confirm soul-binding when equipping a green rarity upgrade, causing it to become soulbound.  If this is disabled, TyGear will still try to equip green binding gear, but you will have to confirm soul-binding manually."],
+				["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for greens is now enabled."],
+				["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for greens is now disabled.  TyGear will still try to equip green binding gear, but you will have to confirm soul-binding manually."]
 			},
 			{
 				["option"] = "AutoConfirmBindingBoPBlues",
@@ -9802,30 +9942,16 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["togglePostHook"] = function() TyGearQueueVendorJunkRefresh() end
 			},
 			{
-				["option"] = "AutoSellUnsuitableWhites",
+				["option"] = "WhiteGearSellMode",
 				["tab"] = L["Vendor"],
 				["section"] = L["Selling"],
-				["cliCommands"] = { "sellunsuitable", "unsuitablewhites" },
-				["cliTrue"] = { "enable", "on", "start" },
-				["cliFalse"] = { "disable", "off", "stop" },
-				["label"] = L["Automatically sell unsuitable white gear"],
-				["description"] = L["Only sells white gear (weapons and armor). Automatically sell white weapons and armor your class can't equip when interacting with a vendor.  Other white items such as trade goods and enchanting rods are never sold by this option.  Hold Shift while opening the vendor to skip selling that time.\n\nTyGear keeps quest items, items the current vendor accepts as payment, items it would equip as upgrades, tabards, the ignore list, and the keep list.  Fishing poles and profession equipment are always kept.  A level requirement alone does not count as unsuitable, since you will be able to wear the item later.  It stops selling when the vendor doesn't buy items or you can't hold more gold.\n\nItems TyGear would sell are marked as junk for bag addons such as Baganator (choose TyGear as the junk source there) and for the default bags."],
-				["toggleDescriptionTrue"] = L["Automatic selling of unsuitable white gear is now enabled."],
-				["toggleDescriptionFalse"] = L["Automatic selling of unsuitable white gear is now disabled."],
-				["togglePostHook"] = function() TyGearQueueVendorJunkRefresh() end
-			},
-			{
-				["option"] = "AutoSellAllWhiteGear",
-				["tab"] = L["Vendor"],
-				["section"] = L["Selling"],
-				["cliCommands"] = { "sellwhitegear", "whitegear" },
-				["cliTrue"] = { "enable", "on", "start" },
-				["cliFalse"] = { "disable", "off", "stop" },
-				["label"] = L["Automatically sell all white gear"],
-				["description"] = L["Only sells white gear (weapons and armor). Automatically sell all white weapons and armor when interacting with a vendor, including pieces you can equip.  Other white items such as trade goods and enchanting rods are never sold by this option.  Hold Shift while opening the vendor to skip selling that time.\n\nTyGear keeps quest items, items the current vendor accepts as payment, items it would equip as upgrades, tabards, the ignore list, and the keep list.  Fishing poles and profession equipment are always kept.  It stops selling when the vendor doesn't buy items or you can't hold more gold.\n\nItems TyGear would sell are marked as junk for bag addons such as Baganator (choose TyGear as the junk source there) and for the default bags."],
-				["toggleDescriptionTrue"] = L["Automatic selling of all white gear is now enabled."],
-				["toggleDescriptionFalse"] = L["Automatic selling of all white gear is now disabled."],
-				["togglePostHook"] = function() TyGearQueueVendorJunkRefresh() end
+				["dropdown"] = true,
+				["options"] = TyGearWhiteGearSellModeChoices,
+				["dropdownWidth"] = 180,
+				["cliCommands"] = { "whitegearsell", "sellwhitegear", "sellwhites", "sellunsuitable", "unsuitablewhites", "whitegear" },
+				["label"] = L["White gear sell"],
+				["description"] = L["Only sells white gear (weapons and armor). Choose Don't sell, Unsuitable only (white weapons and armor your class can't equip), or All white gear (including pieces you can equip).  Other white items such as trade goods and enchanting rods are never sold.  Hold Shift while opening the vendor to skip selling that time.\n\nTyGear keeps quest items, items the current vendor accepts as payment, items it would equip as upgrades, tabards, the ignore list, and the keep list.  Fishing poles and profession equipment are always kept.  A level requirement alone does not count as unsuitable, since you will be able to wear the item later.  It stops selling when the vendor doesn't buy items or you can't hold more gold.\n\nItems TyGear would sell are marked as junk for bag addons such as Baganator (choose TyGear as the junk source there) and for the default bags."],
+				["dropdownPostHook"] = function() TyGearQueueVendorJunkRefresh() end
 			},
 			{
 				["option"] = "VendorKeepList",
@@ -10262,7 +10388,7 @@ function TyGearPrintHelp()
 	TyGearPrint("TyGear:    '/tg [gear/toggle]/[enable/on/start]/[disable/off/stop]': toggle automatic gearing", 0)
 	TyGearPrint("TyGear:    '/tg chime [enable/on/start]/[disable/off/stop]': toggle the sound played when an upgrade is equipped", 0)
 	TyGearPrint("TyGear:    '/tg roll [upgrade/need/off]: set or cycle green gear roll (Need if upgrade / Always Need / Don't roll)", 0)
-	TyGearPrint("TyGear:    '/tg bind [enable/on/start]/[disable/off/stop]': toggle automatic soul-binding confirmation", 0)
+	TyGearPrint("TyGear:    '/tg bind [enable/on/start]/[disable/off/stop]': toggle automatic soul-binding confirmation for greens", 0)
 	TyGearPrint("TyGear:    '/tg neverneed [enable/on/start]/[disable/off/stop]': toggle preventing automatically rolling NEED", 0)
 	TyGearPrint("TyGear:    '/tg tooltip [toggle/show/hide]': toggle showing score in item tooltips", 0)
 	TyGearPrint("TyGear:    '/tg reasons [toggle/show/hide]': toggle showing won't-auto-equip reasons in item tooltips", 0)
@@ -10274,8 +10400,7 @@ function TyGearPrintHelp()
 	TyGearPrint("TyGear:    '/tg pawn [enable/on/start]/[disable/off/stop]': same as weights; on selects Pawn, off selects MythicSim", 0)
 	TyGearPrint("TyGear:    '/tg pawnscale [Pawn scale name]': set Pawn scale override to the specifed Pawn scale", 0)
 	TyGearPrint("TyGear:    '/tg sell [enable/on/start]/[disable/off/stop]': toggle automatic selling of grey items", 0)
-	TyGearPrint("TyGear:    '/tg sellunsuitable [enable/on/start]/[disable/off/stop]': toggle automatic selling of white gear you can't wear", 0)
-	TyGearPrint("TyGear:    '/tg sellwhitegear [enable/on/start]/[disable/off/stop]': toggle automatic selling of all white gear", 0)
+	TyGearPrint("TyGear:    '/tg whitegearsell [off/unsuitable/all]: set or cycle white gear selling (Don't sell / Unsuitable only / All white gear)", 0)
 	TyGearPrint("TyGear:    '/tg verbosity [0/1/2/3]': set allowed verbosity level; valid levels are: 0 ("..TyGearGetAllowedVerbosityName(0).."), 1 ("..TyGearGetAllowedVerbosityName(1).."), 2 ("..TyGearGetAllowedVerbosityName(2).."), 3 ("..TyGearGetAllowedVerbosityName(3)..")", 0)
 	TyGearPrint("TyGear:    Key Bindings → TyGear: the ignore list key keeps the hovered item and skips evaluation; the need list key forces NEED; the greed list key forces GREED", 0)
 	TyGearPrint("TyGear: Fork of AutoGear by Synthetikaryote and BujuArena. Original: https://github.com/BujuArena/AutoGear (CC BY-NC-SA 4.0).", 0)
@@ -10451,8 +10576,7 @@ TyGearFrame:SetScript("OnEvent", function (this, event, arg1, arg2, arg3, arg4, 
 		TyGearQueueVendorJunkRefresh()
 		TyGearQueueUpgradeRefresh()
 		if (TyGearDB.AutoSellGreys == true)
-		or (TyGearDB.AutoSellUnsuitableWhites == true)
-		or (TyGearDB.AutoSellAllWhiteGear == true) then
+		or TyGearWhiteGearSellModeSells(TyGearDB.WhiteGearSellMode) then
 			TyGearStartSellingGreys()
 		end
 	elseif event == "ADDON_LOADED" then
@@ -10699,7 +10823,7 @@ function TyGearAutoRollEnabledForItem(rollItemInfo)
 		if rollItemInfo.isGear then
 			return TyGearBoERollModeAutoRolls(TyGearDB.GreenRollMode)
 		end
-		-- Non-gear greens only auto-roll when "Roll on non-gear loot" is on.
+		-- Non-gear greens only auto-roll when "Roll greed on non-gear loot" is on.
 		return TyGearDB.RollOnNonGearLoot == true
 	elseif rarity == 3 then
 		if rollItemInfo.boe then
@@ -10840,7 +10964,7 @@ function TyGearDecideRoll(link, lootRollID)
 		and (not rollItemInfo.isGear)
 		and (not onNeedList)
 		and (not onGreedList) then
-			TyGearPrint("TyGear: "..rollItemInfo.link.." is not gear and \"Roll on non-gear loot\" is disabled, so not rolling.", 3)
+			TyGearPrint("TyGear: "..rollItemInfo.link.." is not gear and \"Roll greed on non-gear loot\" is disabled, so not rolling.", 3)
 			--local rollDecision is nil, so no roll
 		elseif onGreedList then
 			rollDecision = 2 --greed; explicit greed-list items always greed
@@ -11170,8 +11294,7 @@ end
 function TyGearVendorSellOptionsEnabled()
 	return TyGearDB
 		and ((TyGearDB.AutoSellGreys == true)
-			or (TyGearDB.AutoSellUnsuitableWhites == true)
-			or (TyGearDB.AutoSellAllWhiteGear == true))
+			or TyGearWhiteGearSellModeSells(TyGearDB.WhiteGearSellMode))
 end
 
 --keptItemIDs, merchantCostItemIDs, upgradeBagSlots, questItemCache; includeMerchantCosts reads the open vendor
@@ -11243,16 +11366,16 @@ function TyGearIsKeptVendorItem(itemID, classID, subclassID, context)
 	return false
 end
 
---whether a white item should be sold by the white-gear options
+--whether a white item should be sold by the white-gear sell mode
 function TyGearShouldSellWhiteGear(itemID, link, classID, subclassID, equipLoc, context)
 	context = context or greySelling
-	if (TyGearDB.AutoSellUnsuitableWhites ~= true) and (TyGearDB.AutoSellAllWhiteGear ~= true) then
+	if not TyGearWhiteGearSellModeSells(TyGearDB.WhiteGearSellMode) then
 		return false
 	end
 	if TyGearIsKeptVendorItem(itemID, classID, subclassID, context) then return false end
 	if context and context.merchantCostItemIDs[itemID] then return false end
 	if not TyGearIsVendorWhiteGear(classID, equipLoc) then return false end
-	if TyGearDB.AutoSellAllWhiteGear == true then return true end
+	if TyGearWhiteGearSellModeSellsAll(TyGearDB.WhiteGearSellMode) then return true end
 	local canEquip = TyGearPlayerCanEquipItem(itemID, link)
 	return canEquip == false
 end
@@ -11338,7 +11461,7 @@ function TyGearGetItemSaleValue(bag, slot, context)
 			if not isBound then return end
 		end
 	elseif quality == commonQuality then
-		--AutoSellUnsuitableWhites / AutoSellAllWhiteGear: same rules for vendor selling and junk marks
+		--WhiteGearSellMode: same rules for vendor selling and junk marks
 		if not TyGearShouldSellWhiteGear(itemID, link, classID, subclassID, equipLoc, context) then
 			return
 		end
@@ -11413,7 +11536,7 @@ function TyGearSellGreysPass()
 end
 
 function TyGearVendorShiftSkipMessage()
-	local sellWhites = (TyGearDB.AutoSellUnsuitableWhites == true) or (TyGearDB.AutoSellAllWhiteGear == true)
+	local sellWhites = TyGearWhiteGearSellModeSells(TyGearDB.WhiteGearSellMode)
 	local sellGreys = (TyGearDB.AutoSellGreys == true)
 	if sellWhites and sellGreys then
 		return "TyGear: Not selling greys or white gear this time because Shift was held while opening the vendor."
@@ -11449,7 +11572,7 @@ function TyGearStartSellingGreys()
 	greySelling.soldWhiteCount = 0
 	greySelling.soldItems = {}
 	greySelling.sellsGreys = (TyGearDB.AutoSellGreys == true)
-	greySelling.sellsWhites = (TyGearDB.AutoSellUnsuitableWhites == true) or (TyGearDB.AutoSellAllWhiteGear == true)
+	greySelling.sellsWhites = TyGearWhiteGearSellModeSells(TyGearDB.WhiteGearSellMode)
 	greySelling.ignoreLocked = nil
 
 	TyGearFrame:RegisterEvent("UI_ERROR_MESSAGE")

@@ -1,17 +1,35 @@
--- BoP / BoE roll and soulbind settings.
+-- BoP / BoE roll, soulbind, and white-gear sell settings.
 -- Run with: lua5.1 tests/bind_roll_options.lua
 local sourcePath = arg[0] and arg[0]:match("^(.*)tests/") or "./"
 if sourcePath == "" then sourcePath = "./" end
 local handle = assert(io.open(sourcePath.."TyGear.lua", "r"))
 local source = handle:read("*a")
 handle:close()
-local body = assert(source:match("%-%- tygear%-bindroll:begin\n(.-)\n%-%- tygear%-bindroll:end"), "bindroll block missing")
+local bindroll = assert(source:match("%-%- tygear%-bindroll:begin\n(.-)\n%-%- tygear%-bindroll:end"), "bindroll block missing")
+local whitesell = assert(source:match("%-%- tygear%-whitesell:begin\n(.-)\n%-%- tygear%-whitesell:end"), "whitesell block missing")
 
 local env = { type = type, string = string, ipairs = ipairs }
 setmetatable(env, { __index = _G })
-local chunk = assert(loadstring(body))
+local chunk = assert(loadstring(bindroll.."\n"..whitesell))
 setfenv(chunk, env)
 chunk()
+
+-- Label helpers call L and TyGearWhiteGearSellModeChoices / TyGearBoERollModeChoices.
+env.L = setmetatable({}, { __index = function(_, key) return key end })
+function env.TyGearBoERollModeChoices()
+	return {
+		{ value = env.TyGearBoERollModeEvaluate, label = "Need if upgrade" },
+		{ value = env.TyGearBoERollModeNeed, label = "Always Need" },
+		{ value = env.TyGearBoERollModeOff, label = "Don't roll" },
+	}
+end
+function env.TyGearWhiteGearSellModeChoices()
+	return {
+		{ value = env.TyGearWhiteGearSellOff, label = "Don't sell" },
+		{ value = env.TyGearWhiteGearSellUnsuitable, label = "Unsuitable only" },
+		{ value = env.TyGearWhiteGearSellAll, label = "All white gear" },
+	}
+end
 
 local function eq(actual, expected, label)
 	if actual ~= expected then
@@ -71,7 +89,7 @@ local db = {
 	GreenRollMode = "evaluate",
 	BoEBlueRollMode = "need",
 	BoEEpicRollMode = "evaluate",
-	AutoConfirmBinding = true,
+	AutoConfirmBindingGreens = true,
 	AutoConfirmBindingBoPBlues = false,
 	AutoConfirmBindingBoEBlues = true,
 	AutoConfirmBindingBoPEpics = true,
@@ -103,12 +121,43 @@ env.TyGearMigrateBindRollOptions()
 eq(env.TyGearDB.BoEBlueRollMode, "need", "migration rewrites a stored Always Need label")
 eq(env.TyGearDB.BoEEpicRollMode, "evaluate", "migration rewrites a stored Need if upgrade label")
 
-eq(env.TyGearShouldAutoConfirmBinding(2, true, nil, db), true, "lower rarities use the single soulbind toggle")
+eq(env.TyGearShouldAutoConfirmBinding(2, true, nil, db), true, "greens use the green soulbind toggle")
+eq(env.TyGearShouldAutoConfirmBinding(1, true, nil, db), false, "whites are not covered by the green soulbind toggle")
+eq(env.TyGearShouldAutoConfirmBinding(0, true, nil, db), false, "greys are not covered by the green soulbind toggle")
 eq(env.TyGearShouldAutoConfirmBinding(3, nil, true, db), false, "BoP blue soulbind")
 eq(env.TyGearShouldAutoConfirmBinding(3, true, nil, db), true, "BoE blue soulbind")
 eq(env.TyGearShouldAutoConfirmBinding(3, nil, nil, db), true, "unknown bind on a blue uses the BoE soulbind toggle")
 eq(env.TyGearShouldAutoConfirmBinding(4, nil, true, db), true, "BoP epic soulbind")
 eq(env.TyGearShouldAutoConfirmBinding(4, true, nil, db), false, "BoE epic soulbind")
 eq(env.TyGearShouldAutoConfirmBinding(nil, true, nil, db), false, "missing rarity does not confirm")
+
+env.TyGearDB = { AutoConfirmBinding = true }
+env.TyGearMigrateVendorAndBindingOptions()
+eq(env.TyGearDB.AutoConfirmBinding, nil, "old lower-rarity soulbind key is cleared")
+eq(env.TyGearDB.AutoConfirmBindingGreens, true, "old lower-rarity soulbind becomes greens")
+
+env.TyGearDB = { AutoSellUnsuitableWhites = true }
+env.TyGearMigrateVendorAndBindingOptions()
+eq(env.TyGearDB.AutoSellUnsuitableWhites, nil, "old unsuitable white sell key is cleared")
+eq(env.TyGearDB.WhiteGearSellMode, "unsuitable", "unsuitable checkbox becomes Unsuitable only")
+
+env.TyGearDB = { AutoSellAllWhiteGear = true, AutoSellUnsuitableWhites = true }
+env.TyGearMigrateVendorAndBindingOptions()
+eq(env.TyGearDB.AutoSellAllWhiteGear, nil, "old all-white sell key is cleared")
+eq(env.TyGearDB.WhiteGearSellMode, "all", "all-white checkbox wins over unsuitable")
+
+env.TyGearDB = { AutoSellAllWhiteGear = false, AutoSellUnsuitableWhites = false }
+env.TyGearMigrateVendorAndBindingOptions()
+eq(env.TyGearDB.WhiteGearSellMode, "off", "disabled white sell checkboxes become Don't sell")
+
+eq(env.TyGearNormalizeWhiteGearSellMode("All white gear"), "all", "menu label All white gear maps to all")
+eq(env.TyGearNormalizeWhiteGearSellMode("Unsuitable only"), "unsuitable", "menu label Unsuitable only maps to unsuitable")
+eq(env.TyGearNormalizeWhiteGearSellMode("Don't sell"), "off", "menu label Don't sell maps to off")
+eq(env.TyGearWhiteGearSellModeSells("unsuitable"), true, "Unsuitable only sells whites")
+eq(env.TyGearWhiteGearSellModeSells("all"), true, "All white gear sells whites")
+eq(env.TyGearWhiteGearSellModeSells("off"), false, "Don't sell does not sell whites")
+eq(env.TyGearWhiteGearSellModeSellsAll("all"), true, "All white gear sells every white gear piece")
+eq(env.TyGearWhiteGearSellModeSellsAll("unsuitable"), false, "Unsuitable only does not sell every white gear piece")
+eq(env.TyGearWhiteGearSellModeIsSelected("All white gear", "all"), true, "label and value count as the same All white gear choice")
 
 print("bind roll options: ok")
