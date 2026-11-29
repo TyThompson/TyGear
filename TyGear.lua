@@ -934,6 +934,12 @@ end
 
 function TyGearInitializeCharacterSettings()
 	if not TyGearCharDB then TyGearCharDB = {} end
+	-- Copy a spec saved by an older build in the shared table before that copy is dropped.
+	-- Do this before filling defaults, or a missing character key is stuck at the default
+	-- and the saved choice is deleted.
+	if TyGearDB then
+		TyGearAdoptCharacterSpecSettings(TyGearCharDB, TyGearDB)
+	end
 	if TyGearCharDB.Override == nil then
 		TyGearCharDB.Override = false
 	end
@@ -950,11 +956,6 @@ function TyGearInitializeCharacterSettings()
 	else
 		TyGearCharDB.SecondarySpecName = TyGearEnsurePlayerClassSpecSetting(TyGearCharDB.SecondarySpecName, TyGearGetDefaultSecondarySpec())
 	end
-	--drop any copy that older builds saved in the shared table
-	TyGearDB["Override"] = nil
-	TyGearDB["OverrideSpec"] = nil
-	TyGearDB["SecondarySpec"] = nil
-	TyGearDB["SecondarySpecName"] = nil
 	if not TyGearCharDB.IgnoredGearSlots then
 		TyGearCharDB.IgnoredGearSlots = TyGearGetDefaultIgnoredGearSlots()
 	end
@@ -3577,25 +3578,91 @@ function TyGearSortSpecNames(specOrder)
 	return specOrder
 end
 
+-- tygear-persist:begin
+function TyGearStripInlineColorCodes(text)
+	if type(text) ~= "string" then return nil end
+	text = string.gsub(text, "|c%x%x%x%x%x%x%x%x", "")
+	text = string.gsub(text, "|r", "")
+	text = string.gsub(text, "^%s+", "")
+	text = string.gsub(text, "%s+$", "")
+	if text == "" then return nil end
+	return text
+end
+
+-- "LocalizedClass: Spec", a bare spec name, or the same text with UI color codes.
+-- Returns nil when this character's class is unknown or the spec is not one of its weights.
+-- Does not substitute a default; callers decide what to do with nil.
+function TyGearCanonicalPlayerSpecSetting(specString)
+	local playerClass = UnitClassBase and UnitClassBase("player")
+	local playerLocalized = playerClass and TyGearClassList and TyGearClassList[playerClass]
+	if not (playerClass and playerLocalized and TyGearGetWeightSpecNames) then return nil end
+	local stripped = TyGearStripInlineColorCodes(specString)
+	if not stripped then return nil end
+	local spec = string.match(stripped, "^.-:%s*(.+)$")
+	if not spec or spec == "" then
+		spec = stripped
+	end
+	spec = string.gsub(spec, "^%s+", "")
+	spec = string.gsub(spec, "%s+$", "")
+	local names = TyGearGetWeightSpecNames(playerClass)
+	local canonical = names[spec] and spec or nil
+	if not canonical then
+		local lower = string.lower(spec)
+		for name in pairs(names) do
+			if string.lower(name) == lower then
+				canonical = name
+				break
+			end
+		end
+	end
+	if not canonical then return nil end
+	local hiddenSpecs = IS_WOW_FOREVER and TyGearSpecsHiddenOnForever and TyGearSpecsHiddenOnForever[playerClass]
+	if hiddenSpecs and hiddenSpecs[canonical] then return nil end
+	return playerLocalized..": "..canonical
+end
+
 -- Keep a saved "Class: Spec" on this character's class; migrate older cross-class picks.
+-- A saved spec is kept when it is one of this class's specs, even if the class label
+-- no longer matches (color codes, gender, or a previous locale). When the player is not
+-- ready yet, the saved text is returned unchanged instead of the fallback: login used
+-- to replace SecondarySpecName with the default whenever the class list was not ready.
 function TyGearEnsurePlayerClassSpecSetting(specString, fallback)
+	local canonical = TyGearCanonicalPlayerSpecSetting(specString)
+	if canonical then return canonical end
 	local playerClass = UnitClassBase and UnitClassBase("player")
 	local playerLocalized = playerClass and TyGearClassList and TyGearClassList[playerClass]
 	if not playerLocalized then
-		return fallback or specString
+		local stripped = TyGearStripInlineColorCodes(specString)
+		if stripped then return stripped end
 	end
-	local _, class, spec = TyGearParseClassSpecString and TyGearParseClassSpecString(specString)
-	if not (class and spec) and type(specString) == "string" and not string.find(specString, ":") then
-		spec = string.gsub(specString, "^%s*(.-)%s*$", "%1")
-		class = playerClass
+	if fallback ~= nil then return fallback end
+	if playerLocalized then
+		return TyGearGetDefaultOverrideSpec() or (playerLocalized..": None")
 	end
-	local hiddenSpecs = IS_WOW_FOREVER and TyGearSpecsHiddenOnForever and TyGearSpecsHiddenOnForever[playerClass]
-	local names = TyGearGetWeightSpecNames(playerClass)
-	if class == playerClass and spec and names[spec] and not (hiddenSpecs and hiddenSpecs[spec]) then
-		return playerLocalized..": "..spec
-	end
-	return fallback or TyGearGetDefaultOverrideSpec() or (playerLocalized..": None")
 end
+
+function TyGearSpecChoiceIsSelected(current, value, label)
+	if current == value or (label and current == label) then return true end
+	local canonical = TyGearCanonicalPlayerSpecSetting(current)
+	if not canonical then return false end
+	if canonical == value then return true end
+	if label and TyGearCanonicalPlayerSpecSetting(label) == canonical then return true end
+	return false
+end
+
+-- Per-character spec keys used to be written into the shared saved table.
+-- Move them once, then drop the shared copy so the next logout cannot resurrect it.
+function TyGearAdoptCharacterSpecSettings(charDB, accountDB)
+	if type(charDB) ~= "table" or type(accountDB) ~= "table" then return end
+	local keys = { "Override", "OverrideSpec", "SecondarySpec", "SecondarySpecName" }
+	for _, key in ipairs(keys) do
+		if charDB[key] == nil and accountDB[key] ~= nil then
+			charDB[key] = accountDB[key]
+		end
+		accountDB[key] = nil
+	end
+end
+-- tygear-persist:end
 
 -- Flat list of this character's specs only (None, Assassination, Combat, Subtlety, ...).
 -- Stored values stay "LocalizedClass: Spec" for weighting lookups.
@@ -3631,6 +3698,7 @@ end
 TyGearTemporarySpecOverride = nil
 
 function TyGearParseClassSpecString(specString)
+	specString = TyGearStripInlineColorCodes(specString)
 	if type(specString) ~= "string" or specString == "" then return end
 	local localizedClass, spec = string.match(specString, "(.+): ?(.+)")
 	if not (localizedClass and spec) then return end
@@ -7759,11 +7827,18 @@ local function optionsSetup(optionsMenu)
 
 				--function to run when using this dropdown
 				_G["TyGear"..v["child"]["option"].."Dropdown"].SetValue = function(self, value)
-					if type(TyGearSettingsTable(v["child"]["option"])[v["child"]["option"]]) == 'string' then
-						TyGearSettingsTable(v["child"]["option"])[v["child"]["option"]] = value
-						setDropdownText(_G["TyGear"..v["child"]["option"].."Dropdown"], value)
-						closeDropdownMenu(_G["TyGear"..v["child"]["option"].."Dropdown"])
+					local optionName = v["child"]["option"]
+					local settings = TyGearSettingsTable(optionName)
+					-- Multi-select dropdowns store a table of toggles and do not use SetValue.
+					if type(settings[optionName]) == "table" then return end
+					if optionName == "OverrideSpec" or optionName == "SecondarySpecName" then
+						-- Keep the previous choice when the click does not resolve to a real spec.
+						value = TyGearEnsurePlayerClassSpecSetting(value, settings[optionName])
 					end
+					if type(value) ~= "string" or value == "" then return end
+					settings[optionName] = value
+					setDropdownText(self, value)
+					closeDropdownMenu(self)
 				end
 
 				if v["child"]["dropdownPostHook"] then
@@ -7783,16 +7858,16 @@ local function optionsSetup(optionsMenu)
 					--same menu as the UIDropDownMenu version below, built with the modern menu system
 					frame[i].dropDown:SetupMenu(function(dropdown, rootDescription)
 						local options = childDropdownOptions()
-						if type(TyGearSettingsTable(v["child"]["option"])[v["child"]["option"]]) == 'string' then
+						if type(TyGearSettingsTable(v["child"]["option"])[v["child"]["option"]]) ~= "table" then
 							if childOptionsAreFlat(options) then
 								for _, j in ipairs(options) do
 									local value = j["value"]
 									rootDescription:CreateRadio(dropdownEntryText(j), function()
 										local current = TyGearSettingsTable(v["child"]["option"])[v["child"]["option"]]
-										return (current == value) or (current == j["label"])
-									end, function()
-										dropdown:SetValue(value)
-									end)
+										return TyGearSpecChoiceIsSelected(current, value, j["label"])
+									end, function(_, data)
+										dropdown:SetValue(data or value)
+									end, value)
 								end
 							else
 								for _, j in ipairs(options) do
@@ -7838,14 +7913,14 @@ local function optionsSetup(optionsMenu)
 						local options = childDropdownOptions()
 						if (level or 1) == 1 then
 							--display the labels
-							if type(TyGearSettingsTable(v["child"]["option"])[v["child"]["option"]]) == 'string' then
+							if type(TyGearSettingsTable(v["child"]["option"])[v["child"]["option"]]) ~= "table" then
 								if childOptionsAreFlat(options) then
 									info.func = self.SetValue
 									for _, j in ipairs(options) do
 										info.text = dropdownEntryText(j)
 										info.arg1 = j["value"]
 										local current = TyGearSettingsTable(v["child"]["option"])[v["child"]["option"]]
-										info.checked = (current == j["value"]) or (current == j["label"])
+										info.checked = TyGearSpecChoiceIsSelected(current, j["value"], j["label"])
 										info.hasArrow = false
 										info.menuList = nil
 										UIDropDownMenu_AddButton(info)
@@ -8012,10 +8087,32 @@ local function optionsSetup(optionsMenu)
 	if not IS_WOW_FOREVER then
 		buildIgnoreSection(optionsPage)
 	end
+	local function refreshSavedSpecControl(optionName, dropdown)
+		local settings = TyGearSettingsTable(optionName)
+		if not settings then return end
+		local check = _G["TyGear"..optionName.."CheckButton"]
+		if check and check.SetChecked then
+			check:SetChecked(settings[optionName] and true or false)
+		end
+		if dropdown and type(settings[optionName]) == "string" then
+			setDropdownText(dropdown, settings[optionName])
+		end
+	end
+	function TyGearRefreshSavedSpecControls()
+		-- Saved variables can land after the first world enter. Re-apply character
+		-- defaults without replacing a spec the player already chose, then paint
+		-- the checkbox and dropdown from that table.
+		if TyGearInitializeCharacterSettings then TyGearInitializeCharacterSettings() end
+		refreshSavedSpecControl("Override", nil)
+		refreshSavedSpecControl("SecondarySpec", nil)
+		refreshSavedSpecControl("OverrideSpec", _G["TyGearOverrideSpecDropdown"])
+		refreshSavedSpecControl("SecondarySpecName", _G["TyGearSecondarySpecNameDropdown"])
+	end
 	local optionsScroll = optionsMenu:GetParent()
 	if optionsScroll and optionsScroll.HookScript then
 		optionsScroll:HookScript("OnShow", function()
 			if TyGearRefreshActiveSpecCallout then TyGearRefreshActiveSpecCallout() end
+			if TyGearRefreshSavedSpecControls then TyGearRefreshSavedSpecControls() end
 		end)
 	end
 	optionsPage:Finish()
