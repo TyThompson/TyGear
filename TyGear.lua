@@ -1173,6 +1173,12 @@ function TyGearShouldAlwaysNeedBoE(rollItemInfo, db)
 	return TyGearBoERollModeForItem(rollItemInfo, db) == TyGearBoERollModeNeed
 end
 
+-- Need if upgrade NEEDs upgrades only. When the BoE is not an upgrade, leave the roll open
+-- instead of greeding or passing.
+function TyGearShouldLeaveBoENonUpgradeRoll(rollItemInfo, db)
+	return TyGearBoERollModeForItem(rollItemInfo, db) == TyGearBoERollModeEvaluate
+end
+
 -- Equip-bind confirmation. Blues and epics follow BoP vs BoE. Anything else uses the
 -- single lower-rarity toggle. Unknown bind type uses the BoE checkbox: this dialog
 -- is the "binds when equipped" prompt.
@@ -9594,7 +9600,7 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["dropdownWidth"] = 180,
 				["cliCommands"] = { "boeblueroll", "rollboeblues", "rollonboeblues", "lootboeblues" },
 				["label"] = L["BoE blue roll"],
-				["description"] = L["How to handle group loot of blue rarity which binds when equipped.  Need if upgrade rolls NEED when the item is an upgrade and GREED otherwise.  Always Need rolls NEED even when it is not an upgrade.  Don't roll leaves the roll to you.  TyGear still evaluates these rolls and prints its evaluation if verbosity is set to 1 (%s) or higher.  The Greed List, Need List, and Never auto-need still win."]:format(TyGearGetAllowedVerbosityName(1))
+				["description"] = L["How to handle group loot of blue rarity which binds when equipped.  Need if upgrade rolls NEED when the item is an upgrade, and otherwise leaves the roll to you.  Always Need rolls NEED even when it is not an upgrade.  Don't roll leaves every roll to you.  TyGear still evaluates these rolls and prints its evaluation if verbosity is set to 1 (%s) or higher.  The Greed List, Need List, and Never auto-need still win."]:format(TyGearGetAllowedVerbosityName(1))
 			},
 			{
 				["option"] = "AutoRollOnBoPEpics",
@@ -9617,7 +9623,7 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["dropdownWidth"] = 180,
 				["cliCommands"] = { "boeepicroll", "rollboeepics", "rollonboeepics", "lootboeepics" },
 				["label"] = L["BoE epic roll"],
-				["description"] = L["How to handle group loot of epic rarity which binds when equipped.  Need if upgrade rolls NEED when the item is an upgrade and GREED otherwise.  Always Need rolls NEED even when it is not an upgrade.  Don't roll leaves the roll to you.  TyGear still evaluates these rolls and prints its evaluation if verbosity is set to 1 (%s) or higher.  The Greed List, Need List, and Never auto-need still win."]:format(TyGearGetAllowedVerbosityName(1))
+				["description"] = L["How to handle group loot of epic rarity which binds when equipped.  Need if upgrade rolls NEED when the item is an upgrade, and otherwise leaves the roll to you.  Always Need rolls NEED even when it is not an upgrade.  Don't roll leaves every roll to you.  TyGear still evaluates these rolls and prints its evaluation if verbosity is set to 1 (%s) or higher.  The Greed List, Need List, and Never auto-need still win."]:format(TyGearGetAllowedVerbosityName(1))
 			},
 			{
 				["option"] = "RollOnNonGearLoot",
@@ -10838,6 +10844,9 @@ function TyGearDecideRoll(link, lootRollID)
 			and TyGearIsSecondarySpecActive()
 			and TyGearIsSecondaryBagUpgrade(rollItemInfo) then
 				waitForOffspec = true
+			elseif (not wouldNeed) and (not alwaysNeedBoE) and TyGearShouldLeaveBoENonUpgradeRoll(rollItemInfo) then
+				-- BoE Need if upgrade: not an upgrade, so do not greed or pass automatically.
+				TyGearPrint("TyGear: "..(rollItemInfo.link or link).." is not an upgrade. BoE rolling is set to Need if upgrade, so leaving the roll for you.", 1)
 			else
 				rollDecision = 2 --greed
 				if ((wouldNeed or alwaysNeedBoE) and not canNeed) then
