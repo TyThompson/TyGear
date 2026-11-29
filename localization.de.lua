@@ -31,11 +31,17 @@ if GetLocale() == "deDE" then
 	T.Localization["The upgrade equipped sound is now disabled."] = "Der Ton beim Anlegen einer Verbesserung ist jetzt deaktiviert."
 	T.Localization["Play this sound. This works even when the option is off."] = "Diesen Ton abspielen. Das funktioniert auch, wenn die Option aus ist."
 
-	-- option: AutoLootRoll
-	T.Localization["Automatically roll on greens and BoP blues"] = "Automatisch auf grüne und beim Aufheben gebundene blaue Gegenstände würfeln"
-	T.Localization["Automatically roll on group loot of green rarity and blues which bind when picked up, depending on internal stat weights.  If this is disabled, TyGear will still evaluate these loot rolls and print its evaluation if verbosity is set to 1 (%s) or higher."] = "Bei Gruppenbeute automatisch auf grüne Gegenstände und beim Aufheben gebundene blaue Gegenstände würfeln, abhängig von der internen Wertegewichtung.  Ist dies deaktiviert, bewertet TyGear diese Beutewürfe weiterhin und gibt die Bewertung aus, wenn die Ausführlichkeit auf 1 (%s) oder höher steht."
-	T.Localization["Automatically rolling on loot of green rarity and blues which bind when picked up is now enabled."] = "Automatisches Würfeln auf grüne und beim Aufheben gebundene blaue Beute ist jetzt aktiviert."
-	T.Localization["Automatically rolling on loot of green rarity and blues which bind when picked up is now disabled.  TyGear will still try to equip gear received through other means, but you will have to roll on this loot manually."] = "Automatisches Würfeln auf grüne und beim Aufheben gebundene blaue Beute ist jetzt deaktiviert.  TyGear versucht weiterhin, auf anderem Weg erhaltene Ausrüstung anzulegen, aber auf diese Beute musst du selbst würfeln."
+	-- option: AutoRollOnGreens
+	T.Localization["Automatically roll on greens"] = "Automatisch auf grüne Gegenstände würfeln"
+	T.Localization["Automatically roll on group loot of green rarity, depending on internal stat weights.  If this is disabled, TyGear will still evaluate these loot rolls and print its evaluation if verbosity is set to 1 (%s) or higher."] = "Bei Gruppenbeute automatisch auf grüne Gegenstände würfeln, abhängig von der internen Wertegewichtung.  Ist dies deaktiviert, bewertet TyGear diese Beutewürfe weiterhin und gibt die Bewertung aus, wenn die Ausführlichkeit auf 1 (%s) oder höher steht."
+	T.Localization["Automatically rolling on loot of green rarity is now enabled."] = "Automatisches Würfeln auf grüne Beute ist jetzt aktiviert."
+	T.Localization["Automatically rolling on loot of green rarity is now disabled.  TyGear will still try to equip gear received through other means, but you will have to roll on this loot manually."] = "Automatisches Würfeln auf grüne Beute ist jetzt deaktiviert.  TyGear versucht weiterhin, auf anderem Weg erhaltene Ausrüstung anzulegen, aber auf diese Beute musst du selbst würfeln."
+
+	-- option: AutoRollOnBoPBlues
+	T.Localization["Automatically roll on BoP blues"] = "Automatisch auf beim Aufheben gebundene blaue Gegenstände würfeln"
+	T.Localization["Automatically roll on group loot of blue rarity which binds when picked up, depending on internal stat weights.  If this is disabled, TyGear will still evaluate these loot rolls and print its evaluation if verbosity is set to 1 (%s) or higher."] = "Bei Gruppenbeute automatisch auf blaue, beim Aufheben gebundene Gegenstände würfeln, abhängig von der internen Wertegewichtung.  Ist dies deaktiviert, bewertet TyGear diese Beutewürfe weiterhin und gibt die Bewertung aus, wenn die Ausführlichkeit auf 1 (%s) oder höher steht."
+	T.Localization["Automatically rolling on group loot of blue rarity which binds when picked up is now enabled."] = "Automatisches Würfeln auf blaue, beim Aufheben gebundene Gruppenbeute ist jetzt aktiviert."
+	T.Localization["Automatically rolling on group loot of blue rarity which binds when picked up is now disabled.  TyGear will still try to equip gear received through other means, but you will have to roll on this loot manually."] = "Automatisches Würfeln auf blaue, beim Aufheben gebundene Gruppenbeute ist jetzt deaktiviert.  TyGear versucht weiterhin, auf anderem Weg erhaltene Ausrüstung anzulegen, aber auf diese Beute musst du selbst würfeln."
 
 	-- option: AutoRollOnBoEBlues
 	T.Localization["Automatically roll on BoE blues"] = "Automatisch auf beim Anlegen gebundene blaue Gegenstände würfeln"

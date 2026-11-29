@@ -1055,6 +1055,19 @@ function TyGearInitializeDB(defaults, reset)
 	end
 end
 
+-- AutoLootRoll used to cover greens (and lower) and BoP blues together.
+-- Copy that saved choice onto the split settings before defaults fill any gaps.
+function TyGearMigrateAutoLootRoll()
+	if type(TyGearDB) ~= "table" or TyGearDB.AutoLootRoll == nil then return end
+	if TyGearDB.AutoRollOnGreens == nil then
+		TyGearDB.AutoRollOnGreens = TyGearDB.AutoLootRoll
+	end
+	if TyGearDB.AutoRollOnBoPBlues == nil then
+		TyGearDB.AutoRollOnBoPBlues = TyGearDB.AutoLootRoll
+	end
+	TyGearDB.AutoLootRoll = nil
+end
+
 -- Talent tab info. WotLK-style returns id, name, description, icon, pointsSpent.
 -- Vanilla returns name, icon, pointsSpent. Use the global, not GetNumSpecializations.
 local function TyGearReadTalentTab(index)
@@ -8518,7 +8531,8 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 		--default values for variables saved between sessions
 		TyGearDBDefaults = {
 			Enabled = true,
-			AutoLootRoll = true,
+			AutoRollOnGreens = true,
+			AutoRollOnBoPBlues = true,
 			AutoRollOnBoEBlues = false,
 			AutoRollOnEpics = false,
 			RollOnNonGearLoot = not IS_WOW_FOREVER, --off on WoW Forever: leave non-gear loot rolls to the player
@@ -8551,6 +8565,7 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 			LockedGearSlots = TyGearGetDefaultLockedGearSlots()
 		}
 
+		TyGearMigrateAutoLootRoll()
 		TyGearInitializeDB(TyGearDBDefaults)
 		TyGearMigrateStatWeightSystem()
 		TyGearEnsureForeverLevelingBISOnChanged()
@@ -8592,16 +8607,28 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["toggleDescriptionFalse"] = L["The upgrade equipped sound is now disabled."]
 			},
 			{
-				["option"] = "AutoLootRoll",
+				["option"] = "AutoRollOnGreens",
 				["tab"] = L["Loot"],
 				["section"] = L["Rolling"],
-				["cliCommands"] = { "roll", "loot", "rolling" },
+				["cliCommands"] = { "rollgreens", "rollongreens", "lootgreens", "roll", "loot", "rolling" },
 				["cliTrue"] = { "enable", "on", "start" },
 				["cliFalse"] = { "disable", "off", "stop" },
-				["label"] = L["Automatically roll on greens and BoP blues"],
-				["description"] = L["Automatically roll on group loot of green rarity and blues which bind when picked up, depending on internal stat weights.  If this is disabled, TyGear will still evaluate these loot rolls and print its evaluation if verbosity is set to 1 (%s) or higher."]:format(TyGearGetAllowedVerbosityName(1)),
-				["toggleDescriptionTrue"] = L["Automatically rolling on loot of green rarity and blues which bind when picked up is now enabled."],
-				["toggleDescriptionFalse"] = L["Automatically rolling on loot of green rarity and blues which bind when picked up is now disabled.  TyGear will still try to equip gear received through other means, but you will have to roll on this loot manually."]
+				["label"] = L["Automatically roll on greens"],
+				["description"] = L["Automatically roll on group loot of green rarity, depending on internal stat weights.  If this is disabled, TyGear will still evaluate these loot rolls and print its evaluation if verbosity is set to 1 (%s) or higher."]:format(TyGearGetAllowedVerbosityName(1)),
+				["toggleDescriptionTrue"] = L["Automatically rolling on loot of green rarity is now enabled."],
+				["toggleDescriptionFalse"] = L["Automatically rolling on loot of green rarity is now disabled.  TyGear will still try to equip gear received through other means, but you will have to roll on this loot manually."]
+			},
+			{
+				["option"] = "AutoRollOnBoPBlues",
+				["tab"] = L["Loot"],
+				["section"] = L["Rolling"],
+				["cliCommands"] = { "rollbopblues", "rollonbopblues", "lootbopblues" },
+				["cliTrue"] = { "enable", "on", "start" },
+				["cliFalse"] = { "disable", "off", "stop" },
+				["label"] = L["Automatically roll on BoP blues"],
+				["description"] = L["Automatically roll on group loot of blue rarity which binds when picked up, depending on internal stat weights.  If this is disabled, TyGear will still evaluate these loot rolls and print its evaluation if verbosity is set to 1 (%s) or higher."]:format(TyGearGetAllowedVerbosityName(1)),
+				["toggleDescriptionTrue"] = L["Automatically rolling on group loot of blue rarity which binds when picked up is now enabled."],
+				["toggleDescriptionFalse"] = L["Automatically rolling on group loot of blue rarity which binds when picked up is now disabled.  TyGear will still try to equip gear received through other means, but you will have to roll on this loot manually."]
 			},
 			{
 				["option"] = "AutoRollOnBoEBlues",
@@ -9644,13 +9671,26 @@ function TyGearHandleLootRollDecisionMessage(message)
 	end
 end
 
+function TyGearAutoRollEnabledForItem(rollItemInfo)
+	if not rollItemInfo or not TyGearDB then return false end
+	local rarity = rollItemInfo.rarity
+	if rarity == nil then return false end
+	if rarity < 3 then
+		return TyGearDB.AutoRollOnGreens == true
+	elseif rarity == 3 then
+		if rollItemInfo.boe then
+			return TyGearDB.AutoRollOnBoEBlues == true
+		end
+		return TyGearDB.AutoRollOnBoPBlues == true
+	elseif rarity == 4 then
+		return TyGearDB.AutoRollOnEpics == true
+	end
+	return false
+end
+
 function TyGearWouldAutoRollNeedForItem(rollItemInfo)
 	if not rollItemInfo or TyGearDB.NeverAutoNeed == true then return end
-	local rarity = rollItemInfo.rarity
-	if rarity == nil then return end
-	if (((rarity < 3) or (rarity == 3 and not rollItemInfo.boe)) and (TyGearDB.AutoLootRoll == true))
-	or ((rarity == 3) and rollItemInfo.boe and (TyGearDB.AutoRollOnBoEBlues == true))
-	or ((rarity == 4) and (TyGearDB.AutoRollOnEpics == true)) then
+	if TyGearAutoRollEnabledForItem(rollItemInfo) then
 		return true
 	end
 end
@@ -14603,18 +14643,15 @@ function TyGearMain()
 						local forceNeedFromList = (curAction.rollType == 1) and curAction.info and TyGearIsOnNeedList(curAction.info.id)
 						local forceGreedFromList = (curAction.rollType == 2) and curAction.info and TyGearIsOnGreedList(curAction.info.id) and (not TyGearIsOnNeedList(curAction.info.id))
 						local mayAutoNeed = (TyGearDB.NeverAutoNeed ~= true) or forceNeedFromList
+						local autoRollEnabled = TyGearAutoRollEnabledForItem(curAction.info)
 						local offspecNote = curAction.offspec and (" ("..L["offspec"]..")") or ""
 						if curAction.rollType == 1 then
-							TyGearPrint("TyGear: "..(((TyGearDB.AutoLootRoll == true) and mayAutoNeed) and "Rolling " or "If automatically rolling "..(mayAutoNeed and "" or (GREEN_FONT_COLOR_CODE.."NEED"..FONT_COLOR_CODE_CLOSE.." ")).."on loot was enabled, would roll ")..GREEN_FONT_COLOR_CODE.."NEED"..FONT_COLOR_CODE_CLOSE..offspecNote.." on "..curAction.info.link..".", 1)
+							TyGearPrint("TyGear: "..(((autoRollEnabled == true) and mayAutoNeed) and "Rolling " or "If automatically rolling "..(mayAutoNeed and "" or (GREEN_FONT_COLOR_CODE.."NEED"..FONT_COLOR_CODE_CLOSE.." ")).."on loot was enabled, would roll ")..GREEN_FONT_COLOR_CODE.."NEED"..FONT_COLOR_CODE_CLOSE..offspecNote.." on "..curAction.info.link..".", 1)
 						elseif curAction.rollType == 2 then
-							TyGearPrint("TyGear: "..((TyGearDB.AutoLootRoll == true) and "Rolling " or "If automatically rolling on loot was enabled, would roll ")..RED_FONT_COLOR_CODE.."GREED"..FONT_COLOR_CODE_CLOSE.." on "..curAction.info.link..".", 1)
+							TyGearPrint("TyGear: "..((autoRollEnabled == true) and "Rolling " or "If automatically rolling on loot was enabled, would roll ")..RED_FONT_COLOR_CODE.."GREED"..FONT_COLOR_CODE_CLOSE.." on "..curAction.info.link..".", 1)
 						end
-						local rarity = curAction.info.rarity
 						if (mayAutoNeed or (curAction.rollType ~= 1)) and
-						((((rarity < 3) or (rarity == 3 and not (curAction.info.boe))) and (TyGearDB.AutoLootRoll == true)) or
-						((rarity == 3) and curAction.info.boe and (TyGearDB.AutoRollOnBoEBlues == true)) or
-						((rarity == 4) and (TyGearDB.AutoRollOnEpics == true)) or
-						forceNeedFromList or forceGreedFromList) then
+						(autoRollEnabled or forceNeedFromList or forceGreedFromList) then
 							RollOnLoot(curAction.rollID, curAction.rollType)
 						end
 						curAction.t = nil
