@@ -54,6 +54,15 @@ eq(env.TyGearBoERollModeForItem({ rarity = 4, boe = 1 }, db), "evaluate", "BoE e
 eq(env.TyGearShouldAlwaysNeedBoE({ rarity = 3, boe = 1 }, db), true, "Always Need is only the need mode")
 eq(env.TyGearShouldAlwaysNeedBoE({ rarity = 4, boe = 1 }, db), false, "Need if upgrade is not Always Need")
 eq(env.TyGearNormalizeBoERollMode("something-else"), "evaluate", "unknown roll mode evaluates")
+eq(env.TyGearNormalizeBoERollMode("Always Need"), "need", "menu label Always Need maps to need")
+eq(env.TyGearNormalizeBoERollMode("Need if upgrade"), "evaluate", "menu label Need if upgrade maps to evaluate")
+eq(env.TyGearBoERollModeIsSelected("Always Need", "need"), true, "label and value count as the same Always Need choice")
+eq(env.TyGearBoERollModeIsSelected("need", "evaluate"), false, "Always Need is not Need if upgrade")
+
+env.TyGearDB = { BoEBlueRollMode = "Always Need", BoEEpicRollMode = "Need if upgrade" }
+env.TyGearMigrateBindRollOptions()
+eq(env.TyGearDB.BoEBlueRollMode, "need", "migration rewrites a stored Always Need label")
+eq(env.TyGearDB.BoEEpicRollMode, "evaluate", "migration rewrites a stored Need if upgrade label")
 
 eq(env.TyGearShouldAutoConfirmBinding(2, true, nil, db), true, "lower rarities use the single soulbind toggle")
 eq(env.TyGearShouldAutoConfirmBinding(3, nil, true, db), false, "BoP blue soulbind")

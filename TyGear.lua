@@ -1097,13 +1097,34 @@ function TyGearMigrateBindRollOptions()
 		copyOnce("AutoConfirmBindingEpics", "AutoConfirmBindingBoEEpics")
 		TyGearDB.AutoConfirmBindingEpics = nil
 	end
+	-- An earlier menu bug could store the radio label instead of evaluate/need.
+	if TyGearDB.BoEBlueRollMode ~= nil then
+		TyGearDB.BoEBlueRollMode = TyGearNormalizeBoERollMode(TyGearDB.BoEBlueRollMode)
+	end
+	if TyGearDB.BoEEpicRollMode ~= nil then
+		TyGearDB.BoEEpicRollMode = TyGearNormalizeBoERollMode(TyGearDB.BoEEpicRollMode)
+	end
 end
 
 function TyGearNormalizeBoERollMode(mode)
 	if mode == TyGearBoERollModeNeed then
 		return TyGearBoERollModeNeed
 	end
+	-- Clicks used to store the menu label; map those back to the saved value.
+	if type(mode) == "string" then
+		local lowered = string.lower(mode)
+		if lowered == "need" or lowered == "always need" or lowered == "alwaysneed" then
+			return TyGearBoERollModeNeed
+		end
+		if L and mode == L["Always Need"] then
+			return TyGearBoERollModeNeed
+		end
+	end
 	return TyGearBoERollModeEvaluate
+end
+
+function TyGearBoERollModeIsSelected(current, value)
+	return TyGearNormalizeBoERollMode(current) == TyGearNormalizeBoERollMode(value)
 end
 
 -- BoE blues and BoE epics are the only rolls with a Need-if-upgrade / Always Need menu.
@@ -8422,6 +8443,8 @@ local function optionsSetup(optionsMenu)
 					if optionName == "OverrideSpec" or optionName == "SecondarySpecName" then
 						-- Keep the previous choice when the click does not resolve to a real spec.
 						value = TyGearEnsurePlayerClassSpecSetting(value, settings[optionName])
+					elseif optionName == "BoEBlueRollMode" or optionName == "BoEEpicRollMode" then
+						value = TyGearNormalizeBoERollMode(value)
 					end
 					if type(value) ~= "string" or value == "" then return end
 					settings[optionName] = value
@@ -8444,14 +8467,26 @@ local function optionsSetup(optionsMenu)
 							if childOptionsAreFlat(options) then
 								for _, j in ipairs(options) do
 									local value = j["value"]
-									rootDescription:CreateRadio(dropdownEntryText(j), function()
-										local current = TyGearSettingsTable(v["child"]["option"])[v["child"]["option"]]
-										return TyGearSpecChoiceIsSelected(current, value, j["label"])
-									end, function(selected)
-										-- selected is the radio's spec string. The next argument is the
-										-- menu click table; passing that to SetValue kept the old spec.
-										dropdown:SetValue(TyGearMenuSpecSelection(selected, value))
-									end, value)
+									if v["child"]["displayLabels"] then
+										-- Label/value menus (BoE Need if upgrade / Always Need). Write the
+										-- closure value only; the spec helper prefers the radio text and
+										-- kept "Need if upgrade" when Always Need was clicked.
+										rootDescription:CreateRadio(dropdownEntryText(j), function()
+											local current = TyGearSettingsTable(v["child"]["option"])[v["child"]["option"]]
+											return TyGearBoERollModeIsSelected(current, value)
+										end, function()
+											dropdown:SetValue(value)
+										end)
+									else
+										rootDescription:CreateRadio(dropdownEntryText(j), function()
+											local current = TyGearSettingsTable(v["child"]["option"])[v["child"]["option"]]
+											return TyGearSpecChoiceIsSelected(current, value, j["label"])
+										end, function(selected)
+											-- selected is the radio's spec string. The next argument is the
+											-- menu click table; passing that to SetValue kept the old spec.
+											dropdown:SetValue(TyGearMenuSpecSelection(selected, value))
+										end, value)
+									end
 								end
 							else
 								for _, j in ipairs(options) do
@@ -8504,7 +8539,11 @@ local function optionsSetup(optionsMenu)
 										info.text = dropdownEntryText(j)
 										info.arg1 = j["value"]
 										local current = TyGearSettingsTable(v["child"]["option"])[v["child"]["option"]]
-										info.checked = TyGearSpecChoiceIsSelected(current, j["value"], j["label"])
+										if v["child"]["displayLabels"] then
+											info.checked = TyGearBoERollModeIsSelected(current, j["value"])
+										else
+											info.checked = TyGearSpecChoiceIsSelected(current, j["value"], j["label"])
+										end
 										info.hasArrow = false
 										info.menuList = nil
 										UIDropDownMenu_AddButton(info)
