@@ -15,7 +15,7 @@ Install as `Interface/AddOns/TyGear`. Disable AutoGear while using TyGear — bo
 
 ## What to expect
 
-- Main-spec rolling is unchanged: NEED on main-spec upgrades, GREED otherwise. Greens stay one checkbox. Blues and epics are split into BoP and BoE. Each BoE row has a menu: **Need if upgrade** (NEED only when it is an upgrade, GREED otherwise) or **Always Need** (NEED even when it is not an upgrade). The menu applies only while that BoE checkbox is on. Soul-binding confirmation uses the same BoP and BoE split for blues and epics. Lower rarities stay one checkbox. An equip-bind prompt whose bind type is not BoP uses the BoE checkbox.
+- Main-spec rolling is unchanged: NEED on main-spec upgrades, GREED otherwise. Greens and BoP blues/epics stay checkboxes. BoE blues and BoE epics each use one menu: **Need if upgrade**, **Always Need**, or **Don't roll**. Soul-binding confirmation uses the same BoP and BoE split for blues and epics. Lower rarities stay one checkbox. An equip-bind prompt whose bind type is not BoP uses the BoE checkbox.
 - With **Secondary specialization** enabled, if a drop is not a main-spec upgrade TyGear scores it with the secondary weights against gear in your bags. When the drop beats your bag gear for that slot, it waits until everyone else greeds (or the roll is almost over), then NEEDs; if anyone else NEEDs, it greeds instead.
 - Upgrades found in combat are equipped when combat ends.
 - Bag items TyGear considers upgrades are marked in Baganator when TyGear is chosen as the upgrade source there (same idea as choosing TyGear as the junk source for vendor-sell items).
