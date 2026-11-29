@@ -4320,8 +4320,7 @@ function TyGearNormalizePersonalClassToken(text)
 	return nil
 end
 
-function TyGearNewPersonalSpecWeights(className, specName)
-	local source = TyGearGetMythicSimWeighting(className, specName) or TyGearGetBuiltInWeighting(className, specName)
+function TyGearPersonalRowFromWeighting(source)
 	local row = {}
 	for _, field in ipairs(TyGearPersonalStatFields) do
 		row[field.key] = TyGearNormalizePersonalStatWeight(source and source[field.key]) or 0
@@ -4329,7 +4328,282 @@ function TyGearNewPersonalSpecWeights(className, specName)
 	if source and type(source.weapons) == "string" and source.weapons ~= "" then
 		row.weapons = source.weapons
 	end
+	-- Forever Leveling BiS (and a Pawn scale with its own swing weights) scores weapons
+	-- from this table. Copy it so a reset matches that source until the player edits stats.
+	if source and type(source.weapon) == "table" then
+		local weapon = {}
+		for key, value in pairs(source.weapon) do
+			weapon[key] = value
+		end
+		row.weapon = weapon
+	end
 	return row
+end
+
+-- MythicSim, or TyGear's built-in profile when MythicSim has no row for this spec.
+-- Import and export always diff against this, so a shared string does not depend on
+-- which starting source the other player picked.
+function TyGearMythicSimPersonalSpecWeights(className, specName)
+	local source = TyGearGetMythicSimWeighting(className, specName) or TyGearGetBuiltInWeighting(className, specName)
+	return TyGearPersonalRowFromWeighting(source)
+end
+
+function TyGearGetPersonalStatWeightBaseline()
+	local baseline = TyGearDB and TyGearDB.PersonalStatWeightBaseline
+	if baseline == TyGearStatWeightSystemPawn or baseline == TyGearStatWeightSystemForeverLevelingBIS then
+		return baseline
+	end
+	return TyGearStatWeightSystemMythicSim
+end
+
+function TyGearPersonalBaselineIsReady(baseline)
+	if baseline == TyGearStatWeightSystemPawn then
+		return TyGearIsPawnReady()
+	end
+	if baseline == TyGearStatWeightSystemForeverLevelingBIS then
+		return TyGearIsForeverLevelingBISReady()
+	end
+	return true
+end
+
+function TyGearPersonalBaselineLabel(baseline)
+	baseline = baseline or TyGearGetPersonalStatWeightBaseline()
+	if baseline == TyGearStatWeightSystemPawn then
+		return L["Pawn"]
+	end
+	if baseline == TyGearStatWeightSystemForeverLevelingBIS then
+		return L["Forever Leveling BiS"]
+	end
+	return L["MythicSim"]
+end
+
+function TyGearSetPersonalStatWeightBaseline(baseline)
+	if not TyGearDB then return false end
+	if baseline == TyGearStatWeightSystemPawn then
+		if not TyGearIsPawnReady() then
+			return false
+		end
+		TyGearDB.PersonalStatWeightBaseline = TyGearStatWeightSystemPawn
+	elseif baseline == TyGearStatWeightSystemForeverLevelingBIS then
+		if not TyGearIsForeverLevelingBISReady() then
+			return false
+		end
+		TyGearDB.PersonalStatWeightBaseline = TyGearStatWeightSystemForeverLevelingBIS
+	else
+		TyGearDB.PersonalStatWeightBaseline = TyGearStatWeightSystemMythicSim
+	end
+	return true
+end
+
+function TyGearGetPersonalStatWeightBaselineOptions()
+	local pawnReady = TyGearIsPawnReady()
+	local pawnLabel = pawnReady and L["Pawn"] or TyGearFadeDisabledOptionLabel(L["Pawn (not loaded)"])
+	local flbReady = TyGearIsForeverLevelingBISReady()
+	local flbLabel = flbReady and L["Forever Leveling BiS"] or TyGearFadeDisabledOptionLabel(L["Forever Leveling BiS (not loaded)"])
+	return {
+		{ ["label"] = L["MythicSim"], ["value"] = TyGearStatWeightSystemMythicSim },
+		{ ["label"] = pawnLabel, ["value"] = TyGearStatWeightSystemPawn, ["disabled"] = not pawnReady },
+		{ ["label"] = flbLabel, ["value"] = TyGearStatWeightSystemForeverLevelingBIS, ["disabled"] = not flbReady },
+	}
+end
+
+local function tyGearNormalizePawnScaleName(text)
+	if type(text) ~= "string" then return "" end
+	text = string.gsub(text, "^%s+", "")
+	text = string.gsub(text, "%s+$", "")
+	text = string.gsub(text, "^\"", "")
+	text = string.gsub(text, "\"$", "")
+	return string.lower(text)
+end
+
+-- Pawn scale values for this class and spec. Visible scales named "Class: Spec" win.
+-- A shorter name wins when several scales only contain the spec (Feral before Feral (Bear)).
+function TyGearPawnScaleValuesForSpec(className, specName)
+	if not TyGearIsPawnReady() or not PawnCommon or type(PawnCommon.Scales) ~= "table" or not PawnIsScaleVisible then
+		return nil
+	end
+	local classInfo = TyGearReverseClassIDList and TyGearReverseClassIDList[className]
+	local classID = classInfo and classInfo.id
+	local localizedClass = (TyGearClassList and TyGearClassList[className]) or className or ""
+	local function usable(scale)
+		return type(scale) == "table" and type(scale.Values) == "table" and next(scale.Values) ~= nil
+	end
+	local function namesMatch(scaleName, scale, wanted)
+		if wanted == "" then return false end
+		local scaleText = tyGearNormalizePawnScaleName(scaleName)
+		local localized = tyGearNormalizePawnScaleName(scale.LocalizedName)
+		return scaleText == wanted or localized == wanted
+	end
+	local function findBest(predicate, visibleOnly)
+		local bestScale, bestLen
+		for scaleName, scale in pairs(PawnCommon.Scales) do
+			if usable(scale) and (not visibleOnly or PawnIsScaleVisible(scaleName)) and predicate(scaleName, scale) then
+				local label = scale.LocalizedName or scaleName
+				local len = string.len(label)
+				if not bestLen or len < bestLen then
+					bestLen = len
+					bestScale = scale
+				end
+			end
+		end
+		return bestScale and bestScale.Values or nil
+	end
+	local function find(predicate)
+		return findBest(predicate, true) or findBest(predicate, false)
+	end
+	if specName and specName ~= "None" then
+		local wanted = tyGearNormalizePawnScaleName(localizedClass..": "..specName)
+		local values = find(function(scaleName, scale)
+			return namesMatch(scaleName, scale, wanted)
+		end)
+		if values then return values end
+		local specWanted = tyGearNormalizePawnScaleName(specName)
+		values = find(function(scaleName, scale)
+			if classID and scale.ClassID ~= classID then return false end
+			local localized = tyGearNormalizePawnScaleName(scale.LocalizedName)
+			local scaleText = tyGearNormalizePawnScaleName(scaleName)
+			return (localized ~= "" and string.find(localized, specWanted, 1, true) ~= nil)
+				or string.find(scaleText, specWanted, 1, true) ~= nil
+		end)
+		if values then return values end
+		values = find(function(scaleName, scale)
+			return namesMatch(scaleName, scale, specWanted)
+		end)
+		if values then return values end
+	end
+	local classWanted = tyGearNormalizePawnScaleName(localizedClass)
+	return find(function(scaleName, scale)
+		if namesMatch(scaleName, scale, classWanted) or namesMatch(scaleName, scale, tyGearNormalizePawnScaleName(className)) then
+			return true
+		end
+		return classID and scale.ClassID == classID and namesMatch(scaleName, scale, classWanted)
+	end)
+end
+
+-- Pawn scale Values use Pawn's stat names. Map the ones the personal editor can store.
+function TyGearConvertPawnValuesToWeighting(values)
+	if type(values) ~= "table" then return nil end
+	local function num(key)
+		return tonumber(values[key]) or 0
+	end
+	local function strongest(...)
+		local best, bestAbs = 0, 0
+		for index = 1, select("#", ...) do
+			local value = num(select(index, ...))
+			local magnitude = math.abs(value)
+			if magnitude > bestAbs then
+				best = value
+				bestAbs = magnitude
+			end
+		end
+		return best
+	end
+	local out = {}
+	for _, field in ipairs(TyGearPersonalStatFields) do
+		out[field.key] = 0
+	end
+	out.Strength = num("Strength")
+	out.Agility = num("Agility")
+	out.Stamina = num("Stamina")
+	out.Intellect = num("Intellect")
+	out.Spirit = num("Spirit")
+	out.Armor = num("Armor")
+	out.Dodge = num("DodgeRating")
+	out.Parry = num("ParryRating")
+	out.Block = strongest("BlockRating", "BlockValue")
+	out.Defense = num("DefenseRating")
+	out.AttackPower = strongest("AttackPower", "RangedAttackPower", "FeralAttackPower")
+	out.SpellPower = strongest("SpellPower", "SpellDamage", "Healing")
+	out.Crit = strongest("CritRating", "Crit")
+	out.SpellCrit = num("SpellCritRating")
+	out.Hit = strongest("HitRating", "Hit")
+	out.SpellHit = num("SpellHitRating")
+	out.Haste = strongest("HasteRating", "SpellHasteRating", "Haste")
+	out.Expertise = num("ExpertiseRating")
+	out.ArmorPenetration = num("ArmorPenetration")
+	out.SpellPenetration = num("SpellPenetration")
+	out.Mp5 = num("Mp5")
+	out.Mastery = strongest("MasteryRating", "Mastery")
+	out.Versatility = num("Versatility")
+	out.Multistrike = num("Multistrike")
+	out.RedSockets = num("RedSocket")
+	out.YellowSockets = num("YellowSocket")
+	out.BlueSockets = num("BlueSocket")
+	out.MetaSockets = num("MetaSocket")
+	local meleeDps = strongest("MeleeDps", "Dps")
+	local rangedDps = num("RangedDps")
+	out.DPS = meleeDps
+	if meleeDps == 0 and rangedDps ~= 0 then
+		out.DPS = rangedDps
+	end
+	local minDamage = num("MeleeMinDamage")
+	local maxDamage = num("MeleeMaxDamage")
+	if minDamage ~= 0 and maxDamage ~= 0 then
+		out.Damage = (minDamage + maxDamage) / 2
+	elseif minDamage ~= 0 then
+		out.Damage = minDamage
+	else
+		out.Damage = maxDamage
+	end
+	if meleeDps ~= 0 or rangedDps ~= 0 then
+		out.weapon = {
+			mh_dps = (meleeDps ~= 0) and meleeDps or rangedDps,
+			oh_dps = (meleeDps ~= 0) and (meleeDps * 0.5) or 0,
+			norm_speed = 2.4,
+			speed_bonus = 0,
+		}
+		if rangedDps ~= 0 and meleeDps == 0 then
+			out.weapons = "ranged"
+			out.weapon.ranged = true
+			out.weapon.ranged_dps = rangedDps
+		elseif rangedDps ~= 0 then
+			out.weapon.ranged_dps = rangedDps
+		end
+	end
+	for _, field in ipairs(TyGearPersonalStatFields) do
+		if out[field.key] ~= 0 then
+			return out
+		end
+	end
+	if out.weapon then
+		return out
+	end
+	return nil
+end
+
+function TyGearPawnPersonalSpecWeights(className, specName)
+	local values = TyGearPawnScaleValuesForSpec(className, specName)
+	local source = TyGearConvertPawnValuesToWeighting(values)
+	if not source then return nil end
+	-- Pawn does not say 2H vs dual wield. Keep MythicSim's weapon preference unless this scale is ranged-only.
+	if source.weapons ~= "ranged" then
+		local mythic = TyGearMythicSimPersonalSpecWeights(className, specName)
+		if mythic and type(mythic.weapons) == "string" and mythic.weapons ~= "" then
+			source.weapons = mythic.weapons
+		end
+	end
+	local pref = source.weapons
+	local offHand = pref == "dual wield" or pref == "dagger" or pref == "dagger and any" or pref == "2hDW" or pref == "any"
+	if source.weapon and not offHand then
+		source.weapon.oh_dps = 0
+	end
+	return TyGearPersonalRowFromWeighting(source)
+end
+
+-- Weights a new spec starts from, and the weights Reset writes back.
+-- Pawn or Forever Leveling BiS falls back to MythicSim for a spec that source does not cover.
+function TyGearNewPersonalSpecWeights(className, specName)
+	local baseline = TyGearGetPersonalStatWeightBaseline()
+	if baseline == TyGearStatWeightSystemPawn and TyGearIsPawnReady() then
+		local pawn = TyGearPawnPersonalSpecWeights(className, specName)
+		if pawn then return pawn end
+	elseif baseline == TyGearStatWeightSystemForeverLevelingBIS and TyGearIsForeverLevelingBISReady() then
+		local forever = TyGearGetForeverLevelingBISWeighting(className, specName)
+		if forever then
+			return TyGearPersonalRowFromWeighting(forever)
+		end
+	end
+	return TyGearMythicSimPersonalSpecWeights(className, specName)
 end
 
 -- True when this saved spec has no real weight yet (missing, or every stat still 0 with no weapon preference).
@@ -4356,7 +4630,7 @@ function TyGearCopyMissingPersonalStatWeights(row, defaults)
 	end
 end
 
--- Saved rows from the first version could be empty. Fill those once from MythicSim.
+-- Saved rows from the first version could be empty. Fill those once from the starting weights.
 -- A spec the player later sets entirely to 0 stays 0, because this does not run again.
 function TyGearMigrateBlankPersonalWeights()
 	if not TyGearDB or TyGearDB.PersonalStatWeightsBlankMigrated then return end
@@ -4377,7 +4651,7 @@ function TyGearMigrateBlankPersonalWeights()
 	TyGearDB.PersonalStatWeightsBlankMigrated = true
 end
 
--- Fill any missing spec for this class with its MythicSim weights (built-in profile when MythicSim has no row).
+-- Fill any missing spec for this class from the chosen starting weights.
 -- Existing edits are left alone. Missing stats inside an edited spec are filled from that same default.
 function TyGearEnsurePersonalClassWeights(className)
 	if not className or className == "" then return nil end
@@ -4420,7 +4694,7 @@ function TyGearGetPersonalWeighting(className, specName)
 	return classWeights and classWeights[specName] or nil
 end
 
--- Saved weights for this spec, or the MythicSim/built-in starting values when nothing is saved yet.
+-- Saved weights for this spec, or the chosen starting weights when nothing is saved yet.
 -- Reading does not write saved variables. Opening the tab stores any spec that is still missing.
 function TyGearPeekPersonalSpecWeights(className, specName)
 	local saved = TyGearDB and TyGearDB.PersonalStatWeights
@@ -4442,6 +4716,10 @@ function TyGearSetPersonalStatWeight(className, specName, statKey, value)
 		value = TyGearNormalizePersonalStatWeight(value)
 		if value == nil or row[statKey] == value then return end
 		row[statKey] = value
+		-- Weapon DPS and Weapon Damage live in the boxes. Drop a copied swing table so those edits score.
+		if statKey == "DPS" or statKey == "Damage" then
+			row.weapon = nil
+		end
 	end
 	TyGearWeightingCacheKey = nil
 	if TyGearSetStatWeights then TyGearSetStatWeights() end
@@ -4464,7 +4742,7 @@ function TyGearExportPersonalStatWeights(className)
 	local parts = { header }
 	for _, specName in ipairs(TyGearGetPersonalSpecNames(className)) do
 		local row = classWeights and classWeights[specName]
-		local base = TyGearNewPersonalSpecWeights(className, specName)
+		local base = TyGearMythicSimPersonalSpecWeights(className, specName)
 		local bits = {}
 		for _, field in ipairs(TyGearPersonalStatFields) do
 			local current = row and row[field.key] or 0
@@ -4557,7 +4835,7 @@ function TyGearImportPersonalStatWeightsV2(text, currentClass)
 	local classWeights = {}
 	root[parsedClass] = classWeights
 	for _, specName in ipairs(TyGearGetPersonalSpecNames(parsedClass)) do
-		local row = TyGearNewPersonalSpecWeights(parsedClass, specName)
+		local row = TyGearMythicSimPersonalSpecWeights(parsedClass, specName)
 		classWeights[specName] = row
 		local incoming = parsed[specName]
 		if incoming then
@@ -8174,8 +8452,9 @@ local function buildPersonalStatWeightsPage(listMenu)
 	if classToken then
 		TyGearEnsurePersonalClassWeights(classToken)
 	end
-	local personalHelp = L["Every spec starts filled with its MythicSim weights. Specs MythicSim does not publish start from TyGear's built-in profile instead. Change any number to make it yours. 0 means that stat adds nothing to the score. On WoW Forever, Hit and Spell Hit share the higher weight, and Crit and Spell Crit do the same. None is the general profile, used when no talent tree has points and Override specialization is off.\n\nWhen Stat weight system is Personal Stat Weights, item tooltips show TyGear: Personal score:"]
-	local resetHelp = L["Replace every spec on this tab with its MythicSim weights. Specs MythicSim does not publish go back to TyGear's built-in profile."]
+	local personalHelp = L["Choose the starting weights below. New specs are filled from that source, and Reset replaces this class with it. Weights you already saved stay until you press Reset. Specs the chosen source does not cover use MythicSim, or TyGear's built-in profile when MythicSim has no row. Change any number to make it yours. 0 means that stat adds nothing to the score. On WoW Forever, Hit and Spell Hit share the higher weight, and Crit and Spell Crit do the same. None is the general profile, used when no talent tree has points and Override specialization is off.\n\nWhen Stat weight system is Personal Stat Weights, item tooltips show TyGear: Personal score:"]
+	local resetHelp = L["Replace every spec on this tab with the starting weights selected above. MythicSim is used for a spec that source does not cover, and for Pawn or Forever Leveling BiS when that addon is not loaded."]
+	local baselineHelp = L["Where new specs, and Reset, copy their numbers from.\n\nMythicSim: weights from mythicsim.com. Specs it does not publish use TyGear's built-in profile.\n\nPawn: each spec is filled from a Pawn scale named like \"Class: Spec\" (example \"Paladin: Retribution\"). Specs with no matching scale use MythicSim. Weapon type (2H, dual wield, and so on) still comes from MythicSim.\n\nForever Leveling BiS: weights from that addon's GetWeights for each spec. Weapon swing weights are kept for scoring and are not listed in the stat boxes.\n\nChanging this does not overwrite weights you already saved. Press Reset to apply it."]
 
 	local titleRow = CreateFrame("Frame", nil, listMenu)
 	titleRow:SetPoint("TOPLEFT", 8, -8)
@@ -8203,14 +8482,99 @@ local function buildPersonalStatWeightsPage(listMenu)
 
 	local resetButton
 	local hasResetRow = false
+	local hasBaselineRow = false
 	if classToken then
+		local baselineRow = CreateFrame("Frame", nil, listMenu)
+		baselineRow:SetHeight(28)
+		local baselineLabel = baselineRow:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+		baselineLabel:SetPoint("LEFT", 0, 0)
+		baselineLabel:SetJustifyH("LEFT")
+		baselineLabel:SetWordWrap(false)
+		baselineLabel:SetText(L["Starting weights"])
+		local baselineWidth = 220
+		local baselineDropdown
+		if useModernDropdowns then
+			baselineDropdown = CreateFrame("DropdownButton", "TyGearPersonalStatWeightBaselineDropdown", baselineRow, "WowStyle1DropdownTemplate")
+			baselineDropdown:SetPoint("RIGHT", baselineRow, "RIGHT", -2, 0)
+			baselineDropdown:SetWidth(baselineWidth)
+		else
+			baselineDropdown = CreateFrame("Frame", "TyGearPersonalStatWeightBaselineDropdown", baselineRow, "UIDropDownMenuTemplate")
+			baselineDropdown:SetPoint("RIGHT", baselineRow, "RIGHT", 16, 0)
+			UIDropDownMenu_SetWidth(baselineDropdown, baselineWidth)
+		end
+		local baselineInfo = tyGearCreateInfoButton(baselineRow, L["Starting weights"], baselineHelp)
+		baselineInfo:SetPoint("RIGHT", baselineDropdown, "LEFT", -6, 0)
+		baselineLabel:SetPoint("RIGHT", baselineInfo, "LEFT", -8, 0)
+		local function baselineOptions()
+			return TyGearGetPersonalStatWeightBaselineOptions()
+		end
+		local function labelForBaseline(value)
+			for _, entry in ipairs(baselineOptions()) do
+				if entry["value"] == value then
+					return entry["label"]
+				end
+			end
+			return TyGearPersonalBaselineLabel(value)
+		end
+		local function entryIsDisabled(entry)
+			return entry and entry["disabled"] and true or false
+		end
+		local function refreshBaselineDropdown()
+			setDropdownText(baselineDropdown, labelForBaseline(TyGearGetPersonalStatWeightBaseline()))
+		end
+		baselineDropdown.SetValue = function(self, value)
+			for _, entry in ipairs(baselineOptions()) do
+				if entry["value"] == value and entryIsDisabled(entry) then
+					return
+				end
+			end
+			if not TyGearSetPersonalStatWeightBaseline(value) then
+				return
+			end
+			setDropdownText(self, labelForBaseline(TyGearGetPersonalStatWeightBaseline()))
+			closeDropdownMenu(self)
+		end
+		if useModernDropdowns then
+			baselineDropdown:SetupMenu(function(dropdown, rootDescription)
+				for _, entry in ipairs(baselineOptions()) do
+					local radio = rootDescription:CreateRadio(TyGearColorize(entry["label"]), function()
+						return TyGearGetPersonalStatWeightBaseline() == entry["value"]
+					end, function()
+						if entryIsDisabled(entry) then return end
+						dropdown:SetValue(entry["value"])
+					end)
+					if entryIsDisabled(entry) and radio and radio.SetEnabled then
+						radio:SetEnabled(false)
+					end
+				end
+			end)
+		else
+			UIDropDownMenu_Initialize(baselineDropdown, function(self)
+				local info = UIDropDownMenu_CreateInfo()
+				info.func = self.SetValue
+				for _, entry in ipairs(baselineOptions()) do
+					info.text = TyGearColorize(entry["label"])
+					info.arg1 = entry["value"]
+					info.checked = (TyGearGetPersonalStatWeightBaseline() == entry["value"])
+					info.disabled = entryIsDisabled(entry)
+					UIDropDownMenu_AddButton(info)
+				end
+			end)
+		end
+		refreshBaselineDropdown()
+		tyGearAttachBlockRowHover(baselineRow, baselineDropdown, baselineInfo)
+		builder:Add(baselineRow, 28, 4)
+		hasBaselineRow = true
+		listMenu.personalBaselineDropdown = baselineDropdown
+		listMenu.refreshPersonalBaseline = refreshBaselineDropdown
+
 		local resetRow = CreateFrame("Frame", nil, listMenu)
 		resetRow:SetHeight(28)
 		resetButton = CreateFrame("Button", "TyGearPersonalStatWeightsResetButton", resetRow, "UIPanelButtonTemplate")
-		resetButton:SetSize(200, 22)
+		resetButton:SetSize(260, 22)
 		resetButton:SetPoint("LEFT", 0, 0)
-		resetButton:SetText(L["Reset to default"])
-		local resetInfo = tyGearCreateInfoButton(resetRow, L["Reset to default"], resetHelp)
+		resetButton:SetText(L["Reset to starting weights"])
+		local resetInfo = tyGearCreateInfoButton(resetRow, L["Reset to starting weights"], resetHelp)
 		resetInfo:SetPoint("LEFT", resetButton, "RIGHT", 8, 0)
 		resetButton:SetScript("OnClick", function()
 			local editors = TyGearPersonalWeightEditors
@@ -8225,8 +8589,20 @@ local function buildPersonalStatWeightsPage(listMenu)
 					end
 				end
 			end
+			local baseline = TyGearGetPersonalStatWeightBaseline()
 			TyGearResetPersonalClassWeights(classToken)
-			TyGearPrint("TyGear: "..L["Reset personal stat weights to MythicSim."], 0)
+			local message
+			if not TyGearPersonalBaselineIsReady(baseline) then
+				if baseline == TyGearStatWeightSystemPawn then
+					message = L["Pawn is not installed."]
+				else
+					message = L["Forever Leveling BiS is not installed."]
+				end
+				message = message.." "..L["Reset personal stat weights to MythicSim."]
+			else
+				message = string.format(L["Reset personal stat weights to %s."], TyGearPersonalBaselineLabel(baseline))
+			end
+			TyGearPrint("TyGear: "..message, 0)
 		end)
 		tyGearAttachBlockRowHover(resetRow, resetButton, resetInfo)
 		builder:Add(resetRow, 28, 4)
@@ -8237,7 +8613,7 @@ local function buildPersonalStatWeightsPage(listMenu)
 	local function reflowStatusBlock()
 		local statusHeight = math.max(status:GetStringHeight() or 14, 14) + 4
 		statusHolder:SetHeight(statusHeight)
-		local content = statusHeight + (hasResetRow and (28 + 4) or 0)
+		local content = statusHeight + (hasBaselineRow and (28 + 4) or 0) + (hasResetRow and (28 + 4) or 0)
 		builder.block = statusBlock
 		builder:SetBlockContentHeight(content)
 	end
@@ -8277,6 +8653,7 @@ local function buildPersonalStatWeightsPage(listMenu)
 		statusText = statusText,
 		specHeader = specHeaderText,
 		reflowStatus = reflowStatusBlock,
+		refreshBaseline = listMenu.refreshPersonalBaseline,
 		specs = {},
 	}
 
@@ -8296,6 +8673,9 @@ local function buildPersonalStatWeightsPage(listMenu)
 			if nextScroll > range then nextScroll = range end
 			scroll:SetVerticalScroll(nextScroll)
 		end)
+	end
+	if listMenu.personalBaselineDropdown then
+		forwardWheel(listMenu.personalBaselineDropdown)
 	end
 
 	local anchor = statusBottom
@@ -8494,6 +8874,7 @@ function TyGearRefreshPersonalStatWeightEditors()
 		editors.status:SetText(editors.statusText())
 		if editors.reflowStatus then editors.reflowStatus() end
 	end
+	if editors.refreshBaseline then editors.refreshBaseline() end
 	local classToken = editors.classToken
 	if not classToken or not editors.specs then return end
 	for specName, specEditors in pairs(editors.specs) do
