@@ -1188,10 +1188,10 @@ function TyGearShouldAlwaysNeedBoE(rollItemInfo, db)
 	return TyGearShouldAlwaysNeedByRollMode(rollItemInfo, db)
 end
 
--- Need if upgrade NEEDs upgrades only. When the item is not an upgrade, leave the roll open
--- instead of greeding or passing.
+-- BoE Need if upgrade NEEDs upgrades only. When the item is not an upgrade, leave the roll open
+-- instead of greeding or passing. Green Need if upgrade greeds non-upgrades (safe for greens).
 function TyGearShouldLeaveNonUpgradeByRollMode(rollItemInfo, db)
-	return TyGearGearRollModeForItem(rollItemInfo, db) == TyGearBoERollModeEvaluate
+	return TyGearBoERollModeForItem(rollItemInfo, db) == TyGearBoERollModeEvaluate
 end
 
 function TyGearShouldLeaveBoENonUpgradeRoll(rollItemInfo, db)
@@ -9740,7 +9740,7 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["dropdownWidth"] = 180,
 				["cliCommands"] = { "greengearroll", "rollgreens", "rollongreens", "lootgreens", "roll", "loot", "rolling" },
 				["label"] = L["Green gear roll"],
-				["description"] = L["How to handle group loot of green rarity gear.  Need if upgrade rolls NEED when the item is an upgrade, and otherwise leaves the roll to you.  Always Need rolls NEED even when it is not an upgrade.  Don't roll leaves every green gear roll to you.  Non-gear greens follow Roll greed on non-gear loot.  TyGear still evaluates these rolls and prints its evaluation if verbosity is set to 1 (%s) or higher.  The Greed List, Need List, and Never auto-need still win."]:format(TyGearGetAllowedVerbosityName(1))
+				["description"] = L["How to handle group loot of green rarity gear.  Need if upgrade rolls NEED when the item is an upgrade, and otherwise rolls GREED.  Always Need rolls NEED even when it is not an upgrade.  Don't roll leaves every green gear roll to you.  Non-gear greens follow Roll greed on non-gear loot.  TyGear still evaluates these rolls and prints its evaluation if verbosity is set to 1 (%s) or higher.  The Greed List, Need List, and Never auto-need still win."]:format(TyGearGetAllowedVerbosityName(1))
 			},
 			{
 				["option"] = "AutoRollOnBoPBlues",
@@ -10996,7 +10996,7 @@ function TyGearDecideRoll(link, lootRollID)
 			and TyGearIsSecondaryBagUpgrade(rollItemInfo) then
 				waitForOffspec = true
 			elseif (not wouldNeed) and (not alwaysNeedByMode) and TyGearShouldLeaveNonUpgradeByRollMode(rollItemInfo) then
-				-- Need if upgrade: not an upgrade, so do not greed or pass automatically.
+				-- BoE Need if upgrade: not an upgrade, so do not greed or pass automatically.
 				TyGearPrint("TyGear: "..(rollItemInfo.link or link).." is not an upgrade. Rolling is set to Need if upgrade, so leaving the roll for you.", 1)
 			else
 				rollDecision = 2 --greed
