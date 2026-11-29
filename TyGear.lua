@@ -3809,6 +3809,18 @@ function TyGearAdoptCharacterSpecSettings(charDB, accountDB)
 		accountDB[key] = nil
 	end
 end
+
+-- Menu radios call the responder as responder(data, menuInput). data is the spec
+-- string. menuInput is a click-context table. A truthy table must not win over the
+-- spec, or the dropdown writes the previous choice back and the selection never changes.
+function TyGearMenuSpecSelection(selected, closureValue)
+	if type(selected) == "string" and selected ~= "" then
+		return selected
+	end
+	if type(closureValue) == "string" and closureValue ~= "" then
+		return closureValue
+	end
+end
 -- tygear-persist:end
 
 -- Flat list of this character's specs only (None, Assassination, Combat, Subtlety, ...).
@@ -8256,6 +8268,9 @@ local function optionsSetup(optionsMenu)
 					local settings = TyGearSettingsTable(optionName)
 					-- Multi-select dropdowns store a table of toggles and do not use SetValue.
 					if type(settings[optionName]) == "table" then return end
+					-- A menu click context is a table. Ignore it instead of treating the
+					-- previous spec as the new choice.
+					if type(value) ~= "string" or value == "" then return end
 					if optionName == "OverrideSpec" or optionName == "SecondarySpecName" then
 						-- Keep the previous choice when the click does not resolve to a real spec.
 						value = TyGearEnsurePlayerClassSpecSetting(value, settings[optionName])
@@ -8290,8 +8305,10 @@ local function optionsSetup(optionsMenu)
 									rootDescription:CreateRadio(dropdownEntryText(j), function()
 										local current = TyGearSettingsTable(v["child"]["option"])[v["child"]["option"]]
 										return TyGearSpecChoiceIsSelected(current, value, j["label"])
-									end, function(_, data)
-										dropdown:SetValue(data or value)
+									end, function(selected)
+										-- selected is the radio's spec string. The next argument is the
+										-- menu click table; passing that to SetValue kept the old spec.
+										dropdown:SetValue(TyGearMenuSpecSelection(selected, value))
 									end, value)
 								end
 							else

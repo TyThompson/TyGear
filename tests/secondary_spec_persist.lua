@@ -84,4 +84,9 @@ eq(env.TyGearSpecChoiceIsSelected("Paladin: Holy", "Paladin: Holy", "Holy"), tru
 eq(env.TyGearSpecChoiceIsSelected("|cffffffffPaladin|r: Holy", "Paladin: Holy", "Holy"), true, "colored saved choice is selected")
 eq(env.TyGearSpecChoiceIsSelected("Paladin: Protection", "Paladin: Holy", "Holy"), false, "other spec is not selected")
 
+local menuClick = { context = "mouse", buttonName = "LeftButton" }
+eq(env.TyGearMenuSpecSelection("Paladin: Protection", "Paladin: Holy"), "Paladin: Protection", "radio data is the new spec")
+eq(env.TyGearMenuSpecSelection(menuClick, "Paladin: Holy"), "Paladin: Holy", "click context does not replace the spec")
+eq(env.TyGearMenuSpecSelection(nil, "Paladin: Holy"), "Paladin: Holy", "missing radio data keeps the closure spec")
+
 print("secondary spec persistence: ok")
