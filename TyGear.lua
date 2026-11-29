@@ -8452,9 +8452,9 @@ local function buildPersonalStatWeightsPage(listMenu)
 	if classToken then
 		TyGearEnsurePersonalClassWeights(classToken)
 	end
-	local personalHelp = L["Choose the starting weights below. New specs are filled from that source, and Reset replaces this class with it. Weights you already saved stay until you press Reset. Specs the chosen source does not cover use MythicSim, or TyGear's built-in profile when MythicSim has no row. Change any number to make it yours. 0 means that stat adds nothing to the score. On WoW Forever, Hit and Spell Hit share the higher weight, and Crit and Spell Crit do the same. None is the general profile, used when no talent tree has points and Override specialization is off.\n\nWhen Stat weight system is Personal Stat Weights, item tooltips show TyGear: Personal score:"]
+	local personalHelp = L["Choose the starting weights below. That fills every spec on this tab. Reset does the same again after you edit the numbers. Specs the chosen source does not cover use MythicSim, or TyGear's built-in profile when MythicSim has no row. Change any number to make it yours. 0 means that stat adds nothing to the score. On WoW Forever, Hit and Spell Hit share the higher weight, and Crit and Spell Crit do the same. None is the general profile, used when no talent tree has points and Override specialization is off.\n\nWhen Stat weight system is Personal Stat Weights, item tooltips show TyGear: Personal score:"]
 	local resetHelp = L["Replace every spec on this tab with the starting weights selected above. MythicSim is used for a spec that source does not cover, and for Pawn or Forever Leveling BiS when that addon is not loaded."]
-	local baselineHelp = L["Where new specs, and Reset, copy their numbers from.\n\nMythicSim: weights from mythicsim.com. Specs it does not publish use TyGear's built-in profile.\n\nPawn: each spec is filled from a Pawn scale named like \"Class: Spec\" (example \"Paladin: Retribution\"). Specs with no matching scale use MythicSim. Weapon type (2H, dual wield, and so on) still comes from MythicSim.\n\nForever Leveling BiS: weights from that addon's GetWeights for each spec. Weapon swing weights are kept for scoring and are not listed in the stat boxes.\n\nChanging this does not overwrite weights you already saved. Press Reset to apply it."]
+	local baselineHelp = L["Choosing a source fills the boxes below. Reset does that again after you change the numbers.\n\nMythicSim: weights from mythicsim.com. Specs it does not publish use TyGear's built-in profile.\n\nPawn: each spec is filled from a Pawn scale named like \"Class: Spec\" (example \"Paladin: Retribution\"). Specs with no matching scale use MythicSim. Weapon type (2H, dual wield, and so on) still comes from MythicSim.\n\nForever Leveling BiS: weights from that addon's GetWeights for each spec. Weapon swing weights are kept for scoring and are not listed in the stat boxes."]
 
 	local titleRow = CreateFrame("Frame", nil, listMenu)
 	titleRow:SetPoint("TOPLEFT", 8, -8)
@@ -8522,17 +8522,51 @@ local function buildPersonalStatWeightsPage(listMenu)
 		local function refreshBaselineDropdown()
 			setDropdownText(baselineDropdown, labelForBaseline(TyGearGetPersonalStatWeightBaseline()))
 		end
+		local function clearPersonalWeightFocus()
+			local editors = TyGearPersonalWeightEditors
+			if not (editors and editors.specs) then return end
+			for _, specEditors in pairs(editors.specs) do
+				if specEditors.edits then
+					for _, edit in pairs(specEditors.edits) do
+						edit.tyGearSuppress = true
+						if edit.ClearFocus then edit:ClearFocus() end
+						edit.tyGearSuppress = nil
+					end
+				end
+			end
+		end
+		local function fillFromStartingWeights()
+			clearPersonalWeightFocus()
+			local baseline = TyGearGetPersonalStatWeightBaseline()
+			TyGearResetPersonalClassWeights(classToken)
+			local message
+			if not TyGearPersonalBaselineIsReady(baseline) then
+				if baseline == TyGearStatWeightSystemPawn then
+					message = L["Pawn is not installed."]
+				else
+					message = L["Forever Leveling BiS is not installed."]
+				end
+				message = message.." "..L["Reset personal stat weights to MythicSim."]
+			else
+				message = string.format(L["Reset personal stat weights to %s."], TyGearPersonalBaselineLabel(baseline))
+			end
+			TyGearPrint("TyGear: "..message, 0)
+		end
 		baselineDropdown.SetValue = function(self, value)
 			for _, entry in ipairs(baselineOptions()) do
 				if entry["value"] == value and entryIsDisabled(entry) then
 					return
 				end
 			end
+			local previous = TyGearGetPersonalStatWeightBaseline()
 			if not TyGearSetPersonalStatWeightBaseline(value) then
 				return
 			end
 			setDropdownText(self, labelForBaseline(TyGearGetPersonalStatWeightBaseline()))
 			closeDropdownMenu(self)
+			if TyGearGetPersonalStatWeightBaseline() ~= previous then
+				fillFromStartingWeights()
+			end
 		end
 		if useModernDropdowns then
 			baselineDropdown:SetupMenu(function(dropdown, rootDescription)
@@ -8576,34 +8610,7 @@ local function buildPersonalStatWeightsPage(listMenu)
 		resetButton:SetText(L["Reset to starting weights"])
 		local resetInfo = tyGearCreateInfoButton(resetRow, L["Reset to starting weights"], resetHelp)
 		resetInfo:SetPoint("LEFT", resetButton, "RIGHT", 8, 0)
-		resetButton:SetScript("OnClick", function()
-			local editors = TyGearPersonalWeightEditors
-			if editors and editors.specs then
-				for _, specEditors in pairs(editors.specs) do
-					if specEditors.edits then
-						for _, edit in pairs(specEditors.edits) do
-							edit.tyGearSuppress = true
-							if edit.ClearFocus then edit:ClearFocus() end
-							edit.tyGearSuppress = nil
-						end
-					end
-				end
-			end
-			local baseline = TyGearGetPersonalStatWeightBaseline()
-			TyGearResetPersonalClassWeights(classToken)
-			local message
-			if not TyGearPersonalBaselineIsReady(baseline) then
-				if baseline == TyGearStatWeightSystemPawn then
-					message = L["Pawn is not installed."]
-				else
-					message = L["Forever Leveling BiS is not installed."]
-				end
-				message = message.." "..L["Reset personal stat weights to MythicSim."]
-			else
-				message = string.format(L["Reset personal stat weights to %s."], TyGearPersonalBaselineLabel(baseline))
-			end
-			TyGearPrint("TyGear: "..message, 0)
-		end)
+		resetButton:SetScript("OnClick", fillFromStartingWeights)
 		tyGearAttachBlockRowHover(resetRow, resetButton, resetInfo)
 		builder:Add(resetRow, 28, 4)
 		hasResetRow = true
@@ -8625,6 +8632,13 @@ local function buildPersonalStatWeightsPage(listMenu)
 		local localized = (TyGearClassList and TyGearClassList[classToken]) or classToken
 		local _, evalClass, evalSpec = TyGearGetClassAndSpec()
 		local evalLocalized = (TyGearClassList and TyGearClassList[evalClass]) or evalClass or ""
+		local function coloredSpec(class, spec)
+			spec = spec or "None"
+			if class and TyGearSpecColoredText then
+				return TyGearSpecColoredText(class, spec)
+			end
+			return spec
+		end
 		if TyGearGetStatWeightSystem() ~= TyGearStatWeightSystemPersonal then
 			local current = TyGearGetStatWeightSystem()
 			if current == TyGearStatWeightSystemForeverLevelingBIS then
@@ -8633,9 +8647,14 @@ local function buildPersonalStatWeightsPage(listMenu)
 			return string.format(L["These weights are used when Stat weight system is set to Personal Stat Weights. TyGear is currently using %s."], current)
 		end
 		if evalClass ~= classToken then
-			return string.format(L["Override specialization is using %s. Edit those weights on that class. This tab is your %s."], (evalSpec or "").." "..evalLocalized, localized)
+			local using = coloredSpec(evalClass, evalSpec)
+			if evalLocalized ~= "" then
+				using = using.." "..(TyGearClassColoredText(evalClass, evalLocalized) or evalLocalized)
+			end
+			local mine = TyGearClassColoredText(classToken, localized) or localized
+			return string.format(L["Override specialization is using %s. Edit those weights on that class. This tab is your %s."], using, mine)
 		end
-		return string.format(L["TyGear is scoring %s with these weights. Tooltips show TyGear: Personal score:"], evalSpec or "None")
+		return string.format(L["TyGear is scoring %s with these weights. Tooltips show TyGear: Personal score:"], coloredSpec(evalClass or classToken, evalSpec))
 	end
 
 	local function specHeaderText(specName)
