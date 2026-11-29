@@ -1,0 +1,66 @@
+-- BoP / BoE roll and soulbind settings.
+-- Run with: lua5.1 tests/bind_roll_options.lua
+local sourcePath = arg[0] and arg[0]:match("^(.*)tests/") or "./"
+if sourcePath == "" then sourcePath = "./" end
+local handle = assert(io.open(sourcePath.."TyGear.lua", "r"))
+local source = handle:read("*a")
+handle:close()
+local body = assert(source:match("%-%- tygear%-bindroll:begin\n(.-)\n%-%- tygear%-bindroll:end"), "bindroll block missing")
+
+local env = { type = type }
+setmetatable(env, { __index = _G })
+local chunk = assert(loadstring(body))
+setfenv(chunk, env)
+chunk()
+
+local function eq(actual, expected, label)
+	if actual ~= expected then
+		error(label.."\n  expected: "..tostring(expected).."\n  actual:   "..tostring(actual))
+	end
+end
+
+env.TyGearDB = {
+	AutoRollOnEpics = true,
+	AutoConfirmBindingBlues = false,
+	AutoConfirmBindingEpics = true,
+}
+env.TyGearMigrateBindRollOptions()
+eq(env.TyGearDB.AutoRollOnEpics, nil, "old epic roll key is cleared")
+eq(env.TyGearDB.AutoRollOnBoPEpics, true, "BoP epics inherit the old epic roll")
+eq(env.TyGearDB.AutoRollOnBoEEpics, true, "BoE epics inherit the old epic roll")
+eq(env.TyGearDB.AutoConfirmBindingBlues, nil, "old blue soulbind key is cleared")
+eq(env.TyGearDB.AutoConfirmBindingBoPBlues, false, "BoP blue soulbind inherits")
+eq(env.TyGearDB.AutoConfirmBindingBoEBlues, false, "BoE blue soulbind inherits")
+eq(env.TyGearDB.AutoConfirmBindingBoPEpics, true, "BoP epic soulbind inherits")
+eq(env.TyGearDB.AutoConfirmBindingBoEEpics, true, "BoE epic soulbind inherits")
+
+env.TyGearDB.AutoRollOnBoPEpics = false
+env.TyGearDB.AutoRollOnEpics = false
+env.TyGearMigrateBindRollOptions()
+eq(env.TyGearDB.AutoRollOnBoPEpics, false, "migration does not overwrite a saved BoP epic choice")
+
+local db = {
+	BoEBlueRollMode = "need",
+	BoEEpicRollMode = "evaluate",
+	AutoConfirmBinding = true,
+	AutoConfirmBindingBoPBlues = false,
+	AutoConfirmBindingBoEBlues = true,
+	AutoConfirmBindingBoPEpics = true,
+	AutoConfirmBindingBoEEpics = false,
+}
+eq(env.TyGearBoERollModeForItem({ rarity = 3, boe = 1 }, db), "need", "BoE blue uses its roll menu")
+eq(env.TyGearBoERollModeForItem({ rarity = 3, bop = 1 }, db), nil, "BoP blue has no roll menu")
+eq(env.TyGearBoERollModeForItem({ rarity = 4, boe = 1 }, db), "evaluate", "BoE epic uses its roll menu")
+eq(env.TyGearShouldAlwaysNeedBoE({ rarity = 3, boe = 1 }, db), true, "Always Need is only the need mode")
+eq(env.TyGearShouldAlwaysNeedBoE({ rarity = 4, boe = 1 }, db), false, "Need if upgrade is not Always Need")
+eq(env.TyGearNormalizeBoERollMode("something-else"), "evaluate", "unknown roll mode evaluates")
+
+eq(env.TyGearShouldAutoConfirmBinding(2, true, nil, db), true, "lower rarities use the single soulbind toggle")
+eq(env.TyGearShouldAutoConfirmBinding(3, nil, true, db), false, "BoP blue soulbind")
+eq(env.TyGearShouldAutoConfirmBinding(3, true, nil, db), true, "BoE blue soulbind")
+eq(env.TyGearShouldAutoConfirmBinding(3, nil, nil, db), true, "unknown bind on a blue uses the BoE soulbind toggle")
+eq(env.TyGearShouldAutoConfirmBinding(4, nil, true, db), true, "BoP epic soulbind")
+eq(env.TyGearShouldAutoConfirmBinding(4, true, nil, db), false, "BoE epic soulbind")
+eq(env.TyGearShouldAutoConfirmBinding(nil, true, nil, db), false, "missing rarity does not confirm")
+
+print("bind roll options: ok")
