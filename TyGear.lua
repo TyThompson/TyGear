@@ -1069,6 +1069,119 @@ function TyGearMigrateAutoLootRoll()
 	TyGearDB.AutoLootRoll = nil
 end
 
+-- tygear-bindroll:begin
+TyGearBoERollModeEvaluate = "evaluate"
+TyGearBoERollModeNeed = "need"
+
+-- AutoRollOnEpics and the rarity-only soulbind toggles used to cover both bind types.
+-- Copy each saved choice onto the BoP and BoE settings before defaults fill the gaps.
+function TyGearMigrateBindRollOptions()
+	if type(TyGearDB) ~= "table" then return end
+	local function copyOnce(oldKey, newKey)
+		if TyGearDB[oldKey] ~= nil and TyGearDB[newKey] == nil then
+			TyGearDB[newKey] = TyGearDB[oldKey]
+		end
+	end
+	if TyGearDB.AutoRollOnEpics ~= nil then
+		copyOnce("AutoRollOnEpics", "AutoRollOnBoPEpics")
+		copyOnce("AutoRollOnEpics", "AutoRollOnBoEEpics")
+		TyGearDB.AutoRollOnEpics = nil
+	end
+	if TyGearDB.AutoConfirmBindingBlues ~= nil then
+		copyOnce("AutoConfirmBindingBlues", "AutoConfirmBindingBoPBlues")
+		copyOnce("AutoConfirmBindingBlues", "AutoConfirmBindingBoEBlues")
+		TyGearDB.AutoConfirmBindingBlues = nil
+	end
+	if TyGearDB.AutoConfirmBindingEpics ~= nil then
+		copyOnce("AutoConfirmBindingEpics", "AutoConfirmBindingBoPEpics")
+		copyOnce("AutoConfirmBindingEpics", "AutoConfirmBindingBoEEpics")
+		TyGearDB.AutoConfirmBindingEpics = nil
+	end
+end
+
+function TyGearNormalizeBoERollMode(mode)
+	if mode == TyGearBoERollModeNeed then
+		return TyGearBoERollModeNeed
+	end
+	return TyGearBoERollModeEvaluate
+end
+
+-- BoE blues and BoE epics are the only rolls with a Need-if-upgrade / Always Need menu.
+-- A BoP item, or a BoE of another rarity, returns nil.
+function TyGearBoERollModeForItem(rollItemInfo, db)
+	db = db or TyGearDB
+	if not rollItemInfo or type(db) ~= "table" or not rollItemInfo.boe then return end
+	if rollItemInfo.rarity == 3 then
+		return TyGearNormalizeBoERollMode(db.BoEBlueRollMode)
+	end
+	if rollItemInfo.rarity == 4 then
+		return TyGearNormalizeBoERollMode(db.BoEEpicRollMode)
+	end
+end
+
+function TyGearShouldAlwaysNeedBoE(rollItemInfo, db)
+	return TyGearBoERollModeForItem(rollItemInfo, db) == TyGearBoERollModeNeed
+end
+
+-- Equip-bind confirmation. Blues and epics follow BoP vs BoE. Anything else uses the
+-- single lower-rarity toggle. Unknown bind type uses the BoE checkbox: this dialog
+-- is the "binds when equipped" prompt.
+function TyGearShouldAutoConfirmBinding(rarity, boe, bop, db)
+	db = db or TyGearDB
+	if type(db) ~= "table" or rarity == nil then return false end
+	local useBoP = bop and not boe
+	if rarity == 3 then
+		if useBoP then return db.AutoConfirmBindingBoPBlues == true end
+		return db.AutoConfirmBindingBoEBlues == true
+	end
+	if rarity == 4 then
+		if useBoP then return db.AutoConfirmBindingBoPEpics == true end
+		return db.AutoConfirmBindingBoEEpics == true
+	end
+	return db.AutoConfirmBinding == true
+end
+-- tygear-bindroll:end
+
+function TyGearBoERollModeChoices()
+	return {
+		{ ["value"] = TyGearBoERollModeEvaluate, ["label"] = L["Need if upgrade"] },
+		{ ["value"] = TyGearBoERollModeNeed, ["label"] = L["Always Need"] },
+	}
+end
+
+-- Bind lines from the first tooltip rows. Used when confirming an equip bind, where a
+-- full item read would also score the piece. Missing bind text leaves both flags unset.
+function TyGearBindFlagsFromLink(link)
+	if type(link) ~= "string" or link == "" or not TyGearTooltip or not TyGearTooltip.SetHyperlink then
+		return nil, nil
+	end
+	TyGearTooltip:SetOwner(UIParent, "ANCHOR_NONE")
+	TyGearTooltip:ClearLines()
+	TyGearTooltip:SetHyperlink(link)
+	local boe, bop
+	local numLines = TyGearTooltip.NumLines and TyGearTooltip:NumLines() or 0
+	local last = math.min(numLines, 4)
+	for i = 2, last do
+		local fontString = _G["TyGearTooltipTextLeft"..i]
+		local text = fontString and fontString.GetText and fontString:GetText()
+		if type(text) == "string" then
+			if (ITEM_BIND_ON_EQUIP and string.find(text, ITEM_BIND_ON_EQUIP, 1, true))
+			or (ITEM_BIND_ON_USE and string.find(text, ITEM_BIND_ON_USE, 1, true)) then
+				boe = true
+			end
+			if (ITEM_SOULBOUND and string.find(text, ITEM_SOULBOUND, 1, true))
+			or (ITEM_BIND_ON_PICKUP and string.find(text, ITEM_BIND_ON_PICKUP, 1, true))
+			or (ITEM_BIND_TO_ACCOUNT and string.find(text, ITEM_BIND_TO_ACCOUNT, 1, true))
+			or (ITEM_BIND_TO_BNETACCOUNT and string.find(text, ITEM_BIND_TO_BNETACCOUNT, 1, true))
+			or (ITEM_BIND_QUEST and string.find(text, ITEM_BIND_QUEST, 1, true)) then
+				bop = true
+			end
+		end
+	end
+	if TyGearTooltip.Hide then TyGearTooltip:Hide() end
+	return boe, bop
+end
+
 -- Talent tab info. WotLK-style returns id, name, description, icon, pointsSpent.
 -- Vanilla returns name, icon, pointsSpent. Use the global, not GetNumSpecializations.
 local function TyGearReadTalentTab(index)
@@ -5486,6 +5599,19 @@ local function closeDropdownMenu(dropdown)
 	end
 end
 
+local function setDropdownEnabled(dropdown, enabled)
+	if not dropdown then return end
+	if useModernDropdowns then
+		if dropdown.SetEnabled then dropdown:SetEnabled(enabled and true or false) end
+		return
+	end
+	if enabled and UIDropDownMenu_EnableDropDown then
+		UIDropDownMenu_EnableDropDown(dropdown)
+	elseif (not enabled) and UIDropDownMenu_DisableDropDown then
+		UIDropDownMenu_DisableDropDown(dropdown)
+	end
+end
+
 --options window layout in pixels
 local OPTIONS_CONTAINER_TOP = -46 --below the TyGear title and the AutoGear credit line
 local OPTIONS_CONTAINER_LEFT_OFFSET = 8
@@ -8226,7 +8352,7 @@ local function optionsSetup(optionsMenu)
 			--if the child is a dropdown, build it that way
 			if v["child"]["options"] then
 
-				local width = 250
+				local width = v["child"]["dropdownWidth"] or 250
 				if useModernDropdowns then
 					frame[i].dropDown = CreateFrame("DropdownButton", "TyGear"..v["child"]["option"].."Dropdown", frame[i], "WowStyle1DropdownTemplate")
 					-- Sit left of the checkbox inside the block row.
@@ -8244,10 +8370,32 @@ local function optionsSetup(optionsMenu)
 				end
 				tyGearHookBlockRowHoverChild(frame[i], frame[i].dropDown)
 				if frame[i].tyGearMeasure then frame[i].tyGearMeasure() end
+				local rowMouseUp = frame[i]:GetScript("OnMouseUp")
+				frame[i]:SetScript("OnMouseUp", function(_, button)
+					local dropdown = frame[i].dropDown
+					if dropdown and dropdown.IsMouseOver and dropdown:IsMouseOver() then return end
+					if rowMouseUp then rowMouseUp(_, button) end
+				end)
+				local function childDropdownOptions()
+					if type(v["child"]["options"]) == "function" then
+						return v["child"]["options"]()
+					end
+					return v["child"]["options"]
+				end
+				local function childSettingLabel(value)
+					if v["child"]["displayLabels"] and type(value) == "string" then
+						for _, entry in ipairs(childDropdownOptions() or {}) do
+							if entry["value"] == value then
+								return entry["label"]
+							end
+						end
+					end
+					return value
+				end
 				--newDropdown(v["child"]["option"], v["child"]["label"], v["child"]["description"], _G["TyGearSelectFrom"..v["child"]["option"].."Dropdown"], v["child"]["options"], optionsMenu)
 				--frame[i].dropDown:SetHitRectInsets(0, -280, 0, 0) --change click region to not be super wide
 				if type(TyGearSettingsTable(v["child"]["option"])[v["child"]["option"]]) == 'string' then
-					setDropdownText(frame[i].dropDown, TyGearSettingsTable(v["child"]["option"])[v["child"]["option"]])
+					setDropdownText(frame[i].dropDown, childSettingLabel(TyGearSettingsTable(v["child"]["option"])[v["child"]["option"]]))
 				elseif type(TyGearSettingsTable(v["child"]["option"])[v["child"]["option"]]) == 'table' then
 					local label
 					for _, l in pairs(v["child"]["options"]) do
@@ -8277,7 +8425,7 @@ local function optionsSetup(optionsMenu)
 					end
 					if type(value) ~= "string" or value == "" then return end
 					settings[optionName] = value
-					setDropdownText(self, value)
+					setDropdownText(self, childSettingLabel(value))
 					closeDropdownMenu(self)
 				end
 
@@ -8285,12 +8433,6 @@ local function optionsSetup(optionsMenu)
 					hooksecurefunc(_G["TyGear"..v["child"]["option"].."Dropdown"], "SetValue", v["child"]["dropdownPostHook"])
 				end
 
-				local function childDropdownOptions()
-					if type(v["child"]["options"]) == "function" then
-						return v["child"]["options"]()
-					end
-					return v["child"]["options"]
-				end
 				local function childOptionsAreFlat(options)
 					return options and options[1] and options[1]["value"] and (not options[1]["subLabels"])
 				end
@@ -8424,6 +8566,29 @@ local function optionsSetup(optionsMenu)
 					frame[i].dropDown:HookScript("OnShow", function(self)
 						optionsPage:EnableWheel(self)
 					end)
+				end
+				if v["child"]["description"] and frame[i].dropDown.HookScript then
+					frame[i].dropDown:HookScript("OnEnter", function(self)
+						GameTooltip:SetOwner(self, "ANCHOR_NONE")
+						GameTooltip:SetPoint("BOTTOMLEFT", self, "TOPLEFT")
+						GameTooltip:AddLine(TyGearColorize(v["child"]["label"] or v["label"]), NORMAL_FONT_COLOR.r, NORMAL_FONT_COLOR.g, NORMAL_FONT_COLOR.b, true)
+						GameTooltip:AddLine(TyGearColorize(v["child"]["description"]), HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b, true)
+						GameTooltip:Show()
+					end)
+					frame[i].dropDown:HookScript("OnLeave", function()
+						GameTooltip:Hide()
+					end)
+				end
+				if v["child"]["enableWithParent"] then
+					local parentOption = v["option"]
+					local dropdown = frame[i].dropDown
+					local function syncChildDropdownEnabled()
+						local settings = TyGearSettingsTable(parentOption)
+						setDropdownEnabled(dropdown, settings and settings[parentOption] == true)
+					end
+					hooksecurefunc("TyGearSimpleToggle"..parentOption, syncChildDropdownEnabled)
+					hooksecurefunc("TyGearToggle"..parentOption, syncChildDropdownEnabled)
+					syncChildDropdownEnabled()
 				end
 
 			--if the child is a text box for a list of item IDs, build it that way
@@ -9182,12 +9347,17 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 			AutoRollOnGreens = true,
 			AutoRollOnBoPBlues = true,
 			AutoRollOnBoEBlues = false,
-			AutoRollOnEpics = false,
+			BoEBlueRollMode = TyGearBoERollModeEvaluate,
+			AutoRollOnBoPEpics = false,
+			AutoRollOnBoEEpics = false,
+			BoEEpicRollMode = TyGearBoERollModeEvaluate,
 			RollOnNonGearLoot = not IS_WOW_FOREVER, --off on WoW Forever: leave non-gear loot rolls to the player
 			NeverAutoNeed = false,
 			AutoConfirmBinding = true,
-			AutoConfirmBindingBlues = false,
-			AutoConfirmBindingEpics = false,
+			AutoConfirmBindingBoPBlues = false,
+			AutoConfirmBindingBoEBlues = false,
+			AutoConfirmBindingBoPEpics = false,
+			AutoConfirmBindingBoEEpics = false,
 			PlayUpgradeChime = true,
 			ScoreInTooltips = true,
 			ReasonsInTooltips = false,
@@ -9214,6 +9384,7 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 		}
 
 		TyGearMigrateAutoLootRoll()
+		TyGearMigrateBindRollOptions()
 		TyGearInitializeDB(TyGearDBDefaults)
 		TyGearMigrateStatWeightSystem()
 		TyGearEnsureForeverLevelingBISOnChanged()
@@ -9286,21 +9457,51 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["cliTrue"] = { "enable", "on", "start" },
 				["cliFalse"] = { "disable", "off", "stop" },
 				["label"] = L["Automatically roll on BoE blues"],
-				["description"] = L["Automatically roll on group loot of blue rarity which binds when equipped, depending on internal stat weights.  If this is disabled, TyGear will still evaluate these loot rolls and print its evaluation if verbosity is set to 1 (%s) or higher."]:format(TyGearGetAllowedVerbosityName(1)),
+				["description"] = L["Automatically roll on group loot of blue rarity which binds when equipped.  The menu beside this option chooses how: Need if upgrade rolls NEED only when the item is an upgrade and GREED otherwise.  Always Need rolls NEED even when it is not an upgrade.  The Greed List and Never auto-need still win.  If this is disabled, TyGear will still evaluate these loot rolls and print its evaluation if verbosity is set to 1 (%s) or higher."]:format(TyGearGetAllowedVerbosityName(1)),
 				["toggleDescriptionTrue"] = L["Automatically rolling on group loot of blue rarity which binds when equipped is now enabled."],
-				["toggleDescriptionFalse"] = L["Automatically rolling on group loot of blue rarity which binds when equipped is now disabled.  TyGear will still try to equip gear received through other means, but you will have to roll on this loot manually."]
+				["toggleDescriptionFalse"] = L["Automatically rolling on group loot of blue rarity which binds when equipped is now disabled.  TyGear will still try to equip gear received through other means, but you will have to roll on this loot manually."],
+				["child"] = {
+					["option"] = "BoEBlueRollMode",
+					["options"] = TyGearBoERollModeChoices,
+					["displayLabels"] = true,
+					["enableWithParent"] = true,
+					["dropdownWidth"] = 168,
+					["label"] = L["BoE blue roll"],
+					["description"] = L["Need if upgrade rolls NEED only when TyGear scores the item as an upgrade, and GREED otherwise.  Always Need rolls NEED even when the item is not an upgrade.  The Greed List and Never auto-need still win."]
+				}
 			},
 			{
-				["option"] = "AutoRollOnEpics",
+				["option"] = "AutoRollOnBoPEpics",
 				["tab"] = L["Loot"],
 				["section"] = L["Rolling"],
-				["cliCommands"] = { "rollepics", "rollonepics", "lootepics" },
+				["cliCommands"] = { "rollbopepics", "rollonbopepics", "lootbopepics", "rollepics", "rollonepics", "lootepics" },
 				["cliTrue"] = { "enable", "on", "start" },
 				["cliFalse"] = { "disable", "off", "stop" },
-				["label"] = L["Automatically roll on epics"],
-				["description"] = L["Automatically roll on group loot of epic rarity, depending on internal stat weights.  If this is disabled, TyGear will still evaluate these loot rolls and print its evaluation if verbosity is set to 1 (%s) or higher."]:format(TyGearGetAllowedVerbosityName(1)),
-				["toggleDescriptionTrue"] = L["Automatically rolling on group loot of epic rarity is now enabled."],
-				["toggleDescriptionFalse"] = L["Automatically rolling on group loot of epic rarity is now disabled.  TyGear will still try to equip gear received through other means, but you will have to roll on this loot manually."]
+				["label"] = L["Automatically roll on BoP epics"],
+				["description"] = L["Automatically roll on group loot of epic rarity which binds when picked up, depending on internal stat weights.  If this is disabled, TyGear will still evaluate these loot rolls and print its evaluation if verbosity is set to 1 (%s) or higher."]:format(TyGearGetAllowedVerbosityName(1)),
+				["toggleDescriptionTrue"] = L["Automatically rolling on group loot of epic rarity which binds when picked up is now enabled."],
+				["toggleDescriptionFalse"] = L["Automatically rolling on group loot of epic rarity which binds when picked up is now disabled.  TyGear will still try to equip gear received through other means, but you will have to roll on this loot manually."]
+			},
+			{
+				["option"] = "AutoRollOnBoEEpics",
+				["tab"] = L["Loot"],
+				["section"] = L["Rolling"],
+				["cliCommands"] = { "rollboeepics", "rollonboeepics", "lootboeepics", "rollepics", "rollonepics", "lootepics" },
+				["cliTrue"] = { "enable", "on", "start" },
+				["cliFalse"] = { "disable", "off", "stop" },
+				["label"] = L["Automatically roll on BoE epics"],
+				["description"] = L["Automatically roll on group loot of epic rarity which binds when equipped.  The menu beside this option chooses how: Need if upgrade rolls NEED only when the item is an upgrade and GREED otherwise.  Always Need rolls NEED even when it is not an upgrade.  The Greed List and Never auto-need still win.  If this is disabled, TyGear will still evaluate these loot rolls and print its evaluation if verbosity is set to 1 (%s) or higher."]:format(TyGearGetAllowedVerbosityName(1)),
+				["toggleDescriptionTrue"] = L["Automatically rolling on group loot of epic rarity which binds when equipped is now enabled."],
+				["toggleDescriptionFalse"] = L["Automatically rolling on group loot of epic rarity which binds when equipped is now disabled.  TyGear will still try to equip gear received through other means, but you will have to roll on this loot manually."],
+				["child"] = {
+					["option"] = "BoEEpicRollMode",
+					["options"] = TyGearBoERollModeChoices,
+					["displayLabels"] = true,
+					["enableWithParent"] = true,
+					["dropdownWidth"] = 168,
+					["label"] = L["BoE epic roll"],
+					["description"] = L["Need if upgrade rolls NEED only when TyGear scores the item as an upgrade, and GREED otherwise.  Always Need rolls NEED even when the item is not an upgrade.  The Greed List and Never auto-need still win."]
+				}
 			},
 			{
 				["option"] = "RollOnNonGearLoot",
@@ -9339,28 +9540,52 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for non-blues/non-epics is now disabled.  TyGear will still try to equip non-blue/non-epic binding gear, but you will have to confirm soul-binding manually."]
 			},
 			{
-				["option"] = "AutoConfirmBindingBlues",
+				["option"] = "AutoConfirmBindingBoPBlues",
 				["tab"] = L["Loot"],
 				["section"] = L["Soul-binding"],
-				["cliCommands"] = { "blue", "blues", "bindblues", "autobindblues" },
+				["cliCommands"] = { "bindbopblues", "autobindbopblues", "blue", "blues", "bindblues", "autobindblues" },
 				["cliTrue"] = { "enable", "on", "start" },
 				["cliFalse"] = { "disable", "off", "stop" },
-				["label"] = L["Automatically confirm soul-binding for blues"],
-				["description"] = L["Automatically confirm soul-binding when equipping an upgrade that has blue rarity, causing it to become soulbound.  If this is disabled, TyGear will still try to equip blue binding gear, but you will have to confirm soul-binding manually."],
-				["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for blues is now enabled."],
-				["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for blues is now disabled.  TyGear will still try to equip blue binding gear, but you will have to confirm soul-binding manually."]
+				["label"] = L["Automatically confirm soul-binding for BoP blues"],
+				["description"] = L["Automatically confirm soul-binding when equipping an upgrade of blue rarity which binds when picked up, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
+				["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for blue rarity which binds when picked up is now enabled."],
+				["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for blue rarity which binds when picked up is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
 			},
 			{
-				["option"] = "AutoConfirmBindingEpics",
+				["option"] = "AutoConfirmBindingBoEBlues",
 				["tab"] = L["Loot"],
 				["section"] = L["Soul-binding"],
-				["cliCommands"] = { "epic", "epics", "bindepics", "autobindepics" },
+				["cliCommands"] = { "bindboeblues", "autobindboeblues", "blue", "blues", "bindblues", "autobindblues" },
 				["cliTrue"] = { "enable", "on", "start" },
 				["cliFalse"] = { "disable", "off", "stop" },
-				["label"] = L["Automatically confirm soul-binding for epics"],
-				["description"] = L["Automatically confirm soul-binding when equipping an upgrade that has epic rarity, causing it to become soulbound.  If this is disabled, TyGear will still try to equip epic binding gear, but you will have to confirm soul-binding manually."],
-				["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for epics is now enabled."],
-				["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for epics is now disabled.  TyGear will still try to equip epic binding gear, but you will have to confirm soul-binding manually."]
+				["label"] = L["Automatically confirm soul-binding for BoE blues"],
+				["description"] = L["Automatically confirm soul-binding when equipping an upgrade of blue rarity which binds when equipped, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
+				["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for blue rarity which binds when equipped is now enabled."],
+				["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for blue rarity which binds when equipped is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
+			},
+			{
+				["option"] = "AutoConfirmBindingBoPEpics",
+				["tab"] = L["Loot"],
+				["section"] = L["Soul-binding"],
+				["cliCommands"] = { "bindbopepics", "autobindbopepics", "epic", "epics", "bindepics", "autobindepics" },
+				["cliTrue"] = { "enable", "on", "start" },
+				["cliFalse"] = { "disable", "off", "stop" },
+				["label"] = L["Automatically confirm soul-binding for BoP epics"],
+				["description"] = L["Automatically confirm soul-binding when equipping an upgrade of epic rarity which binds when picked up, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
+				["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for epic rarity which binds when picked up is now enabled."],
+				["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for epic rarity which binds when picked up is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
+			},
+			{
+				["option"] = "AutoConfirmBindingBoEEpics",
+				["tab"] = L["Loot"],
+				["section"] = L["Soul-binding"],
+				["cliCommands"] = { "bindboeepics", "autobindboeepics", "epic", "epics", "bindepics", "autobindepics" },
+				["cliTrue"] = { "enable", "on", "start" },
+				["cliFalse"] = { "disable", "off", "stop" },
+				["label"] = L["Automatically confirm soul-binding for BoE epics"],
+				["description"] = L["Automatically confirm soul-binding when equipping an upgrade of epic rarity which binds when equipped, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
+				["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for epic rarity which binds when equipped is now enabled."],
+				["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for epic rarity which binds when equipped is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
 			},
 			{
 				["option"] = "ScoreInTooltips",
@@ -10068,11 +10293,13 @@ TyGearFrame:SetScript("OnEvent", function (this, event, arg1, arg2, arg3, arg4, 
 	elseif (event == "EQUIP_BIND_CONFIRM") or
 	(event == "EQUIP_BIND_REFUNDABLE_CONFIRM") or
 	(event == "EQUIP_BIND_TRADEABLE_CONFIRM") then
-		local rarity = Item:CreateFromItemLocation(C_Cursor.GetCursorItem()):GetItemQuality()
+		local cursorLocation = C_Cursor and C_Cursor.GetCursorItem and C_Cursor.GetCursorItem()
+		local cursorItem = cursorLocation and Item and Item.CreateFromItemLocation and Item:CreateFromItemLocation(cursorLocation)
+		local rarity = cursorItem and cursorItem.GetItemQuality and cursorItem:GetItemQuality()
 		if rarity == nil then return end
-		if ((rarity ~= 3) and (rarity ~= 4) and (TyGearDB.AutoConfirmBinding == true)) or
-		((rarity == 3) and (TyGearDB.AutoConfirmBindingBlues == true)) or
-		((rarity == 4) and (TyGearDB.AutoConfirmBindingEpics == true)) then
+		local link = cursorItem.GetItemLink and cursorItem:GetItemLink()
+		local boe, bop = TyGearBindFlagsFromLink(link)
+		if TyGearShouldAutoConfirmBinding(rarity, boe, bop) then
 			EquipPendingItem(arg1)
 		end
 	elseif event == "MERCHANT_SHOW" then
@@ -10331,7 +10558,10 @@ function TyGearAutoRollEnabledForItem(rollItemInfo)
 		end
 		return TyGearDB.AutoRollOnBoPBlues == true
 	elseif rarity == 4 then
-		return TyGearDB.AutoRollOnEpics == true
+		if rollItemInfo.boe then
+			return TyGearDB.AutoRollOnBoEEpics == true
+		end
+		return TyGearDB.AutoRollOnBoPEpics == true
 	end
 	return false
 end
@@ -10451,6 +10681,8 @@ function TyGearDecideRoll(link, lootRollID)
 			return nil, rollItemInfo, reason
 		end
 		local wouldNeed = onNeedList or ((not onGreedList) and TyGearConsiderAllItems(lootRollItemID, rollItemInfo, true))
+		-- Always Need skips the upgrade test for this BoE, but not an explicit greed-list item.
+		local alwaysNeedBoE = (not onNeedList) and (not onGreedList) and TyGearShouldAlwaysNeedBoE(rollItemInfo)
 		if (not onNeedList) and (not onGreedList) and TyGearAllValidGearSlotsProtected(rollItemInfo) then
 			TyGearPrint("TyGear: "..(rollItemInfo.link or link).." only fits ignored slots, so not rolling.", 1)
 			return nil, rollItemInfo, reason
@@ -10463,9 +10695,12 @@ function TyGearDecideRoll(link, lootRollID)
 			--local rollDecision is nil, so no roll
 		elseif onGreedList then
 			rollDecision = 2 --greed; explicit greed-list items always greed
-		elseif wouldNeed and canNeed then
+		elseif (wouldNeed or alwaysNeedBoE) and canNeed then
 			if onNeedList then
 				rollDecision = 1 --need; explicit need-list items always need when possible
+			elseif alwaysNeedBoE and (not wouldNeed) then
+				rollDecision = 1 --need; BoE menu is Always Need, even when it is not an upgrade
+				TyGearPrint("TyGear: "..(rollItemInfo.link or link).." is not an upgrade. BoE rolling is set to Always Need, so the roll is "..GREEN_FONT_COLOR_CODE.."NEED"..FONT_COLOR_CODE_CLOSE..".", 1)
 			elseif rollItemInfo.Within5levels or rollItemInfo.rollDespiteMissingWeaponSkill or (not rollItemInfo.unusable) then
 				local maxNumberOfCopiesAllowedToNeed = rollItemInfo.unique and 1
 					or rollItemInfo.numEquippable
@@ -10489,7 +10724,7 @@ function TyGearDecideRoll(link, lootRollID)
 				waitForOffspec = true
 			else
 				rollDecision = 2 --greed
-				if (wouldNeed and not canNeed) then
+				if ((wouldNeed or alwaysNeedBoE) and not canNeed) then
 					TyGearPrint("TyGear: Would roll NEED, but NEED is not an option for "..rollItemInfo.link..".", 1)
 				end
 			end
