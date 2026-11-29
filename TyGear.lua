@@ -3518,6 +3518,140 @@ function TyGearForeverClassCanUseWeapon(subclassID)
 	return allowed[subclassID] and true or false
 end
 
+-- Classic weapon-skill spells. GetSpellInfo supplies the client locale; English names
+-- cover a tooltip read before that spell is cached. 2H entries also accept the merged
+-- 1H skill name ("Swords") in case the client does not split one- and two-hand skills.
+-- One table keeps these helpers off the file-scope local limit (Lua 5.1 allows 200).
+local TyGearWeaponSkill = { cache = {} }
+
+function TyGearWeaponSkill.SpellNameLower(spellID)
+	local cached = TyGearWeaponSkill.cache[spellID]
+	if cached ~= nil then
+		return cached ~= false and cached or nil
+	end
+	local name
+	if C_Spell and C_Spell.GetSpellInfo then
+		local info = C_Spell.GetSpellInfo(spellID)
+		if type(info) == "table" then
+			name = info.name
+		elseif type(info) == "string" then
+			name = info
+		end
+	end
+	if (type(name) ~= "string" or name == "") and GetSpellInfo then
+		local spellName = GetSpellInfo(spellID)
+		if type(spellName) == "string" then name = spellName end
+	end
+	if type(name) ~= "string" or name == "" or (issecretvalue and issecretvalue(name)) then
+		return nil
+	end
+	name = name:lower()
+	TyGearWeaponSkill.cache[spellID] = name
+	return name
+end
+
+function TyGearWeaponSkill.AddName(list, seen, name)
+	if type(name) ~= "string" or name == "" then return end
+	name = name:lower()
+	if seen[name] then return end
+	seen[name] = true
+	list[#list + 1] = name
+end
+
+function TyGearWeaponSkill.Candidates(subclassID)
+	local W = Enum and Enum.ItemWeaponSubclass
+	if not W or not subclassID then return {} end
+	local specs = {}
+	local function addSpec(key, spells, names)
+		if key then
+			specs[key] = { spells = spells, names = names }
+		end
+	end
+	addSpec(W.Axe1H, {196}, {"axes"})
+	addSpec(W.Axe2H, {197, 196}, {"two-handed axes", "axes"})
+	addSpec(W.Mace1H, {198}, {"maces"})
+	addSpec(W.Mace2H, {199, 198}, {"two-handed maces", "maces"})
+	addSpec(W.Sword1H, {201}, {"swords"})
+	addSpec(W.Sword2H, {202, 201}, {"two-handed swords", "swords"})
+	addSpec(W.Dagger, {1180}, {"daggers"})
+	addSpec(W.Staff, {227}, {"staves", "staff"})
+	addSpec(W.Polearm, {200}, {"polearms"})
+	addSpec(W.Bows, {264}, {"bows"})
+	addSpec(W.Crossbow, {5011}, {"crossbows"})
+	addSpec(W.Guns, {266}, {"guns"})
+	addSpec(W.Thrown, {2567}, {"thrown"})
+	addSpec(W.Wand, {5009}, {"wands"})
+	local fist = W.Unarmed or W.FistWeapon
+	addSpec(fist, {15590, 203}, {"fist weapons", "unarmed"})
+	if W.FistWeapon and W.FistWeapon ~= fist then
+		addSpec(W.FistWeapon, {15590, 203}, {"fist weapons", "unarmed"})
+	end
+	local entry = specs[subclassID]
+	if not entry then return {} end
+	local list, seen = {}, {}
+	for i = 1, #entry.spells do
+		TyGearWeaponSkill.AddName(list, seen, TyGearWeaponSkill.SpellNameLower(entry.spells[i]))
+	end
+	for i = 1, #entry.names do
+		TyGearWeaponSkill.AddName(list, seen, entry.names[i])
+	end
+	return list
+end
+
+-- Whole-word match so "bows" does not match inside "crossbows".
+function TyGearWeaponSkill.LineHasName(lowerText, name)
+	if lowerText == name then return true end
+	local startAt = 1
+	while true do
+		local first, last = string.find(lowerText, name, startAt, true)
+		if not first then return false end
+		local before = (first > 1) and string.sub(lowerText, first - 1, first - 1) or ""
+		local after = string.sub(lowerText, last + 1, last + 1)
+		local beforeOk = (before == "") or (not string.match(before, "%a"))
+		local afterOk = (after == "") or (not string.match(after, "%a"))
+		if beforeOk and afterOk then return true end
+		startAt = first + 1
+	end
+end
+
+function TyGearWeaponSkill.NameEquals(lowerText, names)
+	for i = 1, #names do
+		if lowerText == names[i] then return true end
+	end
+	return false
+end
+
+function TyGearWeaponSkill.RequirementPrefix()
+	local req = ITEM_REQ_SKILL
+	if type(req) == "string" then
+		local prefix = string.match(string.lower(req), "^(.-)%%s")
+		if prefix and prefix ~= "" then return prefix end
+	end
+	return "requires "
+end
+
+--true when this lowered tooltip line is an untrained weapon skill the class can still learn.
+--Fishing poles and weapons the class can never learn stay ordinary unusable lines.
+function TyGearLineIsLearnableWeaponSkillRequirement(info, lowerText)
+	if type(lowerText) ~= "string" or lowerText == "" then return false end
+	if not info or not Enum or not Enum.ItemClass or info.classID ~= Enum.ItemClass.Weapon then return false end
+	if TyGearIsFishingPole and TyGearIsFishingPole(info.classID, info.subclassID) then return false end
+	if TyGearForeverClassCanUseWeapon(info.subclassID) ~= true then return false end
+	if string.find(lowerText, "requires level", 1, true) then return false end
+	local names = TyGearWeaponSkill.Candidates(info.subclassID)
+	if #names == 0 then return false end
+	local prefix = TyGearWeaponSkill.RequirementPrefix()
+	if not string.find(lowerText, prefix, 1, true) and not TyGearWeaponSkill.NameEquals(lowerText, names) then
+		return false
+	end
+	for i = 1, #names do
+		if TyGearWeaponSkill.LineHasName(lowerText, names[i]) then
+			return true
+		end
+	end
+	return false
+end
+
 local function TyGearWrapRGB(text, r, g, b)
 	if CreateColor then
 		return CreateColor(r, g, b):WrapTextInColorCode(text)
@@ -9792,6 +9926,10 @@ function TyGearDecideRoll(link, lootRollID)
 			TyGearPrint("TyGear: "..(rollItemInfo.link or link).." is a crafting pattern, so not rolling.", 1)
 			return nil, rollItemInfo, reason
 		end
+		if rollItemInfo.classCannotUseWeapon then
+			TyGearPrint("TyGear: "..(rollItemInfo.link or link).." "..(reason or "can't be used by this class")..", so not rolling.", 1)
+			return nil, rollItemInfo, reason
+		end
 		-- Cartilage Shapers and similar pieces (Skinning +4, Mining, Herbalism, …) stay a manual roll.
 		-- Need and greed lists still win, the same as any other item the player listed.
 		if rollItemInfo.professionSkillBonus and (not onNeedList) and (not onGreedList) then
@@ -9814,7 +9952,7 @@ function TyGearDecideRoll(link, lootRollID)
 		elseif wouldNeed and canNeed then
 			if onNeedList then
 				rollDecision = 1 --need; explicit need-list items always need when possible
-			elseif rollItemInfo.Within5levels or (not rollItemInfo.unusable) then
+			elseif rollItemInfo.Within5levels or rollItemInfo.rollDespiteMissingWeaponSkill or (not rollItemInfo.unusable) then
 				local maxNumberOfCopiesAllowedToNeed = rollItemInfo.unique and 1
 					or rollItemInfo.numEquippable
 					or #rollItemInfo.validGearSlots
@@ -9860,6 +9998,10 @@ function TyGearHandleLootRollCallback(link, lootRollID)
 		local rollDecision, rollItemInfo, reason, waitForOffspec = TyGearDecideRoll(link, lootRollID)
 		if not rollItemInfo then
 			TyGearPrint("TyGear: Error: Could not read item info for "..(link and link or "the rollable loot")..".", 0)
+		elseif rollItemInfo.classCannotUseWeapon then
+			-- DecideRoll already reported that this class can never learn the weapon.
+		elseif rollItemInfo.rollDespiteMissingWeaponSkill and rollDecision then
+			TyGearPrint("TyGear: "..link.." needs a weapon skill this class can still learn, so rolling but not equipping yet.", 1)
 		elseif rollItemInfo.unusable then
 			TyGearPrint("TyGear: "..link.." will not be equipped.  "..reason, 1)
 		end
@@ -11861,7 +12003,9 @@ function TyGearConsiderItem(info, bag, slot, rollOn)
 			return
 		end
 	end
-	if (info.usable or (rollOn and info.Within5levels)) then
+	-- Missing a learnable weapon skill still counts while deciding a loot roll.
+	-- Bag scans pass rollOn nil, so those weapons stay in bags until the skill is trained.
+	if (info.usable or (rollOn and (info.Within5levels or info.rollDespiteMissingWeaponSkill))) then
 		if info.isGear and info.validGearSlots then
 			local targetSlot, score, currentScore, currentBestInfo = TyGearPickBestTargetGearSlot(info, TyGearBestItems, true)
 			-- every slot this item can use is ignored / incompatible with the rest of the set
@@ -12891,8 +13035,9 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 		return info
 	end
 
-	-- Forever: weapons this class can never learn are not evaluated (no score, no upgrade/roll consideration).
-	-- Weapons the class can learn but has not trained still go through scoring so tooltips can show the score with "(won't equip)".
+	-- Forever: weapons this class can never learn are not evaluated (no score, no roll).
+	-- Weapons the class can learn but has not trained still go through scoring. A later pass
+	-- lets loot rolls consider them while auto-equip waits for the skill.
 	if IS_WOW_FOREVER and info.classID == Enum.ItemClass.Weapon
 	and TyGearForeverClassCanUseWeapon(info.subclassID) == false then
 		if not info.link then
@@ -13218,14 +13363,20 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 
 			--check for red text on the left
 			if (not isInItemSetSection) and ((g==0 or r/g>3) and (b==0 or r/b>3) and math.abs(b-g)<0.1 and r>0.5 and textLeftText) then --this is red text
-				--if Within5levels was already set but we found another red text, clear it, because we really can't use this
-				if info.Within5levels then info.Within5levels = nil end
-				--if there's not already a reason we cannot use and this is just a required level, check if it's within 5 levels
-				if (not info.unusable and string.find(text, "requires level") and value - UnitLevel("player") <= 5) then
-					info.Within5levels = 1
+				-- An untrained weapon skill the class can still learn is not a hard reject.
+				-- Other red text (level, class, reputation) still makes the item unusable.
+				if TyGearLineIsLearnableWeaponSkillRequirement(info, string.lower(textLeftText)) then
+					info.missingWeaponSkill = 1
+				else
+					--if Within5levels was already set but we found another red text, clear it, because we really can't use this
+					if info.Within5levels then info.Within5levels = nil end
+					--if there's not already a reason we cannot use and this is just a required level, check if it's within 5 levels
+					if (not info.unusable and string.find(text, "requires level") and value - UnitLevel("player") <= 5) then
+						info.Within5levels = 1
+					end
+					info.reason = "(found red text: \""..((textLeftText:len() > 25) and ((textLeftText):sub(1,20).."[...]") or textLeftText).."\")"
+					info.unusable = 1
 				end
-				info.reason = "(found red text: \""..((textLeftText:len() > 25) and ((textLeftText):sub(1,20).."[...]") or textLeftText).."\")"
-				info.unusable = 1
 			end
 
 			--check for red text on the right side (textRight/textRightText already resolved above)
@@ -13239,8 +13390,13 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 				if rr and rg and rb
 				and (not isInItemSetSection)
 				and ((rg==0 or rr/rg>3) and (rb==0 or rr/rb>3) and math.abs(rb-rg)<0.1 and rr>0.5 and textRightText) then --this is red text
-					info.reason = "(found red text: \""..textRightText.."\")"
-					info.unusable = 1
+					local rightLower = string.lower(textRightText)
+					if TyGearLineIsLearnableWeaponSkillRequirement(info, rightLower) then
+						info.missingWeaponSkill = 1
+					else
+						info.reason = "(found red text: \""..textRightText.."\")"
+						info.unusable = 1
+					end
 				end
 			end
 			end -- non-secret tooltip line
@@ -13375,6 +13531,15 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 			info.unusable = 1
 			info.reason = "("..RAID_CLASS_COLORS[class]:WrapTextInColorCode(spec.." "..localizedClass).." should not use a ranged 2h weapon)"
 		end
+	end
+
+	-- Missing a weapon skill the class can still learn: keep the score, allow the loot roll,
+	-- and leave the item unusable so a bag scan does not try to equip it. Another red
+	-- requirement or a spec weapon mismatch already set unusable and blocks the roll.
+	if info.missingWeaponSkill and not info.unusable then
+		info.rollDespiteMissingWeaponSkill = 1
+		info.unusable = 1
+		info.reason = "(weapon skill not learned yet)"
 	end
 
 	info.equipped = not not inventoryID
