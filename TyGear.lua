@@ -3521,10 +3521,11 @@ end
 -- Classic weapon-skill spells. GetSpellInfo supplies the client locale; English names
 -- cover a tooltip read before that spell is cached. 2H entries also accept the merged
 -- 1H skill name ("Swords") in case the client does not split one- and two-hand skills.
-local TyGearSpellNameLowerCache = {}
+-- One table keeps these helpers off the file-scope local limit (Lua 5.1 allows 200).
+local TyGearWeaponSkill = { cache = {} }
 
-local function TyGearSpellNameLower(spellID)
-	local cached = TyGearSpellNameLowerCache[spellID]
+function TyGearWeaponSkill.SpellNameLower(spellID)
+	local cached = TyGearWeaponSkill.cache[spellID]
 	if cached ~= nil then
 		return cached ~= false and cached or nil
 	end
@@ -3545,11 +3546,11 @@ local function TyGearSpellNameLower(spellID)
 		return nil
 	end
 	name = name:lower()
-	TyGearSpellNameLowerCache[spellID] = name
+	TyGearWeaponSkill.cache[spellID] = name
 	return name
 end
 
-local function TyGearAddWeaponSkillName(list, seen, name)
+function TyGearWeaponSkill.AddName(list, seen, name)
 	if type(name) ~= "string" or name == "" then return end
 	name = name:lower()
 	if seen[name] then return end
@@ -3557,7 +3558,7 @@ local function TyGearAddWeaponSkillName(list, seen, name)
 	list[#list + 1] = name
 end
 
-local function TyGearWeaponSkillCandidates(subclassID)
+function TyGearWeaponSkill.Candidates(subclassID)
 	local W = Enum and Enum.ItemWeaponSubclass
 	if not W or not subclassID then return {} end
 	local specs = {}
@@ -3589,16 +3590,16 @@ local function TyGearWeaponSkillCandidates(subclassID)
 	if not entry then return {} end
 	local list, seen = {}, {}
 	for i = 1, #entry.spells do
-		TyGearAddWeaponSkillName(list, seen, TyGearSpellNameLower(entry.spells[i]))
+		TyGearWeaponSkill.AddName(list, seen, TyGearWeaponSkill.SpellNameLower(entry.spells[i]))
 	end
 	for i = 1, #entry.names do
-		TyGearAddWeaponSkillName(list, seen, entry.names[i])
+		TyGearWeaponSkill.AddName(list, seen, entry.names[i])
 	end
 	return list
 end
 
 -- Whole-word match so "bows" does not match inside "crossbows".
-local function TyGearLineHasWeaponSkillName(lowerText, name)
+function TyGearWeaponSkill.LineHasName(lowerText, name)
 	if lowerText == name then return true end
 	local startAt = 1
 	while true do
@@ -3613,14 +3614,14 @@ local function TyGearLineHasWeaponSkillName(lowerText, name)
 	end
 end
 
-local function TyGearWeaponSkillNameEquals(lowerText, names)
+function TyGearWeaponSkill.NameEquals(lowerText, names)
 	for i = 1, #names do
 		if lowerText == names[i] then return true end
 	end
 	return false
 end
 
-local function TyGearRequirementPrefix()
+function TyGearWeaponSkill.RequirementPrefix()
 	local req = ITEM_REQ_SKILL
 	if type(req) == "string" then
 		local prefix = string.match(string.lower(req), "^(.-)%%s")
@@ -3637,14 +3638,14 @@ function TyGearLineIsLearnableWeaponSkillRequirement(info, lowerText)
 	if TyGearIsFishingPole and TyGearIsFishingPole(info.classID, info.subclassID) then return false end
 	if TyGearForeverClassCanUseWeapon(info.subclassID) ~= true then return false end
 	if string.find(lowerText, "requires level", 1, true) then return false end
-	local names = TyGearWeaponSkillCandidates(info.subclassID)
+	local names = TyGearWeaponSkill.Candidates(info.subclassID)
 	if #names == 0 then return false end
-	local prefix = TyGearRequirementPrefix()
-	if not string.find(lowerText, prefix, 1, true) and not TyGearWeaponSkillNameEquals(lowerText, names) then
+	local prefix = TyGearWeaponSkill.RequirementPrefix()
+	if not string.find(lowerText, prefix, 1, true) and not TyGearWeaponSkill.NameEquals(lowerText, names) then
 		return false
 	end
 	for i = 1, #names do
-		if TyGearLineHasWeaponSkillName(lowerText, names[i]) then
+		if TyGearWeaponSkill.LineHasName(lowerText, names[i]) then
 			return true
 		end
 	end
@@ -9929,6 +9930,12 @@ function TyGearDecideRoll(link, lootRollID)
 			TyGearPrint("TyGear: "..(rollItemInfo.link or link).." "..(reason or "can't be used by this class")..", so not rolling.", 1)
 			return nil, rollItemInfo, reason
 		end
+		-- Cartilage Shapers and similar pieces (Skinning +4, Mining, Herbalism, …) stay a manual roll.
+		-- Need and greed lists still win, the same as any other item the player listed.
+		if rollItemInfo.professionSkillBonus and (not onNeedList) and (not onGreedList) then
+			TyGearPrint("TyGear: "..(rollItemInfo.link or link).." increases a profession skill, so not rolling.", 1)
+			return nil, rollItemInfo, reason
+		end
 		local wouldNeed = onNeedList or ((not onGreedList) and TyGearConsiderAllItems(lootRollItemID, rollItemInfo, true))
 		if (not onNeedList) and (not onGreedList) and TyGearAllValidGearSlotsProtected(rollItemInfo) then
 			TyGearPrint("TyGear: "..(rollItemInfo.link or link).." only fits ignored slots, so not rolling.", 1)
@@ -12457,6 +12464,231 @@ function TyGearItemStatsGrantFishing(info)
 	return false
 end
 
+-- English fallbacks. Client spell names, profession info, and ITEM_MOD_*_SKILL_SHORT
+-- add the localized name (Kürschnerei, and so on) when the client can answer.
+local TyGearProfessionSkillEnglishNames = {
+	"skinning",
+	"mining",
+	"herbalism",
+	"alchemy",
+	"blacksmithing",
+	"enchanting",
+	"engineering",
+	"jewelcrafting",
+	"leatherworking",
+	"tailoring",
+	"inscription",
+	"cooking",
+	"fishing",
+	"first aid",
+	"archaeology",
+}
+-- Apprentice profession abilities. GetSpellInfo returns the localized profession name
+-- even when the character has not learned it. 2366 is "Herb Gathering", not "Herbalism".
+local TyGearProfessionSkillSpellIDs = {
+	8613, --Skinning
+	2575, --Mining
+	2366, --Herb Gathering
+	2259, --Alchemy
+	2018, --Blacksmithing
+	7411, --Enchanting
+	4036, --Engineering
+	25229, --Jewelcrafting
+	2108, --Leatherworking
+	3908, --Tailoring
+	45357, --Inscription
+	2550, --Cooking
+	7620, --Fishing
+	3273, --First Aid
+	78670, --Archaeology
+}
+local TyGearProfessionSkillStatParts = {
+	"SKINNING",
+	"MINING",
+	"HERBALISM",
+	"ALCHEMY",
+	"BLACKSMITHING",
+	"ENCHANTING",
+	"ENGINEERING",
+	"JEWELCRAFTING",
+	"LEATHERWORKING",
+	"TAILORING",
+	"INSCRIPTION",
+	"COOKING",
+	"FISHING",
+	"ARCHAEOLOGY",
+	"FIRST_AID",
+	"FIRSTAID",
+}
+local TyGearProfessionSkillShortGlobals = {
+	"ITEM_MOD_SKINNING_SKILL_SHORT",
+	"ITEM_MOD_MINING_SKILL_SHORT",
+	"ITEM_MOD_HERBALISM_SKILL_SHORT",
+	"ITEM_MOD_ALCHEMY_SKILL_SHORT",
+	"ITEM_MOD_BLACKSMITHING_SKILL_SHORT",
+	"ITEM_MOD_ENCHANTING_SKILL_SHORT",
+	"ITEM_MOD_ENGINEERING_SKILL_SHORT",
+	"ITEM_MOD_JEWELCRAFTING_SKILL_SHORT",
+	"ITEM_MOD_LEATHERWORKING_SKILL_SHORT",
+	"ITEM_MOD_TAILORING_SKILL_SHORT",
+	"ITEM_MOD_INSCRIPTION_SKILL_SHORT",
+	"ITEM_MOD_COOKING_SKILL_SHORT",
+	"ITEM_MOD_FISHING_SKILL_SHORT",
+	"ITEM_MOD_ARCHAEOLOGY_SKILL_SHORT",
+	"ITEM_MOD_FIRST_AID_SKILL_SHORT",
+}
+
+local function tyGearIsWordByte(ch)
+	if ch == nil or ch == "" then return false end
+	local byte = string.byte(ch)
+	if not byte then return false end
+	-- Non-ASCII bytes keep localized names (Kürschnerei) from matching inside a neighbor word.
+	if byte > 127 then return true end
+	return (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122)
+end
+
+-- Plain substring with edges that are not letters, so "mining" does not match "determining".
+function TyGearTextHasTerm(text, term)
+	if type(text) ~= "string" or type(term) ~= "string" or term == "" then return false end
+	local startAt = 1
+	while true do
+		local first, last = string.find(text, term, startAt, true)
+		if not first then return false end
+		local before = (first > 1) and text:sub(first - 1, first - 1) or ""
+		local after = text:sub(last + 1, last + 1)
+		if (not tyGearIsWordByte(before)) and (not tyGearIsWordByte(after)) then
+			return true
+		end
+		startAt = first + 1
+	end
+end
+
+function TyGearProfessionSkillNames()
+	if TyGearCachedProfessionSkillNames then return TyGearCachedProfessionSkillNames end
+	local seen, names = {}, {}
+	local function add(name)
+		if type(name) ~= "string" or name == "" then return end
+		if issecretvalue and issecretvalue(name) then return end
+		name = string.lower(name)
+		name = string.gsub(name, "^%s+", "")
+		name = string.gsub(name, "%s+$", "")
+		if name == "" or seen[name] or string.len(name) < 4 then return end
+		if string.find(name, "%%", 1, true) then return end
+		seen[name] = true
+		names[#names + 1] = name
+	end
+	for _, name in ipairs(TyGearProfessionSkillEnglishNames) do
+		add(name)
+	end
+	for _, spellID in ipairs(TyGearProfessionSkillSpellIDs) do
+		local name
+		if C_Spell and C_Spell.GetSpellName then
+			local spellName = C_Spell.GetSpellName(spellID)
+			if type(spellName) == "string" then name = spellName end
+		end
+		if (type(name) ~= "string" or name == "") and C_Spell and C_Spell.GetSpellInfo then
+			local info = C_Spell.GetSpellInfo(spellID)
+			if type(info) == "table" then
+				name = info.name
+			elseif type(info) == "string" then
+				name = info
+			end
+		end
+		if (type(name) ~= "string" or name == "") and GetSpellInfo then
+			local spellName = GetSpellInfo(spellID)
+			if type(spellName) == "string" then name = spellName end
+		end
+		add(name)
+	end
+	if Enum and Enum.Profession and C_TradeSkillUI
+	and C_TradeSkillUI.GetProfessionSkillLineID
+	and C_TradeSkillUI.GetProfessionInfoBySkillLineID then
+		for _, professionID in pairs(Enum.Profession) do
+			if type(professionID) == "number" then
+				local okLine, skillLineID = pcall(C_TradeSkillUI.GetProfessionSkillLineID, professionID)
+				if okLine and skillLineID then
+					local okInfo, info = pcall(C_TradeSkillUI.GetProfessionInfoBySkillLineID, skillLineID)
+					if okInfo and type(info) == "table" then
+						add(info.professionName)
+						add(info.parentProfessionName)
+					end
+				end
+			end
+		end
+	end
+	for _, globalName in ipairs(TyGearProfessionSkillShortGlobals) do
+		local value = _G[globalName]
+		if type(value) == "string" then add(value) end
+	end
+	TyGearCachedProfessionSkillNames = names
+	return names
+end
+
+function TyGearSkillRequirementPrefixes()
+	if TyGearCachedSkillRequirementPrefixes then return TyGearCachedSkillRequirementPrefixes end
+	local seen, prefixes = {}, {}
+	local function add(prefix)
+		if type(prefix) ~= "string" then return end
+		prefix = string.lower(prefix)
+		prefix = string.gsub(prefix, "%s+$", "")
+		if prefix == "" or seen[prefix] then return end
+		seen[prefix] = true
+		prefixes[#prefixes + 1] = prefix
+	end
+	local function fromFormat(fmt)
+		if type(fmt) ~= "string" then return end
+		-- "Requires %s (%d)" and "Erfordert %s (%d)" share their verb with skill requirements.
+		local prefix = string.match(fmt, "^(.-)%%")
+		if prefix then add(prefix) end
+	end
+	fromFormat(ITEM_MIN_SKILL)
+	fromFormat(ITEM_REQ_SKILL)
+	fromFormat(ITEM_MIN_LEVEL)
+	add("requires")
+	TyGearCachedSkillRequirementPrefixes = prefixes
+	return prefixes
+end
+
+-- "Requires Skinning (75)" is a requirement, not a skill bonus.
+function TyGearLineIsSkillRequirement(lowerText)
+	if type(lowerText) ~= "string" or lowerText == "" then return false end
+	for _, prefix in ipairs(TyGearSkillRequirementPrefixes()) do
+		if string.find(lowerText, prefix, 1, true) then return true end
+	end
+	return false
+end
+
+-- Tooltip lines are already lowercased. A number keeps names such as "Skinning Knife"
+-- from counting. "Equip: Increased Skinning +4." and "Increases your Skinning skill by 5." do.
+function TyGearLineGrantsProfessionSkill(lowerText)
+	if type(lowerText) ~= "string" or lowerText == "" then return false end
+	if not string.find(lowerText, "%d") then return false end
+	if TyGearLineIsSkillRequirement(lowerText) then return false end
+	local names = TyGearProfessionSkillNames()
+	for i = 1, #names do
+		if TyGearTextHasTerm(lowerText, names[i]) then return true end
+	end
+	return false
+end
+
+function TyGearItemStatsGrantProfessionSkill(info)
+	if not info or not info.id or not TyGearGetItemStatsTable then return false end
+	local stats = TyGearGetItemStatsTable(info.link, info.id)
+	if type(stats) ~= "table" then return false end
+	for key, value in pairs(stats) do
+		if type(key) == "string" and string.find(key, "SKILL", 1, true) then
+			local upper = string.upper(key)
+			for _, part in ipairs(TyGearProfessionSkillStatParts) do
+				if string.find(upper, part, 1, true) then
+					local number = tonumber(value)
+					if number and number > 0 then return true end
+				end
+			end
+		end
+	end
+	return false
+end
+
 function TyGearEquippedSlotInfo(invSlot)
 	local equipped = TyGearEquippedItems and invSlot and TyGearEquippedItems[invSlot]
 	if equipped and equipped.info and not equipped.info.empty then
@@ -12973,6 +13205,9 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 			if (not info.isFishingEquipment) and TyGearLineGrantsFishing(text) then
 				info.isFishingEquipment = 1
 			end
+			if (not info.professionSkillBonus) and TyGearLineGrantsProfessionSkill(text) then
+				info.professionSkillBonus = 1
+			end
 			if (i > 1) and string.match(textLeftText, ITEM_SET_NAME_PATTERN) then
 				isInItemSetSection = true
 			end
@@ -13174,6 +13409,9 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 	TyGearNormalizeWeaponDamageStats(info)
 	if (not info.isFishingEquipment) and TyGearItemStatsGrantFishing(info) then
 		info.isFishingEquipment = 1
+	end
+	if (not info.professionSkillBonus) and TyGearItemStatsGrantProfessionSkill(info) then
+		info.professionSkillBonus = 1
 	end
 	-- Tooltip may be empty while GetItemStats already has armor/block (common for shields on Forever).
 	if info.unusable and (
