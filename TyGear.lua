@@ -1070,11 +1070,12 @@ function TyGearMigrateAutoLootRoll()
 end
 
 -- tygear-bindroll:begin
+TyGearBoERollModeOff = "off"
 TyGearBoERollModeEvaluate = "evaluate"
 TyGearBoERollModeNeed = "need"
 
 -- AutoRollOnEpics and the rarity-only soulbind toggles used to cover both bind types.
--- Copy each saved choice onto the BoP and BoE settings before defaults fill the gaps.
+-- BoE auto-roll checkboxes fold into BoEBlueRollMode / BoEEpicRollMode (off / evaluate / need).
 function TyGearMigrateBindRollOptions()
 	if type(TyGearDB) ~= "table" then return end
 	local function copyOnce(oldKey, newKey)
@@ -1097,27 +1098,51 @@ function TyGearMigrateBindRollOptions()
 		copyOnce("AutoConfirmBindingEpics", "AutoConfirmBindingBoEEpics")
 		TyGearDB.AutoConfirmBindingEpics = nil
 	end
-	-- An earlier menu bug could store the radio label instead of evaluate/need.
-	if TyGearDB.BoEBlueRollMode ~= nil then
-		TyGearDB.BoEBlueRollMode = TyGearNormalizeBoERollMode(TyGearDB.BoEBlueRollMode)
+	local function foldBoEAutoRoll(autoKey, modeKey)
+		local autoRoll = TyGearDB[autoKey]
+		local mode = TyGearDB[modeKey]
+		if autoRoll ~= nil then
+			if autoRoll == true then
+				if mode == nil then
+					TyGearDB[modeKey] = TyGearBoERollModeEvaluate
+				else
+					TyGearDB[modeKey] = TyGearNormalizeBoERollMode(mode)
+					if TyGearDB[modeKey] == TyGearBoERollModeOff then
+						TyGearDB[modeKey] = TyGearBoERollModeEvaluate
+					end
+				end
+			else
+				TyGearDB[modeKey] = TyGearBoERollModeOff
+			end
+			TyGearDB[autoKey] = nil
+		elseif mode ~= nil then
+			TyGearDB[modeKey] = TyGearNormalizeBoERollMode(mode)
+		end
 	end
-	if TyGearDB.BoEEpicRollMode ~= nil then
-		TyGearDB.BoEEpicRollMode = TyGearNormalizeBoERollMode(TyGearDB.BoEEpicRollMode)
-	end
+	foldBoEAutoRoll("AutoRollOnBoEBlues", "BoEBlueRollMode")
+	foldBoEAutoRoll("AutoRollOnBoEEpics", "BoEEpicRollMode")
 end
 
 function TyGearNormalizeBoERollMode(mode)
-	if mode == TyGearBoERollModeNeed then
-		return TyGearBoERollModeNeed
+	if mode == TyGearBoERollModeOff or mode == TyGearBoERollModeNeed or mode == TyGearBoERollModeEvaluate then
+		return mode
 	end
-	-- Clicks used to store the menu label; map those back to the saved value.
+	-- Clicks used to store the radio label; map those back to the saved value.
 	if type(mode) == "string" then
 		local lowered = string.lower(mode)
+		if lowered == "off" or lowered == "none" or lowered == "manual" or lowered == "don't roll" or lowered == "dont roll" or lowered == "do not roll" or lowered == "noroll" or lowered == "no roll" then
+			return TyGearBoERollModeOff
+		end
 		if lowered == "need" or lowered == "always need" or lowered == "alwaysneed" then
 			return TyGearBoERollModeNeed
 		end
-		if L and mode == L["Always Need"] then
-			return TyGearBoERollModeNeed
+		if lowered == "evaluate" or lowered == "upgrade" or lowered == "need if upgrade" then
+			return TyGearBoERollModeEvaluate
+		end
+		if L then
+			if mode == L["Don't roll"] then return TyGearBoERollModeOff end
+			if mode == L["Always Need"] then return TyGearBoERollModeNeed end
+			if mode == L["Need if upgrade"] then return TyGearBoERollModeEvaluate end
 		end
 	end
 	return TyGearBoERollModeEvaluate
@@ -1127,8 +1152,12 @@ function TyGearBoERollModeIsSelected(current, value)
 	return TyGearNormalizeBoERollMode(current) == TyGearNormalizeBoERollMode(value)
 end
 
--- BoE blues and BoE epics are the only rolls with a Need-if-upgrade / Always Need menu.
--- A BoP item, or a BoE of another rarity, returns nil.
+function TyGearBoERollModeAutoRolls(mode)
+	mode = TyGearNormalizeBoERollMode(mode)
+	return mode == TyGearBoERollModeEvaluate or mode == TyGearBoERollModeNeed
+end
+
+-- BoE blues and BoE epics use a three-way menu. A BoP item, or a BoE of another rarity, returns nil.
 function TyGearBoERollModeForItem(rollItemInfo, db)
 	db = db or TyGearDB
 	if not rollItemInfo or type(db) ~= "table" or not rollItemInfo.boe then return end
@@ -1167,7 +1196,18 @@ function TyGearBoERollModeChoices()
 	return {
 		{ ["value"] = TyGearBoERollModeEvaluate, ["label"] = L["Need if upgrade"] },
 		{ ["value"] = TyGearBoERollModeNeed, ["label"] = L["Always Need"] },
+		{ ["value"] = TyGearBoERollModeOff, ["label"] = L["Don't roll"] },
 	}
+end
+
+function TyGearBoERollModeLabel(mode)
+	mode = TyGearNormalizeBoERollMode(mode)
+	for _, entry in ipairs(TyGearBoERollModeChoices()) do
+		if entry["value"] == mode then
+			return entry["label"]
+		end
+	end
+	return mode
 end
 
 -- Bind lines from the first tooltip rows. Used when confirming an equip bind, where a
@@ -8091,12 +8131,28 @@ local function optionsSetup(optionsMenu)
 			row.infoButton = info
 			measureDropdownRow()
 			tyGearAttachBlockRowHover(row, dropDown, info)
-			setDropdownText(dropDown, labelForValue(TyGearSettingsTable(v["option"])[v["option"]]))
+			local function currentDropdownValue()
+				local value = TyGearSettingsTable(v["option"])[v["option"]]
+				if v["option"] == "BoEBlueRollMode" or v["option"] == "BoEEpicRollMode" then
+					return TyGearNormalizeBoERollMode(value)
+				end
+				return value
+			end
+			local function valueIsSelected(value)
+				if v["option"] == "BoEBlueRollMode" or v["option"] == "BoEEpicRollMode" then
+					return TyGearBoERollModeIsSelected(currentDropdownValue(), value)
+				end
+				return currentDropdownValue() == value
+			end
+			setDropdownText(dropDown, labelForValue(currentDropdownValue()))
 			dropDown.SetValue = function(self, value)
 				for _, entry in ipairs(dropdownOptions()) do
 					if entry["value"] == value and entryIsDisabled(entry) then
 						return
 					end
+				end
+				if v["option"] == "BoEBlueRollMode" or v["option"] == "BoEEpicRollMode" then
+					value = TyGearNormalizeBoERollMode(value)
 				end
 				TyGearSettingsTable(v["option"])[v["option"]] = value
 				setDropdownText(self, labelForValue(value))
@@ -8109,7 +8165,7 @@ local function optionsSetup(optionsMenu)
 				dropDown:SetupMenu(function(dropdown, rootDescription)
 					for _, entry in ipairs(dropdownOptions()) do
 						local radio = rootDescription:CreateRadio(TyGearColorize(entry["label"]), function()
-							return TyGearSettingsTable(v["option"])[v["option"]] == entry["value"]
+							return valueIsSelected(entry["value"])
 						end, function()
 							if entryIsDisabled(entry) then return end
 							dropdown:SetValue(entry["value"])
@@ -8122,11 +8178,13 @@ local function optionsSetup(optionsMenu)
 			else
 				UIDropDownMenu_Initialize(dropDown, function(self)
 					local info = UIDropDownMenu_CreateInfo()
-					info.func = self.SetValue
+					info.func = function(_, arg1)
+						dropDown:SetValue(arg1)
+					end
 					for _, entry in ipairs(dropdownOptions()) do
 						info.text = TyGearColorize(entry["label"])
 						info.arg1 = entry["value"]
-						info.checked = (TyGearSettingsTable(v["option"])[v["option"]] == entry["value"])
+						info.checked = valueIsSelected(entry["value"])
 						info.disabled = entryIsDisabled(entry)
 						UIDropDownMenu_AddButton(info)
 					end
@@ -8141,6 +8199,47 @@ local function optionsSetup(optionsMenu)
 			end
 			frame[i] = row
 			optionsPage:AddBlockRow(frame[i])
+			if v["option"] == "BoEBlueRollMode" or v["option"] == "BoEEpicRollMode" then
+				_G["TyGearToggle"..v["option"]] = function(force)
+					local lowered = type(force) == "string" and string.lower(force) or nil
+					local mode
+					if force == false or lowered == "off" or lowered == "noroll" or lowered == "manual" or lowered == "dont" or lowered == "don't" then
+						mode = TyGearBoERollModeOff
+					elseif force == true or lowered == "need" or lowered == "alwaysneed" or lowered == "always" then
+						mode = TyGearBoERollModeNeed
+					elseif lowered == "evaluate" or lowered == "upgrade" or lowered == "greed" then
+						mode = TyGearBoERollModeEvaluate
+					else
+						local current = TyGearNormalizeBoERollMode(TyGearSettingsTable(v["option"])[v["option"]])
+						local order = { TyGearBoERollModeEvaluate, TyGearBoERollModeNeed, TyGearBoERollModeOff }
+						mode = order[1]
+						for i, candidate in ipairs(order) do
+							if candidate == current then
+								mode = order[(i % #order) + 1]
+								break
+							end
+						end
+					end
+					dropDown:SetValue(mode)
+					TyGearPrint("TyGear: "..v["label"].." is now "..TyGearBoERollModeLabel(mode)..".", 0)
+				end
+				if v["cliCommands"] then
+					hooksecurefunc(SlashCmdList, "TyGear", function(msg, ...)
+						local command = nil
+						local force = nil
+						for _, w in ipairs(v["cliCommands"]) do
+							if param1 == w then
+								command = v["option"]
+								shouldPrintHelp = false
+								force = param2
+								break
+							end
+						end
+						if command then _G["TyGearToggle"..command](force) end
+					end)
+				end
+				return
+			end
 			--The toggle below speaks StatWeightSystem names. Other dropdowns only use SetValue.
 			if v["option"] ~= "StatWeightSystem" then return end
 			_G["TyGearToggle"..v["option"]] = function(force)
@@ -9385,11 +9484,9 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 			Enabled = true,
 			AutoRollOnGreens = true,
 			AutoRollOnBoPBlues = true,
-			AutoRollOnBoEBlues = false,
-			BoEBlueRollMode = TyGearBoERollModeEvaluate,
+			BoEBlueRollMode = TyGearBoERollModeOff,
 			AutoRollOnBoPEpics = false,
-			AutoRollOnBoEEpics = false,
-			BoEEpicRollMode = TyGearBoERollModeEvaluate,
+			BoEEpicRollMode = TyGearBoERollModeOff,
 			RollOnNonGearLoot = not IS_WOW_FOREVER, --off on WoW Forever: leave non-gear loot rolls to the player
 			NeverAutoNeed = false,
 			AutoConfirmBinding = true,
@@ -9489,25 +9586,15 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["toggleDescriptionFalse"] = L["Automatically rolling on group loot of blue rarity which binds when picked up is now disabled.  TyGear will still try to equip gear received through other means, but you will have to roll on this loot manually."]
 			},
 			{
-				["option"] = "AutoRollOnBoEBlues",
+				["option"] = "BoEBlueRollMode",
 				["tab"] = L["Loot"],
 				["section"] = L["Rolling"],
-				["cliCommands"] = { "rollboeblues", "rollonboeblues", "lootboeblues" },
-				["cliTrue"] = { "enable", "on", "start" },
-				["cliFalse"] = { "disable", "off", "stop" },
-				["label"] = L["Automatically roll on BoE blues"],
-				["description"] = L["Automatically roll on group loot of blue rarity which binds when equipped.  The menu beside this option chooses how: Need if upgrade rolls NEED only when the item is an upgrade and GREED otherwise.  Always Need rolls NEED even when it is not an upgrade.  The Greed List and Never auto-need still win.  If this is disabled, TyGear will still evaluate these loot rolls and print its evaluation if verbosity is set to 1 (%s) or higher."]:format(TyGearGetAllowedVerbosityName(1)),
-				["toggleDescriptionTrue"] = L["Automatically rolling on group loot of blue rarity which binds when equipped is now enabled."],
-				["toggleDescriptionFalse"] = L["Automatically rolling on group loot of blue rarity which binds when equipped is now disabled.  TyGear will still try to equip gear received through other means, but you will have to roll on this loot manually."],
-				["child"] = {
-					["option"] = "BoEBlueRollMode",
-					["options"] = TyGearBoERollModeChoices,
-					["displayLabels"] = true,
-					["enableWithParent"] = true,
-					["dropdownWidth"] = 168,
-					["label"] = L["BoE blue roll"],
-					["description"] = L["Need if upgrade rolls NEED only when TyGear scores the item as an upgrade, and GREED otherwise.  Always Need rolls NEED even when the item is not an upgrade.  The Greed List and Never auto-need still win."]
-				}
+				["dropdown"] = true,
+				["options"] = TyGearBoERollModeChoices,
+				["dropdownWidth"] = 180,
+				["cliCommands"] = { "boeblueroll", "rollboeblues", "rollonboeblues", "lootboeblues" },
+				["label"] = L["BoE blue roll"],
+				["description"] = L["How to handle group loot of blue rarity which binds when equipped.  Need if upgrade rolls NEED when the item is an upgrade and GREED otherwise.  Always Need rolls NEED even when it is not an upgrade.  Don't roll leaves the roll to you.  TyGear still evaluates these rolls and prints its evaluation if verbosity is set to 1 (%s) or higher.  The Greed List, Need List, and Never auto-need still win."]:format(TyGearGetAllowedVerbosityName(1))
 			},
 			{
 				["option"] = "AutoRollOnBoPEpics",
@@ -9522,25 +9609,15 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["toggleDescriptionFalse"] = L["Automatically rolling on group loot of epic rarity which binds when picked up is now disabled.  TyGear will still try to equip gear received through other means, but you will have to roll on this loot manually."]
 			},
 			{
-				["option"] = "AutoRollOnBoEEpics",
+				["option"] = "BoEEpicRollMode",
 				["tab"] = L["Loot"],
 				["section"] = L["Rolling"],
-				["cliCommands"] = { "rollboeepics", "rollonboeepics", "lootboeepics", "rollepics", "rollonepics", "lootepics" },
-				["cliTrue"] = { "enable", "on", "start" },
-				["cliFalse"] = { "disable", "off", "stop" },
-				["label"] = L["Automatically roll on BoE epics"],
-				["description"] = L["Automatically roll on group loot of epic rarity which binds when equipped.  The menu beside this option chooses how: Need if upgrade rolls NEED only when the item is an upgrade and GREED otherwise.  Always Need rolls NEED even when it is not an upgrade.  The Greed List and Never auto-need still win.  If this is disabled, TyGear will still evaluate these loot rolls and print its evaluation if verbosity is set to 1 (%s) or higher."]:format(TyGearGetAllowedVerbosityName(1)),
-				["toggleDescriptionTrue"] = L["Automatically rolling on group loot of epic rarity which binds when equipped is now enabled."],
-				["toggleDescriptionFalse"] = L["Automatically rolling on group loot of epic rarity which binds when equipped is now disabled.  TyGear will still try to equip gear received through other means, but you will have to roll on this loot manually."],
-				["child"] = {
-					["option"] = "BoEEpicRollMode",
-					["options"] = TyGearBoERollModeChoices,
-					["displayLabels"] = true,
-					["enableWithParent"] = true,
-					["dropdownWidth"] = 168,
-					["label"] = L["BoE epic roll"],
-					["description"] = L["Need if upgrade rolls NEED only when TyGear scores the item as an upgrade, and GREED otherwise.  Always Need rolls NEED even when the item is not an upgrade.  The Greed List and Never auto-need still win."]
-				}
+				["dropdown"] = true,
+				["options"] = TyGearBoERollModeChoices,
+				["dropdownWidth"] = 180,
+				["cliCommands"] = { "boeepicroll", "rollboeepics", "rollonboeepics", "lootboeepics" },
+				["label"] = L["BoE epic roll"],
+				["description"] = L["How to handle group loot of epic rarity which binds when equipped.  Need if upgrade rolls NEED when the item is an upgrade and GREED otherwise.  Always Need rolls NEED even when it is not an upgrade.  Don't roll leaves the roll to you.  TyGear still evaluates these rolls and prints its evaluation if verbosity is set to 1 (%s) or higher.  The Greed List, Need List, and Never auto-need still win."]:format(TyGearGetAllowedVerbosityName(1))
 			},
 			{
 				["option"] = "RollOnNonGearLoot",
@@ -10593,12 +10670,12 @@ function TyGearAutoRollEnabledForItem(rollItemInfo)
 		return TyGearDB.AutoRollOnGreens == true
 	elseif rarity == 3 then
 		if rollItemInfo.boe then
-			return TyGearDB.AutoRollOnBoEBlues == true
+			return TyGearBoERollModeAutoRolls(TyGearDB.BoEBlueRollMode)
 		end
 		return TyGearDB.AutoRollOnBoPBlues == true
 	elseif rarity == 4 then
 		if rollItemInfo.boe then
-			return TyGearDB.AutoRollOnBoEEpics == true
+			return TyGearBoERollModeAutoRolls(TyGearDB.BoEEpicRollMode)
 		end
 		return TyGearDB.AutoRollOnBoPEpics == true
 	end

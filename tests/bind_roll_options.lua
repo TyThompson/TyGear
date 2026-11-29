@@ -7,7 +7,7 @@ local source = handle:read("*a")
 handle:close()
 local body = assert(source:match("%-%- tygear%-bindroll:begin\n(.-)\n%-%- tygear%-bindroll:end"), "bindroll block missing")
 
-local env = { type = type }
+local env = { type = type, string = string, ipairs = ipairs }
 setmetatable(env, { __index = _G })
 local chunk = assert(loadstring(body))
 setfenv(chunk, env)
@@ -27,17 +27,36 @@ env.TyGearDB = {
 env.TyGearMigrateBindRollOptions()
 eq(env.TyGearDB.AutoRollOnEpics, nil, "old epic roll key is cleared")
 eq(env.TyGearDB.AutoRollOnBoPEpics, true, "BoP epics inherit the old epic roll")
-eq(env.TyGearDB.AutoRollOnBoEEpics, true, "BoE epics inherit the old epic roll")
+eq(env.TyGearDB.AutoRollOnBoEEpics, nil, "BoE epic checkbox is folded into the mode")
+eq(env.TyGearDB.BoEEpicRollMode, "evaluate", "enabled BoE epic checkbox becomes Need if upgrade")
 eq(env.TyGearDB.AutoConfirmBindingBlues, nil, "old blue soulbind key is cleared")
 eq(env.TyGearDB.AutoConfirmBindingBoPBlues, false, "BoP blue soulbind inherits")
 eq(env.TyGearDB.AutoConfirmBindingBoEBlues, false, "BoE blue soulbind inherits")
 eq(env.TyGearDB.AutoConfirmBindingBoPEpics, true, "BoP epic soulbind inherits")
 eq(env.TyGearDB.AutoConfirmBindingBoEEpics, true, "BoE epic soulbind inherits")
 
-env.TyGearDB.AutoRollOnBoPEpics = false
-env.TyGearDB.AutoRollOnEpics = false
+env.TyGearDB = {
+	AutoRollOnBoPEpics = false,
+	AutoRollOnEpics = false,
+}
 env.TyGearMigrateBindRollOptions()
 eq(env.TyGearDB.AutoRollOnBoPEpics, false, "migration does not overwrite a saved BoP epic choice")
+eq(env.TyGearDB.BoEEpicRollMode, "off", "disabled BoE epic checkbox becomes Don't roll")
+
+env.TyGearDB = {
+	AutoRollOnBoEBlues = true,
+	BoEBlueRollMode = "need",
+}
+env.TyGearMigrateBindRollOptions()
+eq(env.TyGearDB.AutoRollOnBoEBlues, nil, "BoE blue checkbox key is cleared")
+eq(env.TyGearDB.BoEBlueRollMode, "need", "enabled checkbox keeps Always Need")
+
+env.TyGearDB = {
+	AutoRollOnBoEBlues = false,
+	BoEBlueRollMode = "need",
+}
+env.TyGearMigrateBindRollOptions()
+eq(env.TyGearDB.BoEBlueRollMode, "off", "disabled checkbox wins over a stored Always Need mode")
 
 local db = {
 	BoEBlueRollMode = "need",
@@ -53,11 +72,16 @@ eq(env.TyGearBoERollModeForItem({ rarity = 3, bop = 1 }, db), nil, "BoP blue has
 eq(env.TyGearBoERollModeForItem({ rarity = 4, boe = 1 }, db), "evaluate", "BoE epic uses its roll menu")
 eq(env.TyGearShouldAlwaysNeedBoE({ rarity = 3, boe = 1 }, db), true, "Always Need is only the need mode")
 eq(env.TyGearShouldAlwaysNeedBoE({ rarity = 4, boe = 1 }, db), false, "Need if upgrade is not Always Need")
+eq(env.TyGearBoERollModeAutoRolls("evaluate"), true, "Need if upgrade still auto-rolls")
+eq(env.TyGearBoERollModeAutoRolls("need"), true, "Always Need still auto-rolls")
+eq(env.TyGearBoERollModeAutoRolls("off"), false, "Don't roll disables auto-roll")
 eq(env.TyGearNormalizeBoERollMode("something-else"), "evaluate", "unknown roll mode evaluates")
 eq(env.TyGearNormalizeBoERollMode("Always Need"), "need", "menu label Always Need maps to need")
 eq(env.TyGearNormalizeBoERollMode("Need if upgrade"), "evaluate", "menu label Need if upgrade maps to evaluate")
+eq(env.TyGearNormalizeBoERollMode("Don't roll"), "off", "menu label Don't roll maps to off")
 eq(env.TyGearBoERollModeIsSelected("Always Need", "need"), true, "label and value count as the same Always Need choice")
 eq(env.TyGearBoERollModeIsSelected("need", "evaluate"), false, "Always Need is not Need if upgrade")
+eq(env.TyGearBoERollModeIsSelected("off", "off"), true, "Don't roll matches itself")
 
 env.TyGearDB = { BoEBlueRollMode = "Always Need", BoEEpicRollMode = "Need if upgrade" }
 env.TyGearMigrateBindRollOptions()
