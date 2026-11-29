@@ -31,11 +31,9 @@ if GetLocale() == "deDE" then
 	T.Localization["The upgrade equipped sound is now disabled."] = "Der Ton beim Anlegen einer Verbesserung ist jetzt deaktiviert."
 	T.Localization["Play this sound. This works even when the option is off."] = "Diesen Ton abspielen. Das funktioniert auch, wenn die Option aus ist."
 
-	-- option: AutoRollOnGreens
-	T.Localization["Automatically roll on greens"] = "Automatisch auf grüne Gegenstände würfeln"
-	T.Localization["Automatically roll on group loot of green rarity, depending on internal stat weights.  If this is disabled, TyGear will still evaluate these loot rolls and print its evaluation if verbosity is set to 1 (%s) or higher."] = "Bei Gruppenbeute automatisch auf grüne Gegenstände würfeln, abhängig von der internen Wertegewichtung.  Ist dies deaktiviert, bewertet TyGear diese Beutewürfe weiterhin und gibt die Bewertung aus, wenn die Ausführlichkeit auf 1 (%s) oder höher steht."
-	T.Localization["Automatically rolling on loot of green rarity is now enabled."] = "Automatisches Würfeln auf grüne Beute ist jetzt aktiviert."
-	T.Localization["Automatically rolling on loot of green rarity is now disabled.  TyGear will still try to equip gear received through other means, but you will have to roll on this loot manually."] = "Automatisches Würfeln auf grüne Beute ist jetzt deaktiviert.  TyGear versucht weiterhin, auf anderem Weg erhaltene Ausrüstung anzulegen, aber auf diese Beute musst du selbst würfeln."
+	-- option: GreenRollMode
+	T.Localization["Green gear roll"] = "Wurf auf grüne Ausrüstung"
+	T.Localization["How to handle group loot of green rarity gear.  Need if upgrade rolls NEED when the item is an upgrade, and otherwise leaves the roll to you.  Always Need rolls NEED even when it is not an upgrade.  Don't roll leaves every green gear roll to you.  Non-gear greens follow Roll on non-gear loot.  TyGear still evaluates these rolls and prints its evaluation if verbosity is set to 1 (%s) or higher.  The Greed List, Need List, and Never auto-need still win."] = "Wie mit grüner Ausrüstungs-Gruppenbeute umgegangen wird.  Bedarf bei Verbesserung würfelt BEDARF, wenn der Gegenstand eine Verbesserung ist, und lässt den Wurf sonst dir.  Immer Bedarf würfelt BEDARF, auch wenn er keine Verbesserung ist.  Nicht würfeln lässt jeden Wurf auf grüne Ausrüstung dir.  Grüne Gegenstände, die keine Ausrüstung sind, folgen Auf Beute würfeln, die keine Ausrüstung ist.  TyGear bewertet diese Würfe weiterhin und gibt die Bewertung aus, wenn die Ausführlichkeit auf 1 (%s) oder höher steht.  Die Gier-Liste, die Bedarf-Liste und Nie automatisch Bedarf gelten weiterhin."
 
 	-- option: AutoRollOnBoPBlues
 	T.Localization["Automatically roll on BoP blues"] = "Automatisch auf beim Aufheben gebundene blaue Gegenstände würfeln"
