@@ -776,9 +776,9 @@ local ENGLISH_CLASS_NAMES = {
 
 --longer rarity words first so "greens" is not split into a colored "green"
 local QUALITY_WORDS = {
-	{ quality = 2, words = { "greens", "green", "grüne", "gruene", "grün", "gruen" } },
-	{ quality = 3, words = { "blues", "blue", "blaue", "blau" } },
-	{ quality = 4, words = { "epics", "epic", "epische", "episch" } },
+	{ quality = 2, words = { "uncommon", "ungewöhnlich", "ungewoehnlich", "greens", "green", "grüne", "gruene", "grün", "gruen" } },
+	{ quality = 3, words = { "rare", "selten", "blues", "blue", "blaue", "blau" } },
+	{ quality = 4, words = { "purples", "purple", "lila", "epics", "epic", "epische", "episch" } },
 	{ quality = 0, words = { "greys", "grey", "gray", "graue", "grau" } },
 	{ quality = 1, words = { "whites", "white", "weiße", "weisse", "weiß", "weiss" } },
 	{ gold = true, words = { "golds", "gold" } },
@@ -1198,14 +1198,15 @@ function TyGearShouldLeaveBoENonUpgradeRoll(rollItemInfo, db)
 	return TyGearShouldLeaveNonUpgradeByRollMode(rollItemInfo, db)
 end
 
--- Equip-bind confirmation. Greens use one toggle. Blues and epics follow BoP vs BoE.
--- Unknown bind type on blue/epic uses the BoE checkbox: this dialog is the "binds when equipped" prompt.
+-- Equip-bind confirmation by rarity and BoP vs BoE.
+-- Unknown bind type uses the BoE checkbox: this dialog is the "binds when equipped" prompt.
 function TyGearShouldAutoConfirmBinding(rarity, boe, bop, db)
 	db = db or TyGearDB
 	if type(db) ~= "table" or rarity == nil then return false end
 	local useBoP = bop and not boe
 	if rarity == 2 then
-		return db.AutoConfirmBindingGreens == true
+		if useBoP then return db.AutoConfirmBindingBoPGreens == true end
+		return db.AutoConfirmBindingBoEGreens == true
 	end
 	if rarity == 3 then
 		if useBoP then return db.AutoConfirmBindingBoPBlues == true end
@@ -1225,14 +1226,25 @@ TyGearWhiteGearSellUnsuitable = "unsuitable"
 TyGearWhiteGearSellAll = "all"
 
 -- AutoSellUnsuitableWhites / AutoSellAllWhiteGear fold into WhiteGearSellMode.
--- AutoConfirmBinding becomes AutoConfirmBindingGreens (greens only).
+-- AutoConfirmBinding / AutoConfirmBindingGreens become BoP and BoE green soulbind toggles.
 function TyGearMigrateVendorAndBindingOptions()
 	if type(TyGearDB) ~= "table" then return end
 	if TyGearDB.AutoConfirmBinding ~= nil then
-		if TyGearDB.AutoConfirmBindingGreens == nil then
+		if TyGearDB.AutoConfirmBindingGreens == nil
+			and TyGearDB.AutoConfirmBindingBoPGreens == nil
+			and TyGearDB.AutoConfirmBindingBoEGreens == nil then
 			TyGearDB.AutoConfirmBindingGreens = TyGearDB.AutoConfirmBinding
 		end
 		TyGearDB.AutoConfirmBinding = nil
+	end
+	if TyGearDB.AutoConfirmBindingGreens ~= nil then
+		if TyGearDB.AutoConfirmBindingBoPGreens == nil then
+			TyGearDB.AutoConfirmBindingBoPGreens = TyGearDB.AutoConfirmBindingGreens
+		end
+		if TyGearDB.AutoConfirmBindingBoEGreens == nil then
+			TyGearDB.AutoConfirmBindingBoEGreens = TyGearDB.AutoConfirmBindingGreens
+		end
+		TyGearDB.AutoConfirmBindingGreens = nil
 	end
 	if TyGearDB.WhiteGearSellMode == nil then
 		if TyGearDB.AutoSellAllWhiteGear == true then
@@ -5997,6 +6009,138 @@ local function newBlockSettingRow(parent, dbname, label, description, onClick)
 	return row
 end
 
+-- Soul-binding matrix: rarity rows × BoP / BoE columns, nested in the section block.
+local function createSoulBindingCheckboxGrid(parent, rows, columnLabels, title, description, enableWheel)
+	local labelWidth = 150
+	local columnWidth = 148
+	local rowHeight = 28
+	local headerHeight = 22
+	local titleHeight = 22
+	local padX, padY = 6, 4
+	local gridWidth = padX * 2 + labelWidth + (#columnLabels * columnWidth)
+	local gridHeight = padY * 2 + titleHeight + headerHeight + (#rows * rowHeight)
+	local grid = CreateFrame("Frame", "TyGearSoulBindingGrid", parent)
+	grid:SetSize(gridWidth, gridHeight)
+
+	local titleText = grid:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+	titleText:SetPoint("TOPLEFT", padX, -padY)
+	titleText:SetJustifyH("LEFT")
+	titleText:SetWordWrap(false)
+	titleText:SetText(TyGearColorize(title))
+
+	local info
+	if description and description ~= "" then
+		info = tyGearCreateInfoButton(grid, TyGearColorize(title), TyGearColorize(description))
+		info:SetPoint("LEFT", titleText, "RIGHT", 8, 0)
+		if enableWheel then enableWheel(info) end
+	end
+
+	local headerY = -(padY + titleHeight)
+	for columnIndex, columnLabel in ipairs(columnLabels) do
+		local header = grid:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+		header:SetPoint("TOPLEFT", padX + labelWidth + (columnIndex - 1) * columnWidth, headerY)
+		header:SetSize(columnWidth, headerHeight)
+		header:SetJustifyH("CENTER")
+		header:SetJustifyV("MIDDLE")
+		header:SetWordWrap(true)
+		header:SetText(TyGearColorize(columnLabel))
+	end
+
+	local headerRule = grid:CreateTexture(nil, "ARTWORK")
+	headerRule:SetPoint("TOPLEFT", padX, headerY - headerHeight + 2)
+	headerRule:SetPoint("TOPRIGHT", -padX, headerY - headerHeight + 2)
+	headerRule:SetHeight(1)
+	if headerRule.SetColorTexture then
+		headerRule:SetColorTexture(1, 1, 1, 0.18)
+	else
+		headerRule:SetTexture("Interface/Buttons/WHITE8X8")
+		headerRule:SetVertexColor(1, 1, 1, 0.18)
+	end
+
+	local checksByOption = {}
+	for rowIndex, row in ipairs(rows) do
+		local rowTop = padY + titleHeight + headerHeight + (rowIndex - 1) * rowHeight
+		local rowFrame = CreateFrame("Frame", nil, grid)
+		rowFrame:SetPoint("TOPLEFT", 0, -rowTop)
+		rowFrame:SetSize(gridWidth, rowHeight)
+		tyGearAttachBlockRowHover(rowFrame)
+
+		if rowIndex > 1 then
+			local divider = rowFrame:CreateTexture(nil, "ARTWORK")
+			divider:SetPoint("TOPLEFT", padX, 0)
+			divider:SetPoint("TOPRIGHT", -padX, 0)
+			divider:SetHeight(1)
+			if divider.SetColorTexture then
+				divider:SetColorTexture(1, 1, 1, 0.12)
+			else
+				divider:SetTexture("Interface/Buttons/WHITE8X8")
+				divider:SetVertexColor(1, 1, 1, 0.12)
+			end
+		end
+
+		local rarityLabel = rowFrame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+		rarityLabel:SetPoint("LEFT", padX, 0)
+		rarityLabel:SetSize(labelWidth - 4, rowHeight)
+		rarityLabel:SetJustifyH("LEFT")
+		rarityLabel:SetJustifyV("MIDDLE")
+		rarityLabel:SetWordWrap(false)
+		rarityLabel:SetText(TyGearColorize(row.label))
+
+		for columnIndex, cell in ipairs(row.cells) do
+			local check = CreateFrame("CheckButton", "TyGear"..cell.option.."CheckButton", rowFrame, "UICheckButtonTemplate")
+			check:SetSize(24, 24)
+			local columnCenter = padX + labelWidth + (columnIndex - 0.5) * columnWidth
+			check:SetPoint("CENTER", rowFrame, "TOPLEFT", columnCenter, -rowHeight / 2)
+			local templateText = _G[check:GetName().."Text"]
+			if templateText then
+				templateText:SetText("")
+				templateText:Hide()
+			end
+			check:SetHitRectInsets(-10, -10, -2, -2)
+			check:SetChecked(TyGearSettingsTable(cell.option)[cell.option] and true or false)
+			check:SetScript("OnClick", function(self)
+				local tick = self:GetChecked() and true or false
+				local toggle = _G["TyGearSimpleToggle"..cell.option]
+				if toggle then
+					toggle(self, tick)
+				else
+					TyGearSettingsTable(cell.option)[cell.option] = tick
+				end
+				if tick then
+					PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+				else
+					PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF)
+				end
+			end)
+			local cellLabel = TyGearColorize(row.label.." · "..columnLabels[columnIndex])
+			local cellDescription = TyGearColorize(cell.description or description or "")
+			check:SetScript("OnEnter", function(self)
+				if rowFrame.tyGearHoverHighlight then rowFrame.tyGearHoverHighlight:Show() end
+				GameTooltip:SetOwner(self, "ANCHOR_NONE")
+				GameTooltip:SetPoint("BOTTOMLEFT", self, "TOPLEFT")
+				GameTooltip:AddLine(cellLabel, NORMAL_FONT_COLOR.r, NORMAL_FONT_COLOR.g, NORMAL_FONT_COLOR.b, true)
+				if cellDescription ~= "" then
+					GameTooltip:AddLine(cellDescription, HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b, true)
+				end
+				GameTooltip:Show()
+			end)
+			check:SetScript("OnLeave", function()
+				if rowFrame.tyGearHoverHighlight and not rowFrame:IsMouseOver() then
+					rowFrame.tyGearHoverHighlight:Hide()
+				end
+				GameTooltip:Hide()
+			end)
+			tyGearHookBlockRowHoverChild(rowFrame, check)
+			if enableWheel then enableWheel(check) end
+			checksByOption[cell.option] = check
+		end
+	end
+
+	grid.checksByOption = checksByOption
+	if enableWheel then enableWheel(grid) end
+	return grid
+end
+
 ---One scrolling options page. The mouse wheel moves through every section
 ---because they are all on this page.
 ---@param optionsMenu table the scroll child of the options scroll frame
@@ -8173,7 +8317,7 @@ local function optionsSetup(optionsMenu)
 
 	--loop through options table to build our options menu programmatically
 	for _, v in ipairs(TyGearOptions) do (function()
-		if (not v["option"]) or ((v["shouldUse"] ~= nil) and (v["shouldUse"] == false)) then return end
+		if ((not v["option"]) and (not v["bindingGrid"])) or ((v["shouldUse"] ~= nil) and (v["shouldUse"] == false)) then return end
 		--manual iterator to be able to start from 0 and add another one outside the loop
 		i = i + 1
 
@@ -8551,6 +8695,110 @@ local function optionsSetup(optionsMenu)
 				function(widget) optionsPage:EnableWheel(widget) end
 			)
 			optionsPage:AddBlockRow(frame[i], 4)
+			return
+		end
+
+		--rarity × BoP/BoE soul-binding matrix; each cell keeps its own saved toggle and CLI
+		if v["bindingGrid"] then
+			local page = beginListedOption(v)
+			local gridRows = {}
+			for _, row in ipairs(v["rows"] or {}) do
+				local cells = {}
+				for _, cell in ipairs(row.cells or {}) do
+					local cellOption = cell["option"]
+					_G["TyGearSimpleToggle"..cellOption] = function(self, value)
+						TyGearSettingsTable(cellOption)[cellOption] = value
+						TyGearPrint("TyGear: "..(TyGearSettingsTable(cellOption)[cellOption] and cell["toggleDescriptionTrue"] or cell["toggleDescriptionFalse"]), 3)
+						TyGearPrint("TyGear: TyGearDB."..cellOption.." is "..(TyGearSettingsTable(cellOption)[cellOption] and "true" or "false")..".", 3)
+					end
+					_G["TyGearToggle"..cellOption] = function(force)
+						if TyGearSettingsTable(cellOption)[cellOption] == nil then return end
+						if force ~= nil then
+							TyGearSettingsTable(cellOption)[cellOption] = force
+						else
+							TyGearSettingsTable(cellOption)[cellOption] = (not TyGearSettingsTable(cellOption)[cellOption])
+						end
+						TyGearPrint("TyGear: "..(TyGearSettingsTable(cellOption)[cellOption] and cell["toggleDescriptionTrue"] or cell["toggleDescriptionFalse"]), 0)
+						local checkButton = _G["TyGear"..cellOption.."CheckButton"]
+						if checkButton then
+							checkButton:SetChecked(TyGearSettingsTable(cellOption)[cellOption])
+						end
+					end
+					if cell["cliCommands"] then
+						hooksecurefunc(SlashCmdList, "TyGear", function(msg, ...)
+							local command = nil
+							local force = nil
+							for _, w in ipairs(cell["cliCommands"]) do
+								if param1 == w then
+									command = cellOption
+									shouldPrintHelp = false
+									if not cell["cliTrue"] then break end
+									for _, x in ipairs(cell["cliTrue"]) do
+										if param2 == x then
+											force = true
+											break
+										end
+									end
+									if force or (not cell["cliFalse"]) then break end
+									for _, x in ipairs(cell["cliFalse"]) do
+										if param2 == x then
+											force = false
+											break
+										end
+									end
+									break
+								end
+							end
+							if command then _G["TyGearToggle"..command](force) end
+						end)
+					end
+					table.insert(cells, {
+						option = cellOption,
+						description = cell["description"],
+					})
+				end
+				table.insert(gridRows, {
+					label = row["label"],
+					cells = cells,
+				})
+			end
+			frame[i] = createSoulBindingCheckboxGrid(
+				page,
+				gridRows,
+				v["columns"] or { L["Bind on Pickup (BoP)"], L["Bind on Equip (BoE)"] },
+				v["label"],
+				v["description"],
+				function(widget) optionsPage:EnableWheel(widget) end
+			)
+			optionsPage:AddBlockRow(frame[i], 4)
+			-- `/tg bind` still flips both green columns together, matching the old single greens toggle.
+			hooksecurefunc(SlashCmdList, "TyGear", function(msg, ...)
+				if param1 ~= "bind" and param1 ~= "bindgreens" and param1 ~= "soulbinding" then return end
+				shouldPrintHelp = false
+				local force = nil
+				if param2 == "enable" or param2 == "on" or param2 == "start" then
+					force = true
+				elseif param2 == "disable" or param2 == "off" or param2 == "stop" then
+					force = false
+				end
+				if force == nil then
+					force = not (
+						TyGearDB.AutoConfirmBindingBoPGreens == true
+						and TyGearDB.AutoConfirmBindingBoEGreens == true
+					)
+				end
+				TyGearDB.AutoConfirmBindingBoPGreens = force
+				TyGearDB.AutoConfirmBindingBoEGreens = force
+				local bopCheck = _G["TyGearAutoConfirmBindingBoPGreensCheckButton"]
+				local boeCheck = _G["TyGearAutoConfirmBindingBoEGreensCheckButton"]
+				if bopCheck then bopCheck:SetChecked(force) end
+				if boeCheck then boeCheck:SetChecked(force) end
+				if force then
+					TyGearPrint("TyGear: "..L["Automatically confirming soul-binding for greens is now enabled."], 0)
+				else
+					TyGearPrint("TyGear: "..L["Automatically confirming soul-binding for greens is now disabled.  TyGear will still try to equip green binding gear, but you will have to confirm soul-binding manually."], 0)
+				end
+			end)
 			return
 		end
 
@@ -9659,7 +9907,8 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 			BoEEpicRollMode = TyGearBoERollModeOff,
 			RollOnNonGearLoot = not IS_WOW_FOREVER, --off on WoW Forever: leave non-gear loot rolls to the player
 			NeverAutoNeed = false,
-			AutoConfirmBindingGreens = true,
+			AutoConfirmBindingBoPGreens = true,
+			AutoConfirmBindingBoEGreens = true,
 			AutoConfirmBindingBoPBlues = false,
 			AutoConfirmBindingBoEBlues = false,
 			AutoConfirmBindingBoPEpics = false,
@@ -9813,64 +10062,86 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["toggleDescriptionFalse"] = L["Rolling only GREED automatically is now disabled.  TyGear will be able to roll NEED on detected upgrades automatically."]
 			},
 			{
-				["option"] = "AutoConfirmBindingGreens",
+				["bindingGrid"] = true,
 				["tab"] = L["Loot"],
 				["section"] = L["Soul-binding"],
-				["cliCommands"] = { "bind", "bindgreens", "soulbinding" },
-				["cliTrue"] = { "enable", "on", "start" },
-				["cliFalse"] = { "disable", "off", "stop" },
-				["label"] = L["Automatically confirm soul-binding for greens"],
-				["description"] = L["Automatically confirm soul-binding when equipping a green rarity upgrade, causing it to become soulbound.  If this is disabled, TyGear will still try to equip green binding gear, but you will have to confirm soul-binding manually."],
-				["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for greens is now enabled."],
-				["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for greens is now disabled.  TyGear will still try to equip green binding gear, but you will have to confirm soul-binding manually."]
-			},
-			{
-				["option"] = "AutoConfirmBindingBoPBlues",
-				["tab"] = L["Loot"],
-				["section"] = L["Soul-binding"],
-				["cliCommands"] = { "bindbopblues", "autobindbopblues", "blue", "blues", "bindblues", "autobindblues" },
-				["cliTrue"] = { "enable", "on", "start" },
-				["cliFalse"] = { "disable", "off", "stop" },
-				["label"] = L["Automatically confirm soul-binding for BoP blues"],
-				["description"] = L["Automatically confirm soul-binding when equipping an upgrade of blue rarity which binds when picked up, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
-				["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for blue rarity which binds when picked up is now enabled."],
-				["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for blue rarity which binds when picked up is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
-			},
-			{
-				["option"] = "AutoConfirmBindingBoEBlues",
-				["tab"] = L["Loot"],
-				["section"] = L["Soul-binding"],
-				["cliCommands"] = { "bindboeblues", "autobindboeblues", "blue", "blues", "bindblues", "autobindblues" },
-				["cliTrue"] = { "enable", "on", "start" },
-				["cliFalse"] = { "disable", "off", "stop" },
-				["label"] = L["Automatically confirm soul-binding for BoE blues"],
-				["description"] = L["Automatically confirm soul-binding when equipping an upgrade of blue rarity which binds when equipped, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
-				["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for blue rarity which binds when equipped is now enabled."],
-				["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for blue rarity which binds when equipped is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
-			},
-			{
-				["option"] = "AutoConfirmBindingBoPEpics",
-				["tab"] = L["Loot"],
-				["section"] = L["Soul-binding"],
-				["cliCommands"] = { "bindbopepics", "autobindbopepics", "epic", "epics", "bindepics", "autobindepics" },
-				["cliTrue"] = { "enable", "on", "start" },
-				["cliFalse"] = { "disable", "off", "stop" },
-				["label"] = L["Automatically confirm soul-binding for BoP epics"],
-				["description"] = L["Automatically confirm soul-binding when equipping an upgrade of epic rarity which binds when picked up, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
-				["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for epic rarity which binds when picked up is now enabled."],
-				["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for epic rarity which binds when picked up is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
-			},
-			{
-				["option"] = "AutoConfirmBindingBoEEpics",
-				["tab"] = L["Loot"],
-				["section"] = L["Soul-binding"],
-				["cliCommands"] = { "bindboeepics", "autobindboeepics", "epic", "epics", "bindepics", "autobindepics" },
-				["cliTrue"] = { "enable", "on", "start" },
-				["cliFalse"] = { "disable", "off", "stop" },
-				["label"] = L["Automatically confirm soul-binding for BoE epics"],
-				["description"] = L["Automatically confirm soul-binding when equipping an upgrade of epic rarity which binds when equipped, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
-				["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for epic rarity which binds when equipped is now enabled."],
-				["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for epic rarity which binds when equipped is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
+				["label"] = L["Automatically confirm soul-binding"],
+				["description"] = L["Automatically confirm soul-binding when equipping an upgrade, causing it to become soulbound.  Each rarity and bind type can be enabled separately.  If a cell is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
+				["columns"] = {
+					L["Bind on Pickup (BoP)"],
+					L["Bind on Equip (BoE)"],
+				},
+				["rows"] = {
+					{
+						["label"] = L["Uncommon (Greens)"],
+						["cells"] = {
+							{
+								["option"] = "AutoConfirmBindingBoPGreens",
+								["cliCommands"] = { "bindbopgreens", "autobindbopgreens" },
+								["cliTrue"] = { "enable", "on", "start" },
+								["cliFalse"] = { "disable", "off", "stop" },
+								["description"] = L["Automatically confirm soul-binding when equipping an upgrade of green rarity which binds when picked up, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
+								["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for green rarity which binds when picked up is now enabled."],
+								["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for green rarity which binds when picked up is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
+							},
+							{
+								["option"] = "AutoConfirmBindingBoEGreens",
+								["cliCommands"] = { "bindboegreens", "autobindboegreens" },
+								["cliTrue"] = { "enable", "on", "start" },
+								["cliFalse"] = { "disable", "off", "stop" },
+								["description"] = L["Automatically confirm soul-binding when equipping an upgrade of green rarity which binds when equipped, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
+								["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for green rarity which binds when equipped is now enabled."],
+								["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for green rarity which binds when equipped is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
+							},
+						},
+					},
+					{
+						["label"] = L["Rare (Blues)"],
+						["cells"] = {
+							{
+								["option"] = "AutoConfirmBindingBoPBlues",
+								["cliCommands"] = { "bindbopblues", "autobindbopblues", "blue", "blues", "bindblues", "autobindblues" },
+								["cliTrue"] = { "enable", "on", "start" },
+								["cliFalse"] = { "disable", "off", "stop" },
+								["description"] = L["Automatically confirm soul-binding when equipping an upgrade of blue rarity which binds when picked up, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
+								["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for blue rarity which binds when picked up is now enabled."],
+								["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for blue rarity which binds when picked up is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
+							},
+							{
+								["option"] = "AutoConfirmBindingBoEBlues",
+								["cliCommands"] = { "bindboeblues", "autobindboeblues" },
+								["cliTrue"] = { "enable", "on", "start" },
+								["cliFalse"] = { "disable", "off", "stop" },
+								["description"] = L["Automatically confirm soul-binding when equipping an upgrade of blue rarity which binds when equipped, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
+								["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for blue rarity which binds when equipped is now enabled."],
+								["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for blue rarity which binds when equipped is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
+							},
+						},
+					},
+					{
+						["label"] = L["Epic (Purples)"],
+						["cells"] = {
+							{
+								["option"] = "AutoConfirmBindingBoPEpics",
+								["cliCommands"] = { "bindbopepics", "autobindbopepics", "epic", "epics", "bindepics", "autobindepics" },
+								["cliTrue"] = { "enable", "on", "start" },
+								["cliFalse"] = { "disable", "off", "stop" },
+								["description"] = L["Automatically confirm soul-binding when equipping an upgrade of epic rarity which binds when picked up, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
+								["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for epic rarity which binds when picked up is now enabled."],
+								["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for epic rarity which binds when picked up is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
+							},
+							{
+								["option"] = "AutoConfirmBindingBoEEpics",
+								["cliCommands"] = { "bindboeepics", "autobindboeepics" },
+								["cliTrue"] = { "enable", "on", "start" },
+								["cliFalse"] = { "disable", "off", "stop" },
+								["description"] = L["Automatically confirm soul-binding when equipping an upgrade of epic rarity which binds when equipped, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
+								["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for epic rarity which binds when equipped is now enabled."],
+								["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for epic rarity which binds when equipped is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
+							},
+						},
+					},
+				},
 			},
 			{
 				["option"] = "ScoreInTooltips",
@@ -10388,7 +10659,7 @@ function TyGearPrintHelp()
 	TyGearPrint("TyGear:    '/tg [gear/toggle]/[enable/on/start]/[disable/off/stop]': toggle automatic gearing", 0)
 	TyGearPrint("TyGear:    '/tg chime [enable/on/start]/[disable/off/stop]': toggle the sound played when an upgrade is equipped", 0)
 	TyGearPrint("TyGear:    '/tg roll [upgrade/need/off]: set or cycle green gear roll (Need if upgrade / Always Need / Don't roll)", 0)
-	TyGearPrint("TyGear:    '/tg bind [enable/on/start]/[disable/off/stop]': toggle automatic soul-binding confirmation for greens", 0)
+	TyGearPrint("TyGear:    '/tg bind [enable/on/start]/[disable/off/stop]': toggle automatic soul-binding confirmation for both green bind types", 0)
 	TyGearPrint("TyGear:    '/tg neverneed [enable/on/start]/[disable/off/stop]': toggle preventing automatically rolling NEED", 0)
 	TyGearPrint("TyGear:    '/tg tooltip [toggle/show/hide]': toggle showing score in item tooltips", 0)
 	TyGearPrint("TyGear:    '/tg reasons [toggle/show/hide]': toggle showing won't-auto-equip reasons in item tooltips", 0)

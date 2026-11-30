@@ -89,7 +89,8 @@ local db = {
 	GreenRollMode = "evaluate",
 	BoEBlueRollMode = "need",
 	BoEEpicRollMode = "evaluate",
-	AutoConfirmBindingGreens = true,
+	AutoConfirmBindingBoPGreens = true,
+	AutoConfirmBindingBoEGreens = false,
 	AutoConfirmBindingBoPBlues = false,
 	AutoConfirmBindingBoEBlues = true,
 	AutoConfirmBindingBoPEpics = true,
@@ -121,9 +122,11 @@ env.TyGearMigrateBindRollOptions()
 eq(env.TyGearDB.BoEBlueRollMode, "need", "migration rewrites a stored Always Need label")
 eq(env.TyGearDB.BoEEpicRollMode, "evaluate", "migration rewrites a stored Need if upgrade label")
 
-eq(env.TyGearShouldAutoConfirmBinding(2, true, nil, db), true, "greens use the green soulbind toggle")
-eq(env.TyGearShouldAutoConfirmBinding(1, true, nil, db), false, "whites are not covered by the green soulbind toggle")
-eq(env.TyGearShouldAutoConfirmBinding(0, true, nil, db), false, "greys are not covered by the green soulbind toggle")
+eq(env.TyGearShouldAutoConfirmBinding(2, nil, true, db), true, "BoP green soulbind")
+eq(env.TyGearShouldAutoConfirmBinding(2, true, nil, db), false, "BoE green soulbind")
+eq(env.TyGearShouldAutoConfirmBinding(2, nil, nil, db), false, "unknown bind on a green uses the BoE soulbind toggle")
+eq(env.TyGearShouldAutoConfirmBinding(1, true, nil, db), false, "whites are not covered by the green soulbind toggles")
+eq(env.TyGearShouldAutoConfirmBinding(0, true, nil, db), false, "greys are not covered by the green soulbind toggles")
 eq(env.TyGearShouldAutoConfirmBinding(3, nil, true, db), false, "BoP blue soulbind")
 eq(env.TyGearShouldAutoConfirmBinding(3, true, nil, db), true, "BoE blue soulbind")
 eq(env.TyGearShouldAutoConfirmBinding(3, nil, nil, db), true, "unknown bind on a blue uses the BoE soulbind toggle")
@@ -134,7 +137,15 @@ eq(env.TyGearShouldAutoConfirmBinding(nil, true, nil, db), false, "missing rarit
 env.TyGearDB = { AutoConfirmBinding = true }
 env.TyGearMigrateVendorAndBindingOptions()
 eq(env.TyGearDB.AutoConfirmBinding, nil, "old lower-rarity soulbind key is cleared")
-eq(env.TyGearDB.AutoConfirmBindingGreens, true, "old lower-rarity soulbind becomes greens")
+eq(env.TyGearDB.AutoConfirmBindingGreens, nil, "old greens soulbind key is cleared")
+eq(env.TyGearDB.AutoConfirmBindingBoPGreens, true, "old lower-rarity soulbind becomes BoP greens")
+eq(env.TyGearDB.AutoConfirmBindingBoEGreens, true, "old lower-rarity soulbind becomes BoE greens")
+
+env.TyGearDB = { AutoConfirmBindingGreens = false }
+env.TyGearMigrateVendorAndBindingOptions()
+eq(env.TyGearDB.AutoConfirmBindingGreens, nil, "single greens soulbind key is cleared")
+eq(env.TyGearDB.AutoConfirmBindingBoPGreens, false, "single greens soulbind becomes BoP greens")
+eq(env.TyGearDB.AutoConfirmBindingBoEGreens, false, "single greens soulbind becomes BoE greens")
 
 env.TyGearDB = { AutoSellUnsuitableWhites = true }
 env.TyGearMigrateVendorAndBindingOptions()
