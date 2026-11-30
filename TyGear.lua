@@ -6014,20 +6014,115 @@ local function newBlockSettingRow(parent, dbname, label, description, onClick)
 end
 
 -- Soul-binding matrix: rarity rows × BoP / BoE columns, nested in the section block.
-local function createSoulBindingCheckboxGrid(parent, rows, columnLabels, title, description, enableWheel)
+-- Optional masterToggle (Automatically equip gear) sits above the confirm-binding matrix
+-- as the foundation for those options.
+local function createSoulBindingCheckboxGrid(parent, rows, columnLabels, title, description, enableWheel, masterToggle)
 	local labelWidth = 150
 	local columnWidth = 148
 	local rowHeight = 28
 	local headerHeight = 22
 	local titleHeight = 22
+	local masterHeight = masterToggle and 30 or 0
+	local masterGap = masterToggle and 6 or 0
 	local padX, padY = 6, 4
 	local gridWidth = padX * 2 + labelWidth + (#columnLabels * columnWidth)
-	local gridHeight = padY * 2 + titleHeight + headerHeight + (#rows * rowHeight)
+	local gridHeight = padY * 2 + masterHeight + masterGap + titleHeight + headerHeight + (#rows * rowHeight)
 	local grid = CreateFrame("Frame", "TyGearSoulBindingGrid", parent)
 	grid:SetSize(gridWidth, gridHeight)
 
+	local contentTop = padY
+	if masterToggle then
+		local masterRow = CreateFrame("Frame", nil, grid)
+		masterRow:SetPoint("TOPLEFT", 0, -contentTop)
+		masterRow:SetSize(gridWidth, masterHeight)
+		tyGearAttachBlockRowHover(masterRow)
+
+		local masterCheck = CreateFrame("CheckButton", "TyGear"..masterToggle.option.."CheckButton", masterRow, "UICheckButtonTemplate")
+		masterCheck:SetSize(24, 24)
+		masterCheck:SetPoint("LEFT", padX, 0)
+		local masterTemplateText = _G[masterCheck:GetName().."Text"]
+		if masterTemplateText then
+			masterTemplateText:SetText("")
+			masterTemplateText:Hide()
+		end
+		masterCheck:SetChecked(TyGearSettingsTable(masterToggle.option)[masterToggle.option] and true or false)
+		masterCheck:SetScript("OnClick", function(self)
+			local tick = self:GetChecked() and true or false
+			local toggle = _G["TyGearSimpleToggle"..masterToggle.option]
+			if toggle then
+				toggle(self, tick)
+			else
+				TyGearSettingsTable(masterToggle.option)[masterToggle.option] = tick
+			end
+			if tick then
+				PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+			else
+				PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF)
+			end
+		end)
+
+		local masterLabel = masterRow:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+		masterLabel:SetPoint("LEFT", masterCheck, "RIGHT", 4, 0)
+		masterLabel:SetJustifyH("LEFT")
+		masterLabel:SetWordWrap(false)
+		masterLabel:SetText(TyGearColorize(masterToggle.label))
+
+		local masterInfo
+		if masterToggle.description and masterToggle.description ~= "" then
+			masterInfo = tyGearCreateInfoButton(masterRow, TyGearColorize(masterToggle.label), TyGearColorize(masterToggle.description))
+			masterInfo:SetPoint("LEFT", masterLabel, "RIGHT", 8, 0)
+			if enableWheel then enableWheel(masterInfo) end
+		end
+
+		local masterLabelText = TyGearColorize(masterToggle.label)
+		local masterDescription = TyGearColorize(masterToggle.description or "")
+		masterCheck:SetHitRectInsets(0, -(math.max((masterLabel:GetStringWidth() or 0) + 8, 120)), -2, -2)
+		local function showMasterTooltip(owner)
+			GameTooltip:SetOwner(owner, "ANCHOR_NONE")
+			GameTooltip:SetPoint("BOTTOMLEFT", owner, "TOPLEFT")
+			GameTooltip:AddLine(masterLabelText, NORMAL_FONT_COLOR.r, NORMAL_FONT_COLOR.g, NORMAL_FONT_COLOR.b, true)
+			if masterDescription ~= "" then
+				GameTooltip:AddLine(masterDescription, HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b, true)
+			end
+			GameTooltip:Show()
+		end
+		masterCheck:SetScript("OnEnter", function(self)
+			if masterRow.tyGearHoverHighlight then masterRow.tyGearHoverHighlight:Show() end
+			showMasterTooltip(self)
+		end)
+		masterCheck:SetScript("OnLeave", function()
+			if masterRow.tyGearHoverHighlight and not masterRow:IsMouseOver() then
+				masterRow.tyGearHoverHighlight:Hide()
+			end
+			GameTooltip:Hide()
+		end)
+		masterRow:SetScript("OnMouseUp", function(_, button)
+			if button and button ~= "LeftButton" then return end
+			if not masterCheck:IsEnabled() then return end
+			if masterCheck.IsMouseOver and masterCheck:IsMouseOver() then return end
+			if masterInfo and masterInfo.IsMouseOver and masterInfo:IsMouseOver() then return end
+			masterCheck:Click()
+		end)
+		tyGearHookBlockRowHoverChild(masterRow, masterCheck)
+		if masterInfo then tyGearHookBlockRowHoverChild(masterRow, masterInfo) end
+		if enableWheel then enableWheel(masterCheck) end
+		grid.masterCheck = masterCheck
+
+		local masterRule = grid:CreateTexture(nil, "ARTWORK")
+		masterRule:SetPoint("TOPLEFT", padX, -(contentTop + masterHeight + 1))
+		masterRule:SetPoint("TOPRIGHT", -padX, -(contentTop + masterHeight + 1))
+		masterRule:SetHeight(1)
+		if masterRule.SetColorTexture then
+			masterRule:SetColorTexture(1, 1, 1, 0.18)
+		else
+			masterRule:SetTexture("Interface/Buttons/WHITE8X8")
+			masterRule:SetVertexColor(1, 1, 1, 0.18)
+		end
+		contentTop = contentTop + masterHeight + masterGap
+	end
+
 	local titleText = grid:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-	titleText:SetPoint("TOPLEFT", padX, -padY)
+	titleText:SetPoint("TOPLEFT", padX, -contentTop)
 	titleText:SetJustifyH("LEFT")
 	titleText:SetWordWrap(false)
 	titleText:SetText(TyGearColorize(title))
@@ -6039,7 +6134,7 @@ local function createSoulBindingCheckboxGrid(parent, rows, columnLabels, title, 
 		if enableWheel then enableWheel(info) end
 	end
 
-	local headerY = -(padY + titleHeight)
+	local headerY = -(contentTop + titleHeight)
 	for columnIndex, columnLabel in ipairs(columnLabels) do
 		local header = grid:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
 		header:SetPoint("TOPLEFT", padX + labelWidth + (columnIndex - 1) * columnWidth, headerY)
@@ -6063,7 +6158,7 @@ local function createSoulBindingCheckboxGrid(parent, rows, columnLabels, title, 
 
 	local checksByOption = {}
 	for rowIndex, row in ipairs(rows) do
-		local rowTop = padY + titleHeight + headerHeight + (rowIndex - 1) * rowHeight
+		local rowTop = contentTop + titleHeight + headerHeight + (rowIndex - 1) * rowHeight
 		local rowFrame = CreateFrame("Frame", nil, grid)
 		rowFrame:SetPoint("TOPLEFT", 0, -rowTop)
 		rowFrame:SetSize(gridWidth, rowHeight)
@@ -8702,62 +8797,79 @@ local function optionsSetup(optionsMenu)
 			return
 		end
 
-		--rarity × BoP/BoE soul-binding matrix; each cell keeps its own saved toggle and CLI
+		--rarity × BoP/BoE soul-binding matrix; each cell keeps its own saved toggle and CLI.
+		-- Optional masterOption (Automatically equip gear) is the foundation row above the matrix.
 		if v["bindingGrid"] then
 			local page = beginListedOption(v)
+			local function wireBindingToggle(cell)
+				local cellOption = cell["option"]
+				_G["TyGearSimpleToggle"..cellOption] = function(self, value)
+					TyGearSettingsTable(cellOption)[cellOption] = value
+					TyGearPrint("TyGear: "..(TyGearSettingsTable(cellOption)[cellOption] and cell["toggleDescriptionTrue"] or cell["toggleDescriptionFalse"]), 3)
+					TyGearPrint("TyGear: TyGearDB."..cellOption.." is "..(TyGearSettingsTable(cellOption)[cellOption] and "true" or "false")..".", 3)
+				end
+				_G["TyGearToggle"..cellOption] = function(force)
+					if TyGearSettingsTable(cellOption)[cellOption] == nil then return end
+					if force ~= nil then
+						TyGearSettingsTable(cellOption)[cellOption] = force
+					else
+						TyGearSettingsTable(cellOption)[cellOption] = (not TyGearSettingsTable(cellOption)[cellOption])
+					end
+					TyGearPrint("TyGear: "..(TyGearSettingsTable(cellOption)[cellOption] and cell["toggleDescriptionTrue"] or cell["toggleDescriptionFalse"]), 0)
+					local checkButton = _G["TyGear"..cellOption.."CheckButton"]
+					if checkButton then
+						checkButton:SetChecked(TyGearSettingsTable(cellOption)[cellOption])
+					end
+				end
+				if cell["togglePostHook"] then
+					hooksecurefunc("TyGearSimpleToggle"..cellOption, cell["togglePostHook"])
+					hooksecurefunc("TyGearToggle"..cellOption, cell["togglePostHook"])
+				end
+				if cell["cliCommands"] then
+					hooksecurefunc(SlashCmdList, "TyGear", function(msg, ...)
+						local command = nil
+						local force = nil
+						for _, w in ipairs(cell["cliCommands"]) do
+							if param1 == w then
+								command = cellOption
+								shouldPrintHelp = false
+								if not cell["cliTrue"] then break end
+								for _, x in ipairs(cell["cliTrue"]) do
+									if param2 == x then
+										force = true
+										break
+									end
+								end
+								if force or (not cell["cliFalse"]) then break end
+								for _, x in ipairs(cell["cliFalse"]) do
+									if param2 == x then
+										force = false
+										break
+									end
+								end
+								break
+							end
+						end
+						if command then _G["TyGearToggle"..command](force) end
+					end)
+				end
+			end
+			local masterToggle
+			if v["masterOption"] then
+				wireBindingToggle(v["masterOption"])
+				masterToggle = {
+					option = v["masterOption"]["option"],
+					label = v["masterOption"]["label"],
+					description = v["masterOption"]["description"],
+				}
+			end
 			local gridRows = {}
 			for _, row in ipairs(v["rows"] or {}) do
 				local cells = {}
 				for _, cell in ipairs(row.cells or {}) do
-					local cellOption = cell["option"]
-					_G["TyGearSimpleToggle"..cellOption] = function(self, value)
-						TyGearSettingsTable(cellOption)[cellOption] = value
-						TyGearPrint("TyGear: "..(TyGearSettingsTable(cellOption)[cellOption] and cell["toggleDescriptionTrue"] or cell["toggleDescriptionFalse"]), 3)
-						TyGearPrint("TyGear: TyGearDB."..cellOption.." is "..(TyGearSettingsTable(cellOption)[cellOption] and "true" or "false")..".", 3)
-					end
-					_G["TyGearToggle"..cellOption] = function(force)
-						if TyGearSettingsTable(cellOption)[cellOption] == nil then return end
-						if force ~= nil then
-							TyGearSettingsTable(cellOption)[cellOption] = force
-						else
-							TyGearSettingsTable(cellOption)[cellOption] = (not TyGearSettingsTable(cellOption)[cellOption])
-						end
-						TyGearPrint("TyGear: "..(TyGearSettingsTable(cellOption)[cellOption] and cell["toggleDescriptionTrue"] or cell["toggleDescriptionFalse"]), 0)
-						local checkButton = _G["TyGear"..cellOption.."CheckButton"]
-						if checkButton then
-							checkButton:SetChecked(TyGearSettingsTable(cellOption)[cellOption])
-						end
-					end
-					if cell["cliCommands"] then
-						hooksecurefunc(SlashCmdList, "TyGear", function(msg, ...)
-							local command = nil
-							local force = nil
-							for _, w in ipairs(cell["cliCommands"]) do
-								if param1 == w then
-									command = cellOption
-									shouldPrintHelp = false
-									if not cell["cliTrue"] then break end
-									for _, x in ipairs(cell["cliTrue"]) do
-										if param2 == x then
-											force = true
-											break
-										end
-									end
-									if force or (not cell["cliFalse"]) then break end
-									for _, x in ipairs(cell["cliFalse"]) do
-										if param2 == x then
-											force = false
-											break
-										end
-									end
-									break
-								end
-							end
-							if command then _G["TyGearToggle"..command](force) end
-						end)
-					end
+					wireBindingToggle(cell)
 					table.insert(cells, {
-						option = cellOption,
+						option = cell["option"],
 						description = cell["description"],
 					})
 				end
@@ -8772,7 +8884,8 @@ local function optionsSetup(optionsMenu)
 				v["columns"] or { L["Bind on Pickup"], L["Bind on Equip"] },
 				v["label"],
 				v["description"],
-				function(widget) optionsPage:EnableWheel(widget) end
+				function(widget) optionsPage:EnableWheel(widget) end,
+				masterToggle
 			)
 			optionsPage:AddBlockRow(frame[i], 4)
 			-- `/tg bind` still flips both green columns together, matching the old single greens toggle.
@@ -9961,18 +10074,6 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 		--initialize options menu variables
 		TyGearOptions = {
 			{
-				["option"] = "Enabled",
-				["tab"] = L["Loot"],
-				["cliCommands"] = { "toggle", "gear", "equip" },
-				["cliTrue"] = { "enable", "on", "start" },
-				["cliFalse"] = { "disable", "off", "stop" },
-				["label"] = L["Automatically equip gear"],
-				["description"] = L["Automatically equip gear upgrades, depending on internal stat weights.  These stat weights are currently only configurable by editing the values in the TyGearDefaultWeights table in TyGear.lua.  If this is disabled, TyGear will still scan for gear when receiving new items and viewing loot rolls, but will never equip an item automatically.\n\nBag items TyGear considers upgrades are marked in Baganator when TyGear is chosen as the upgrade source there."],
-				["toggleDescriptionTrue"] = L["Automatic gearing is now enabled."],
-				["toggleDescriptionFalse"] = L["Automatic gearing is now disabled.  You can still manually scan bags for upgrades with the options menu button or \"/tg scan\"."],
-				["togglePostHook"] = function() TyGearUpdateBestItems() end
-			},
-			{
 				["option"] = "PlayUpgradeChime",
 				["tab"] = L["Loot"],
 				["cliCommands"] = { "chime", "sound", "upgradechime" },
@@ -10069,6 +10170,18 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["bindingGrid"] = true,
 				["tab"] = L["Loot"],
 				["section"] = L["Soul-binding"],
+				-- Master toggle sits above the confirm-binding matrix as its foundation.
+				["masterOption"] = {
+					["option"] = "Enabled",
+					["cliCommands"] = { "toggle", "gear", "equip" },
+					["cliTrue"] = { "enable", "on", "start" },
+					["cliFalse"] = { "disable", "off", "stop" },
+					["label"] = L["Automatically equip gear"],
+					["description"] = L["Automatically equip gear upgrades, depending on internal stat weights.  These stat weights are currently only configurable by editing the values in the TyGearDefaultWeights table in TyGear.lua.  If this is disabled, TyGear will still scan for gear when receiving new items and viewing loot rolls, but will never equip an item automatically.\n\nBag items TyGear considers upgrades are marked in Baganator when TyGear is chosen as the upgrade source there."],
+					["toggleDescriptionTrue"] = L["Automatic gearing is now enabled."],
+					["toggleDescriptionFalse"] = L["Automatic gearing is now disabled.  You can still manually scan bags for upgrades with the options menu button or \"/tg scan\"."],
+					["togglePostHook"] = function() TyGearUpdateBestItems() end,
+				},
 				["label"] = L["Automatically confirm soul-binding"],
 				["description"] = L["Automatically confirm soul-binding when equipping an upgrade, causing it to become soulbound.  Each rarity and bind type can be enabled separately.  If a cell is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
 				["columns"] = {
