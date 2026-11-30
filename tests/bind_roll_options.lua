@@ -135,6 +135,42 @@ eq(env.TyGearShouldAutoConfirmBinding(4, nil, true, db), true, "BoP epic soulbin
 eq(env.TyGearShouldAutoConfirmBinding(4, true, nil, db), false, "BoE epic soulbind")
 eq(env.TyGearShouldAutoConfirmBinding(nil, true, nil, db), false, "missing rarity does not confirm")
 
+eq(env.TyGearShouldAutoEquipItem({ rarity = 1 }, db), true, "white gear always auto-equips")
+eq(env.TyGearShouldAutoEquipItem({ rarity = 0 }, db), true, "grey gear always auto-equips")
+eq(env.TyGearShouldAutoEquipItem({ rarity = 2, bop = 1 }, db), true, "BoP green follows its soulbind cell")
+eq(env.TyGearShouldAutoEquipItem({ rarity = 2, boe = 1 }, db), false, "BoE green follows its soulbind cell")
+eq(env.TyGearShouldAutoEquipItem({ rarity = 3, boe = 1 }, db), true, "BoE blue follows its soulbind cell")
+eq(env.TyGearShouldAutoEquipItem({ rarity = 4, bop = 1 }, db), true, "BoP epic follows its soulbind cell")
+eq(env.TyGearShouldAutoEquipItem({ empty = 1, rarity = 2, bop = 1 }, db), false, "empty slots do not auto-equip")
+eq(env.TyGearDescribeAutoEquipDecision({ rarity = 2, boe = 1 }, false, 10, db), "Would equip if automatic equipping for this rarity and bind type was enabled.", "disabled bind cell explains skipped equip")
+eq(env.TyGearDescribeAutoEquipDecision({ rarity = 2, bop = 1 }, true, 10, db), "Would equip, but slot 10 is locked.", "locked slot message wins when auto-equip is allowed")
+eq(env.TyGearDescribeAutoEquipDecision({ rarity = 2, bop = 1 }, false, 10, db), "Equipping.", "allowed bind cell equips")
+
+env.TyGearDB = {
+	Enabled = false,
+	AutoConfirmBindingBoPGreens = true,
+	AutoConfirmBindingBoEGreens = true,
+	AutoConfirmBindingBoPBlues = true,
+	AutoConfirmBindingBoEBlues = true,
+	AutoConfirmBindingBoPEpics = true,
+	AutoConfirmBindingBoEEpics = true,
+}
+env.TyGearMigrateEnabledIntoBindingGrid()
+eq(env.TyGearDB.Enabled, nil, "old Enabled key is cleared")
+eq(env.TyGearDB.AutoConfirmBindingBoPGreens, false, "Enabled false turns off BoP greens")
+eq(env.TyGearDB.AutoConfirmBindingBoEEpics, false, "Enabled false turns off BoE epics")
+eq(env.TyGearAnyAutoEquipBindingEnabled(env.TyGearDB), false, "Enabled false leaves no binding cells on")
+
+env.TyGearDB = {
+	Enabled = true,
+	AutoConfirmBindingBoPGreens = true,
+	AutoConfirmBindingBoEGreens = false,
+}
+env.TyGearMigrateEnabledIntoBindingGrid()
+eq(env.TyGearDB.Enabled, nil, "Enabled true is cleared without changing cells")
+eq(env.TyGearDB.AutoConfirmBindingBoPGreens, true, "Enabled true keeps BoP greens")
+eq(env.TyGearDB.AutoConfirmBindingBoEGreens, false, "Enabled true keeps BoE greens off")
+
 env.TyGearDB = { AutoConfirmBinding = true }
 env.TyGearMigrateVendorAndBindingOptions()
 eq(env.TyGearDB.AutoConfirmBinding, nil, "old lower-rarity soulbind key is cleared")
