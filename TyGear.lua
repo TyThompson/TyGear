@@ -11315,9 +11315,17 @@ function TyGearDecideRoll(link, lootRollID)
 			TyGearPrint("TyGear: "..(rollItemInfo.link or link).." is a crafting pattern, so not rolling.", 1)
 			return nil, rollItemInfo, reason
 		end
-		if rollItemInfo.classCannotUseWeapon then
-			TyGearPrint("TyGear: "..(rollItemInfo.link or link).." "..(reason or "can't be used by this class")..", so not rolling.", 1)
-			return nil, rollItemInfo, reason
+		-- Unusable because this class can never learn the weapon type: GREED (vendors/AH).
+		-- BoE rares/epics stay manual — do not auto-greed those. Need List can still force NEED.
+		-- Other unusable cases (level, untrained but learnable skill, armor) keep their own paths.
+		if rollItemInfo.classCannotUseWeapon and rollItemInfo.unusable and (not onNeedList) then
+			local boeBlueOrEpic = rollItemInfo.boe and (rollItemInfo.rarity == 3 or rollItemInfo.rarity == 4)
+			if boeBlueOrEpic then
+				TyGearPrint("TyGear: "..(rollItemInfo.link or link).." "..(reason or "can't be used by this class")..", so leaving the roll for you.", 1)
+				return nil, rollItemInfo, reason
+			end
+			TyGearPrint("TyGear: "..(rollItemInfo.link or link).." "..(reason or "can't be used by this class")..", so rolling "..RED_FONT_COLOR_CODE.."GREED"..FONT_COLOR_CODE_CLOSE..".", 1)
+			return 2, rollItemInfo, reason
 		end
 		-- Cartilage Shapers and similar pieces (Skinning +4, Mining, Herbalism, …) stay a manual roll.
 		-- Need and greed lists still win, the same as any other item the player listed.
@@ -11396,7 +11404,7 @@ function TyGearHandleLootRollCallback(link, lootRollID)
 		if not rollItemInfo then
 			TyGearPrint("TyGear: Error: Could not read item info for "..(link and link or "the rollable loot")..".", 0)
 		elseif rollItemInfo.classCannotUseWeapon then
-			-- DecideRoll already reported that this class can never learn the weapon.
+			-- DecideRoll already reported GREED (or NEED from the Need List).
 		elseif rollItemInfo.rollDespiteMissingWeaponSkill and rollDecision then
 			TyGearPrint("TyGear: "..link.." needs a weapon skill this class can still learn, so rolling but not equipping yet.", 1)
 		elseif rollItemInfo.unusable then
@@ -14435,7 +14443,7 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 		return info
 	end
 
-	-- Forever: weapons this class can never learn are not evaluated (no score, no roll).
+	-- Forever: weapons this class can never learn are not scored, but loot rolls GREED them.
 	-- Weapons the class can learn but has not trained still go through scoring. A later pass
 	-- lets loot rolls consider them while auto-equip waits for the skill.
 	if IS_WOW_FOREVER and info.classID == Enum.ItemClass.Weapon
