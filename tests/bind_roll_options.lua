@@ -27,7 +27,7 @@ function env.TyGearWhiteGearSellModeChoices()
 	return {
 		{ value = env.TyGearWhiteGearSellOff, label = "Don't sell" },
 		{ value = env.TyGearWhiteGearSellUnsuitable, label = "Unsuitable only" },
-		{ value = env.TyGearWhiteGearSellAll, label = "All white gear" },
+		{ value = env.TyGearWhiteGearSellAll, label = "All common gear" },
 	}
 end
 
@@ -161,14 +161,14 @@ env.TyGearDB = { AutoSellAllWhiteGear = false, AutoSellUnsuitableWhites = false 
 env.TyGearMigrateVendorAndBindingOptions()
 eq(env.TyGearDB.WhiteGearSellMode, "off", "disabled white sell checkboxes become Don't sell")
 
-eq(env.TyGearNormalizeWhiteGearSellMode("All white gear"), "all", "menu label All white gear maps to all")
+eq(env.TyGearNormalizeWhiteGearSellMode("All common gear"), "all", "menu label All common gear maps to all")
 eq(env.TyGearNormalizeWhiteGearSellMode("Unsuitable only"), "unsuitable", "menu label Unsuitable only maps to unsuitable")
 eq(env.TyGearNormalizeWhiteGearSellMode("Don't sell"), "off", "menu label Don't sell maps to off")
 eq(env.TyGearWhiteGearSellModeSells("unsuitable"), true, "Unsuitable only sells whites")
-eq(env.TyGearWhiteGearSellModeSells("all"), true, "All white gear sells whites")
+eq(env.TyGearWhiteGearSellModeSells("all"), true, "All common gear sells whites")
 eq(env.TyGearWhiteGearSellModeSells("off"), false, "Don't sell does not sell whites")
-eq(env.TyGearWhiteGearSellModeSellsAll("all"), true, "All white gear sells every white gear piece")
+eq(env.TyGearWhiteGearSellModeSellsAll("all"), true, "All common gear sells every white gear piece")
 eq(env.TyGearWhiteGearSellModeSellsAll("unsuitable"), false, "Unsuitable only does not sell every white gear piece")
-eq(env.TyGearWhiteGearSellModeIsSelected("All white gear", "all"), true, "label and value count as the same All white gear choice")
+eq(env.TyGearWhiteGearSellModeIsSelected("All common gear", "all"), true, "label and value count as the same All common gear choice")
 
 print("bind roll options: ok")
