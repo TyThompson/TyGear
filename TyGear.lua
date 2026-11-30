@@ -1189,8 +1189,12 @@ function TyGearShouldAlwaysNeedBoE(rollItemInfo, db)
 end
 
 -- BoE Need if upgrade NEEDs upgrades only. When the item is not an upgrade, leave the roll open
--- instead of greeding or passing. Green Need if upgrade greeds non-upgrades (safe for greens).
+-- instead of greeding or passing. Uncommon gear always greeds non-upgrades, including BoE greens
+-- (TyGearBoERollModeForItem would otherwise treat those like BoE blues/epics).
 function TyGearShouldLeaveNonUpgradeByRollMode(rollItemInfo, db)
+	if not rollItemInfo or rollItemInfo.rarity == 2 then
+		return false
+	end
 	return TyGearBoERollModeForItem(rollItemInfo, db) == TyGearBoERollModeEvaluate
 end
 
