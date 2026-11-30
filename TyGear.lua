@@ -1204,6 +1204,7 @@ end
 
 -- Equip-bind confirmation by rarity and BoP vs BoE.
 -- Unknown bind type uses the BoE checkbox: this dialog is the "binds when equipped" prompt.
+-- The same cells also gate automatic equipping for uncommon/rare/epic gear.
 function TyGearShouldAutoConfirmBinding(rarity, boe, bop, db)
 	db = db or TyGearDB
 	if type(db) ~= "table" or rarity == nil then return false end
@@ -1221,6 +1222,91 @@ function TyGearShouldAutoConfirmBinding(rarity, boe, bop, db)
 		return db.AutoConfirmBindingBoEEpics == true
 	end
 	return false
+end
+
+TyGearAutoEquipBindingOptions = {
+	"AutoConfirmBindingBoPGreens",
+	"AutoConfirmBindingBoEGreens",
+	"AutoConfirmBindingBoPBlues",
+	"AutoConfirmBindingBoEBlues",
+	"AutoConfirmBindingBoPEpics",
+	"AutoConfirmBindingBoEEpics",
+}
+
+-- Uncommon/rare/epic follow the soul-binding grid. Poor/common gear always auto-equips
+-- (no bind-grid cell). Empty slots never equip.
+function TyGearShouldAutoEquipItem(info, db)
+	if not info or info.empty then return false end
+	local rarity = info.rarity
+	if rarity == nil then return false end
+	if rarity <= 1 then return true end
+	return TyGearShouldAutoConfirmBinding(rarity, info.boe, info.bop, db)
+end
+
+function TyGearDescribeAutoEquipDecision(info, isLocked, lockedSlot, db)
+	if not TyGearShouldAutoEquipItem(info, db) then
+		return "Would equip if automatic equipping for this rarity and bind type was enabled."
+	end
+	if isLocked then
+		return "Would equip, but slot "..tostring(lockedSlot or "nil").." is locked."
+	end
+	return "Equipping."
+end
+
+function TyGearAnyAutoEquipBindingEnabled(db)
+	db = db or TyGearDB
+	if type(db) ~= "table" then return false end
+	for _, option in ipairs(TyGearAutoEquipBindingOptions) do
+		if db[option] == true then return true end
+	end
+	return false
+end
+
+function TyGearSetAutoEquipBindingOptions(enabled, db)
+	db = db or TyGearDB
+	if type(db) ~= "table" then return end
+	enabled = enabled and true or false
+	for _, option in ipairs(TyGearAutoEquipBindingOptions) do
+		db[option] = enabled
+		local checkButton = _G["TyGear"..option.."CheckButton"]
+		if checkButton then
+			checkButton:SetChecked(enabled)
+		end
+	end
+end
+
+-- /tg toggle|gear|equip: no separate Enabled switch. Off clears every grid cell;
+-- on restores the default uncommon cells (blues/epics stay as the player left them when enabling).
+function TyGearToggleEnabled(force)
+	if type(TyGearDB) ~= "table" then return end
+	local enable
+	if force ~= nil then
+		enable = force and true or false
+	else
+		enable = not TyGearAnyAutoEquipBindingEnabled()
+	end
+	if enable then
+		TyGearDB.AutoConfirmBindingBoPGreens = true
+		TyGearDB.AutoConfirmBindingBoEGreens = true
+		local bopCheck = _G["TyGearAutoConfirmBindingBoPGreensCheckButton"]
+		local boeCheck = _G["TyGearAutoConfirmBindingBoEGreensCheckButton"]
+		if bopCheck then bopCheck:SetChecked(true) end
+		if boeCheck then boeCheck:SetChecked(true) end
+		TyGearPrint("TyGear: "..L["Automatic gearing is now enabled."], 0)
+	else
+		TyGearSetAutoEquipBindingOptions(false)
+		TyGearPrint("TyGear: "..L["Automatic gearing is now disabled.  You can still manually scan bags for upgrades with the options menu button or \"/tg scan\"."], 0)
+	end
+	if TyGearUpdateBestItems then TyGearUpdateBestItems() end
+end
+
+-- Old master Enabled switch folded into the soul-binding grid.
+function TyGearMigrateEnabledIntoBindingGrid()
+	if type(TyGearDB) ~= "table" or TyGearDB.Enabled == nil then return end
+	if TyGearDB.Enabled == false then
+		TyGearSetAutoEquipBindingOptions(false)
+	end
+	TyGearDB.Enabled = nil
 end
 -- tygear-bindroll:end
 
@@ -6014,115 +6100,21 @@ local function newBlockSettingRow(parent, dbname, label, description, onClick)
 end
 
 -- Soul-binding matrix: rarity rows × BoP / BoE columns, nested in the section block.
--- Optional masterToggle (Automatically equip gear) sits above the confirm-binding matrix
--- as the foundation for those options.
-local function createSoulBindingCheckboxGrid(parent, rows, columnLabels, title, description, enableWheel, masterToggle)
+-- Each cell also gates automatic equipping for that rarity and bind type.
+local function createSoulBindingCheckboxGrid(parent, rows, columnLabels, title, description, enableWheel)
 	local labelWidth = 150
 	local columnWidth = 148
 	local rowHeight = 28
 	local headerHeight = 22
 	local titleHeight = 22
-	local masterHeight = masterToggle and 30 or 0
-	local masterGap = masterToggle and 6 or 0
 	local padX, padY = 6, 4
 	local gridWidth = padX * 2 + labelWidth + (#columnLabels * columnWidth)
-	local gridHeight = padY * 2 + masterHeight + masterGap + titleHeight + headerHeight + (#rows * rowHeight)
+	local gridHeight = padY * 2 + titleHeight + headerHeight + (#rows * rowHeight)
 	local grid = CreateFrame("Frame", "TyGearSoulBindingGrid", parent)
 	grid:SetSize(gridWidth, gridHeight)
 
-	local contentTop = padY
-	if masterToggle then
-		local masterRow = CreateFrame("Frame", nil, grid)
-		masterRow:SetPoint("TOPLEFT", 0, -contentTop)
-		masterRow:SetSize(gridWidth, masterHeight)
-		tyGearAttachBlockRowHover(masterRow)
-
-		local masterCheck = CreateFrame("CheckButton", "TyGear"..masterToggle.option.."CheckButton", masterRow, "UICheckButtonTemplate")
-		masterCheck:SetSize(24, 24)
-		masterCheck:SetPoint("LEFT", padX, 0)
-		local masterTemplateText = _G[masterCheck:GetName().."Text"]
-		if masterTemplateText then
-			masterTemplateText:SetText("")
-			masterTemplateText:Hide()
-		end
-		masterCheck:SetChecked(TyGearSettingsTable(masterToggle.option)[masterToggle.option] and true or false)
-		masterCheck:SetScript("OnClick", function(self)
-			local tick = self:GetChecked() and true or false
-			local toggle = _G["TyGearSimpleToggle"..masterToggle.option]
-			if toggle then
-				toggle(self, tick)
-			else
-				TyGearSettingsTable(masterToggle.option)[masterToggle.option] = tick
-			end
-			if tick then
-				PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
-			else
-				PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF)
-			end
-		end)
-
-		local masterLabel = masterRow:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-		masterLabel:SetPoint("LEFT", masterCheck, "RIGHT", 4, 0)
-		masterLabel:SetJustifyH("LEFT")
-		masterLabel:SetWordWrap(false)
-		masterLabel:SetText(TyGearColorize(masterToggle.label))
-
-		local masterInfo
-		if masterToggle.description and masterToggle.description ~= "" then
-			masterInfo = tyGearCreateInfoButton(masterRow, TyGearColorize(masterToggle.label), TyGearColorize(masterToggle.description))
-			masterInfo:SetPoint("LEFT", masterLabel, "RIGHT", 8, 0)
-			if enableWheel then enableWheel(masterInfo) end
-		end
-
-		local masterLabelText = TyGearColorize(masterToggle.label)
-		local masterDescription = TyGearColorize(masterToggle.description or "")
-		masterCheck:SetHitRectInsets(0, -(math.max((masterLabel:GetStringWidth() or 0) + 8, 120)), -2, -2)
-		local function showMasterTooltip(owner)
-			GameTooltip:SetOwner(owner, "ANCHOR_NONE")
-			GameTooltip:SetPoint("BOTTOMLEFT", owner, "TOPLEFT")
-			GameTooltip:AddLine(masterLabelText, NORMAL_FONT_COLOR.r, NORMAL_FONT_COLOR.g, NORMAL_FONT_COLOR.b, true)
-			if masterDescription ~= "" then
-				GameTooltip:AddLine(masterDescription, HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b, true)
-			end
-			GameTooltip:Show()
-		end
-		masterCheck:SetScript("OnEnter", function(self)
-			if masterRow.tyGearHoverHighlight then masterRow.tyGearHoverHighlight:Show() end
-			showMasterTooltip(self)
-		end)
-		masterCheck:SetScript("OnLeave", function()
-			if masterRow.tyGearHoverHighlight and not masterRow:IsMouseOver() then
-				masterRow.tyGearHoverHighlight:Hide()
-			end
-			GameTooltip:Hide()
-		end)
-		masterRow:SetScript("OnMouseUp", function(_, button)
-			if button and button ~= "LeftButton" then return end
-			if not masterCheck:IsEnabled() then return end
-			if masterCheck.IsMouseOver and masterCheck:IsMouseOver() then return end
-			if masterInfo and masterInfo.IsMouseOver and masterInfo:IsMouseOver() then return end
-			masterCheck:Click()
-		end)
-		tyGearHookBlockRowHoverChild(masterRow, masterCheck)
-		if masterInfo then tyGearHookBlockRowHoverChild(masterRow, masterInfo) end
-		if enableWheel then enableWheel(masterCheck) end
-		grid.masterCheck = masterCheck
-
-		local masterRule = grid:CreateTexture(nil, "ARTWORK")
-		masterRule:SetPoint("TOPLEFT", padX, -(contentTop + masterHeight + 1))
-		masterRule:SetPoint("TOPRIGHT", -padX, -(contentTop + masterHeight + 1))
-		masterRule:SetHeight(1)
-		if masterRule.SetColorTexture then
-			masterRule:SetColorTexture(1, 1, 1, 0.18)
-		else
-			masterRule:SetTexture("Interface/Buttons/WHITE8X8")
-			masterRule:SetVertexColor(1, 1, 1, 0.18)
-		end
-		contentTop = contentTop + masterHeight + masterGap
-	end
-
 	local titleText = grid:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-	titleText:SetPoint("TOPLEFT", padX, -contentTop)
+	titleText:SetPoint("TOPLEFT", padX, -padY)
 	titleText:SetJustifyH("LEFT")
 	titleText:SetWordWrap(false)
 	titleText:SetText(TyGearColorize(title))
@@ -6134,7 +6126,7 @@ local function createSoulBindingCheckboxGrid(parent, rows, columnLabels, title, 
 		if enableWheel then enableWheel(info) end
 	end
 
-	local headerY = -(contentTop + titleHeight)
+	local headerY = -(padY + titleHeight)
 	for columnIndex, columnLabel in ipairs(columnLabels) do
 		local header = grid:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
 		header:SetPoint("TOPLEFT", padX + labelWidth + (columnIndex - 1) * columnWidth, headerY)
@@ -6158,7 +6150,7 @@ local function createSoulBindingCheckboxGrid(parent, rows, columnLabels, title, 
 
 	local checksByOption = {}
 	for rowIndex, row in ipairs(rows) do
-		local rowTop = contentTop + titleHeight + headerHeight + (rowIndex - 1) * rowHeight
+		local rowTop = padY + titleHeight + headerHeight + (rowIndex - 1) * rowHeight
 		local rowFrame = CreateFrame("Frame", nil, grid)
 		rowFrame:SetPoint("TOPLEFT", 0, -rowTop)
 		rowFrame:SetSize(gridWidth, rowHeight)
@@ -8797,8 +8789,7 @@ local function optionsSetup(optionsMenu)
 			return
 		end
 
-		--rarity × BoP/BoE soul-binding matrix; each cell keeps its own saved toggle and CLI.
-		-- Optional masterOption (Automatically equip gear) is the foundation row above the matrix.
+		--rarity × BoP/BoE matrix; each cell gates auto-equip and soul-bind confirm, with its own CLI
 		if v["bindingGrid"] then
 			local page = beginListedOption(v)
 			local function wireBindingToggle(cell)
@@ -8854,15 +8845,6 @@ local function optionsSetup(optionsMenu)
 					end)
 				end
 			end
-			local masterToggle
-			if v["masterOption"] then
-				wireBindingToggle(v["masterOption"])
-				masterToggle = {
-					option = v["masterOption"]["option"],
-					label = v["masterOption"]["label"],
-					description = v["masterOption"]["description"],
-				}
-			end
 			local gridRows = {}
 			for _, row in ipairs(v["rows"] or {}) do
 				local cells = {}
@@ -8884,8 +8866,7 @@ local function optionsSetup(optionsMenu)
 				v["columns"] or { L["Bind on Pickup"], L["Bind on Equip"] },
 				v["label"],
 				v["description"],
-				function(widget) optionsPage:EnableWheel(widget) end,
-				masterToggle
+				function(widget) optionsPage:EnableWheel(widget) end
 			)
 			optionsPage:AddBlockRow(frame[i], 4)
 			-- `/tg bind` still flips both green columns together, matching the old single greens toggle.
@@ -8911,10 +8892,11 @@ local function optionsSetup(optionsMenu)
 				if bopCheck then bopCheck:SetChecked(force) end
 				if boeCheck then boeCheck:SetChecked(force) end
 				if force then
-					TyGearPrint("TyGear: "..L["Automatically confirming soul-binding for uncommons is now enabled."], 0)
+					TyGearPrint("TyGear: "..L["Automatic equipping and soul-binding for uncommons is now enabled."], 0)
 				else
-					TyGearPrint("TyGear: "..L["Automatically confirming soul-binding for uncommons is now disabled.  TyGear will still try to equip uncommon binding gear, but you will have to confirm soul-binding manually."], 0)
+					TyGearPrint("TyGear: "..L["Automatic equipping and soul-binding for uncommons is now disabled."], 0)
 				end
+				if TyGearUpdateBestItems then TyGearUpdateBestItems() end
 			end)
 			return
 		end
@@ -10016,7 +9998,6 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 
 		--default values for variables saved between sessions
 		TyGearDBDefaults = {
-			Enabled = true,
 			GreenRollMode = TyGearBoERollModeEvaluate,
 			AutoRollOnBoPBlues = true,
 			BoEBlueRollMode = TyGearBoERollModeOff,
@@ -10058,6 +10039,7 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 		TyGearMigrateBindRollOptions()
 		TyGearMigrateVendorAndBindingOptions()
 		TyGearInitializeDB(TyGearDBDefaults)
+		TyGearMigrateEnabledIntoBindingGrid()
 		TyGearMigrateStatWeightSystem()
 		TyGearEnsureForeverLevelingBISOnChanged()
 		if UnitClassBase then
@@ -10170,20 +10152,8 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["bindingGrid"] = true,
 				["tab"] = L["Loot"],
 				["section"] = L["Soul-binding"],
-				-- Master toggle sits above the confirm-binding matrix as its foundation.
-				["masterOption"] = {
-					["option"] = "Enabled",
-					["cliCommands"] = { "toggle", "gear", "equip" },
-					["cliTrue"] = { "enable", "on", "start" },
-					["cliFalse"] = { "disable", "off", "stop" },
-					["label"] = L["Automatically equip gear"],
-					["description"] = L["Automatically equip gear upgrades, depending on internal stat weights.  These stat weights are currently only configurable by editing the values in the TyGearDefaultWeights table in TyGear.lua.  If this is disabled, TyGear will still scan for gear when receiving new items and viewing loot rolls, but will never equip an item automatically.\n\nBag items TyGear considers upgrades are marked in Baganator when TyGear is chosen as the upgrade source there."],
-					["toggleDescriptionTrue"] = L["Automatic gearing is now enabled."],
-					["toggleDescriptionFalse"] = L["Automatic gearing is now disabled.  You can still manually scan bags for upgrades with the options menu button or \"/tg scan\"."],
-					["togglePostHook"] = function() TyGearUpdateBestItems() end,
-				},
-				["label"] = L["Automatically confirm soul-binding"],
-				["description"] = L["Automatically confirm soul-binding when equipping an upgrade, causing it to become soulbound.  Each rarity and bind type can be enabled separately.  If a cell is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
+				["label"] = L["Automatically equip and confirm soul-binding"],
+				["description"] = L["Automatically equip upgrades and confirm soul-binding for each rarity and bind type.  A checked cell equips that gear and accepts the bind dialog.  An unchecked cell leaves both the equip and the bind confirmation to you.  Poor and common gear always auto-equip."],
 				["columns"] = {
 					L["Bind on Pickup"],
 					L["Bind on Equip"],
@@ -10197,18 +10167,20 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 								["cliCommands"] = { "bindbopgreens", "autobindbopgreens" },
 								["cliTrue"] = { "enable", "on", "start" },
 								["cliFalse"] = { "disable", "off", "stop" },
-								["description"] = L["Automatically confirm soul-binding when equipping an uncommon upgrade which binds when picked up, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
-								["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for uncommon items which bind when picked up is now enabled."],
-								["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for uncommon items which bind when picked up is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
+								["description"] = L["Automatically equip uncommon upgrades which bind when picked up, and confirm soul-binding.  If this is disabled, TyGear will not auto-equip that gear."],
+								["toggleDescriptionTrue"] = L["Automatic equipping and soul-binding for uncommon items which bind when picked up is now enabled."],
+								["toggleDescriptionFalse"] = L["Automatic equipping and soul-binding for uncommon items which bind when picked up is now disabled."],
+								["togglePostHook"] = function() TyGearUpdateBestItems() end,
 							},
 							{
 								["option"] = "AutoConfirmBindingBoEGreens",
 								["cliCommands"] = { "bindboegreens", "autobindboegreens" },
 								["cliTrue"] = { "enable", "on", "start" },
 								["cliFalse"] = { "disable", "off", "stop" },
-								["description"] = L["Automatically confirm soul-binding when equipping an uncommon upgrade which binds when equipped, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
-								["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for uncommon items which bind when equipped is now enabled."],
-								["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for uncommon items which bind when equipped is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
+								["description"] = L["Automatically equip uncommon upgrades which bind when equipped, and confirm soul-binding.  If this is disabled, TyGear will not auto-equip that gear."],
+								["toggleDescriptionTrue"] = L["Automatic equipping and soul-binding for uncommon items which bind when equipped is now enabled."],
+								["toggleDescriptionFalse"] = L["Automatic equipping and soul-binding for uncommon items which bind when equipped is now disabled."],
+								["togglePostHook"] = function() TyGearUpdateBestItems() end,
 							},
 						},
 					},
@@ -10220,18 +10192,20 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 								["cliCommands"] = { "bindbopblues", "autobindbopblues", "blue", "blues", "bindblues", "autobindblues" },
 								["cliTrue"] = { "enable", "on", "start" },
 								["cliFalse"] = { "disable", "off", "stop" },
-								["description"] = L["Automatically confirm soul-binding when equipping a rare upgrade which binds when picked up, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
-								["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for rare items which bind when picked up is now enabled."],
-								["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for rare items which bind when picked up is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
+								["description"] = L["Automatically equip rare upgrades which bind when picked up, and confirm soul-binding.  If this is disabled, TyGear will not auto-equip that gear."],
+								["toggleDescriptionTrue"] = L["Automatic equipping and soul-binding for rare items which bind when picked up is now enabled."],
+								["toggleDescriptionFalse"] = L["Automatic equipping and soul-binding for rare items which bind when picked up is now disabled."],
+								["togglePostHook"] = function() TyGearUpdateBestItems() end,
 							},
 							{
 								["option"] = "AutoConfirmBindingBoEBlues",
 								["cliCommands"] = { "bindboeblues", "autobindboeblues" },
 								["cliTrue"] = { "enable", "on", "start" },
 								["cliFalse"] = { "disable", "off", "stop" },
-								["description"] = L["Automatically confirm soul-binding when equipping a rare upgrade which binds when equipped, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
-								["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for rare items which bind when equipped is now enabled."],
-								["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for rare items which bind when equipped is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
+								["description"] = L["Automatically equip rare upgrades which bind when equipped, and confirm soul-binding.  If this is disabled, TyGear will not auto-equip that gear."],
+								["toggleDescriptionTrue"] = L["Automatic equipping and soul-binding for rare items which bind when equipped is now enabled."],
+								["toggleDescriptionFalse"] = L["Automatic equipping and soul-binding for rare items which bind when equipped is now disabled."],
+								["togglePostHook"] = function() TyGearUpdateBestItems() end,
 							},
 						},
 					},
@@ -10243,18 +10217,20 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 								["cliCommands"] = { "bindbopepics", "autobindbopepics", "epic", "epics", "bindepics", "autobindepics" },
 								["cliTrue"] = { "enable", "on", "start" },
 								["cliFalse"] = { "disable", "off", "stop" },
-								["description"] = L["Automatically confirm soul-binding when equipping an epic upgrade which binds when picked up, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
-								["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for epic items which bind when picked up is now enabled."],
-								["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for epic items which bind when picked up is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
+								["description"] = L["Automatically equip epic upgrades which bind when picked up, and confirm soul-binding.  If this is disabled, TyGear will not auto-equip that gear."],
+								["toggleDescriptionTrue"] = L["Automatic equipping and soul-binding for epic items which bind when picked up is now enabled."],
+								["toggleDescriptionFalse"] = L["Automatic equipping and soul-binding for epic items which bind when picked up is now disabled."],
+								["togglePostHook"] = function() TyGearUpdateBestItems() end,
 							},
 							{
 								["option"] = "AutoConfirmBindingBoEEpics",
 								["cliCommands"] = { "bindboeepics", "autobindboeepics" },
 								["cliTrue"] = { "enable", "on", "start" },
 								["cliFalse"] = { "disable", "off", "stop" },
-								["description"] = L["Automatically confirm soul-binding when equipping an epic upgrade which binds when equipped, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
-								["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for epic items which bind when equipped is now enabled."],
-								["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for epic items which bind when equipped is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
+								["description"] = L["Automatically equip epic upgrades which bind when equipped, and confirm soul-binding.  If this is disabled, TyGear will not auto-equip that gear."],
+								["toggleDescriptionTrue"] = L["Automatic equipping and soul-binding for epic items which bind when equipped is now enabled."],
+								["toggleDescriptionFalse"] = L["Automatic equipping and soul-binding for epic items which bind when equipped is now disabled."],
+								["togglePostHook"] = function() TyGearUpdateBestItems() end,
 							},
 						},
 					},
@@ -10662,6 +10638,14 @@ SlashCmdList["TyGear"] = function(msg)
 		TyGearToggleEnabled(true)
 	elseif (param1 == "disable" or param1 == "off" or param1 == "stop") then
 		TyGearToggleEnabled(false)
+	elseif (param1 == "toggle" or param1 == "gear" or param1 == "equip") then
+		local force = nil
+		if param2 == "enable" or param2 == "on" or param2 == "start" then
+			force = true
+		elseif param2 == "disable" or param2 == "off" or param2 == "stop" then
+			force = false
+		end
+		TyGearToggleEnabled(force)
 	elseif (param1 == "scan") then
 		TyGearScan()
 	elseif (param1 == "spec") then
@@ -10773,10 +10757,10 @@ function TyGearPrintHelp()
 	TyGearPrint("TyGear:    '/tg help': command line help", 0)
 	TyGearPrint("TyGear:    '/tg scan': scan all bags for gear upgrades", 0)
 	TyGearPrint("TyGear:    '/tg spec': get name of current talent specialization", 0)
-	TyGearPrint("TyGear:    '/tg [gear/toggle]/[enable/on/start]/[disable/off/stop]': toggle automatic gearing", 0)
+	TyGearPrint("TyGear:    '/tg [gear/toggle]/[enable/on/start]/[disable/off/stop]': toggle automatic gearing (uncommon soul-binding cells; disable clears all rarity cells)", 0)
 	TyGearPrint("TyGear:    '/tg chime [enable/on/start]/[disable/off/stop]': toggle the sound played when an upgrade is equipped", 0)
 	TyGearPrint("TyGear:    '/tg roll [upgrade/need/off]: set or cycle uncommon gear roll (Need if upgrade / Always Need / Don't roll)", 0)
-	TyGearPrint("TyGear:    '/tg bind [enable/on/start]/[disable/off/stop]': toggle automatic soul-binding confirmation for both uncommon bind types", 0)
+	TyGearPrint("TyGear:    '/tg bind [enable/on/start]/[disable/off/stop]': toggle automatic equipping and soul-binding for both uncommon bind types", 0)
 	TyGearPrint("TyGear:    '/tg neverneed [enable/on/start]/[disable/off/stop]': toggle preventing automatically rolling NEED", 0)
 	TyGearPrint("TyGear:    '/tg tooltip [toggle/show/hide]': toggle showing score", 0)
 	TyGearPrint("TyGear:    '/tg reasons [toggle/show/hide]': toggle showing won't-auto-equip reasons", 0)
@@ -12713,10 +12697,10 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 					local equippedInfo = equippedSlot.info
 					local equippedScore = equippedSlot.score
 						anythingBetter = 1
-						TyGearPrint("TyGear: "..TyGearFormatItemWithScore(TyGearBestItems[invSlot].info, TyGearBestItems[invSlot].score).." was determined to be better than "..TyGearFormatItemWithScore(equippedInfo, equippedScore)..".  "..((TyGearDB.Enabled == true) and (isSlotLocked and "Would equip, but slot "..tostring(invSlot or "nil").." is locked." or "Equipping.") or "Would equip if automatic gear equipping was enabled."), 1)
+						TyGearPrint("TyGear: "..TyGearFormatItemWithScore(TyGearBestItems[invSlot].info, TyGearBestItems[invSlot].score).." was determined to be better than "..TyGearFormatItemWithScore(equippedInfo, equippedScore)..".  "..TyGearDescribeAutoEquipDecision(TyGearBestItems[invSlot].info, isSlotLocked, invSlot), 1)
 						TyGearPrintItem(TyGearBestItems[invSlot].info)
 						TyGearPrintItem(equippedInfo)
-						if not isSlotLocked then
+						if (not isSlotLocked) and TyGearShouldAutoEquipItem(TyGearBestItems[invSlot].info) then
 							local newAction = {}
 							newAction.action = "equip"
 							-- Space bag equips so a later bag can be re-found after the earlier one shifts bag contents.
@@ -12773,7 +12757,10 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 				offNeeds = false
 			end
 			-- Both hands can be set in one cursor sequence; do not stagger MH then OH.
-			if mainNeeds and offNeeds and (not isMainHandSlotLocked) and (not isOffHandSlotLocked) then
+			local mainAutoEquip = TyGearShouldAutoEquipItem(mainBest.info)
+			local offAutoEquip = TyGearShouldAutoEquipItem(offBest.info)
+			if mainNeeds and offNeeds and (not isMainHandSlotLocked) and (not isOffHandSlotLocked)
+			and mainAutoEquip and offAutoEquip then
 				mainSwap, offSwap = 1, 1
 				local newAction = weaponEquipAction(mainBest, INVSLOT_MAINHAND)
 				newAction.pairOffHand = weaponEquipAction(offBest, INVSLOT_OFFHAND)
@@ -12781,13 +12768,13 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 			else
 				if mainNeeds then
 					mainSwap = 1
-					if not isMainHandSlotLocked then
+					if (not isMainHandSlotLocked) and mainAutoEquip then
 						TyGearQueueAction(weaponEquipAction(mainBest, INVSLOT_MAINHAND))
 					end
 				end
 				if offNeeds then
 					offSwap = 1
-					if not isOffHandSlotLocked then
+					if (not isOffHandSlotLocked) and offAutoEquip then
 						TyGearQueueAction(weaponEquipAction(offBest, INVSLOT_OFFHAND))
 					end
 				end
@@ -12798,7 +12785,7 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 					if (TyGearIsTwoHandEquipped()) then
 						local equippedMain = TyGearEquippedItems[INVSLOT_TABARD].info
 						local mainScore = TyGearEquippedItems[INVSLOT_TABARD].score
-						TyGearPrint("TyGear: "..TyGearFormatItemWithScore(TyGearBestItems[INVSLOT_MAINHAND].info, TyGearBestItems[INVSLOT_MAINHAND].score).." combined with "..TyGearFormatItemWithScore(TyGearBestItems[INVSLOT_OFFHAND].info, TyGearBestItems[INVSLOT_OFFHAND].score).." was determined to be better than "..TyGearFormatItemWithScore(equippedMain, mainScore)..".  "..((TyGearDB.Enabled == true) and ((isMainHandSlotLocked or isOffHandSlotLocked) and "Would equip, but slot "..tostring((isMainHandSlotLocked and INVSLOT_MAINHAND or INVSLOT_OFFHAND) or "nil").." is locked." or "Equipping.") or "Would equip if automatic gear equipping was enabled."), 1)
+						TyGearPrint("TyGear: "..TyGearFormatItemWithScore(TyGearBestItems[INVSLOT_MAINHAND].info, TyGearBestItems[INVSLOT_MAINHAND].score).." combined with "..TyGearFormatItemWithScore(TyGearBestItems[INVSLOT_OFFHAND].info, TyGearBestItems[INVSLOT_OFFHAND].score).." was determined to be better than "..TyGearFormatItemWithScore(equippedMain, mainScore)..".  "..TyGearDescribeAutoEquipDecision(TyGearBestItems[INVSLOT_MAINHAND].info, isMainHandSlotLocked or isOffHandSlotLocked, (isMainHandSlotLocked and INVSLOT_MAINHAND or INVSLOT_OFFHAND)), 1)
 						TyGearPrintItem(TyGearBestItems[INVSLOT_MAINHAND].info)
 						TyGearPrintItem(TyGearBestItems[INVSLOT_OFFHAND].info)
 						TyGearPrintItem(equippedMain)
@@ -12807,7 +12794,7 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 						local mainScore = TyGearEquippedItems[INVSLOT_MAINHAND].score
 						local equippedOff = TyGearEquippedItems[INVSLOT_OFFHAND].info
 						local offScore = TyGearEquippedItems[INVSLOT_OFFHAND].score
-						TyGearPrint("TyGear: "..TyGearFormatPairingWithScores(TyGearBestItems[INVSLOT_MAINHAND].info, TyGearBestItems[INVSLOT_MAINHAND].score, TyGearBestItems[INVSLOT_OFFHAND].info, TyGearBestItems[INVSLOT_OFFHAND].score).." was determined to be better than "..TyGearFormatPairingWithScores(equippedMain, mainScore, equippedOff, offScore)..".  "..((TyGearDB.Enabled == true) and ((isMainHandSlotLocked or isOffHandSlotLocked) and "Would equip, but slot "..tostring((isMainHandSlotLocked and INVSLOT_MAINHAND or INVSLOT_OFFHAND) or "nil").." is locked." or "Equipping.") or "Would equip if automatic gear equipping was enabled."), 1)
+						TyGearPrint("TyGear: "..TyGearFormatPairingWithScores(TyGearBestItems[INVSLOT_MAINHAND].info, TyGearBestItems[INVSLOT_MAINHAND].score, TyGearBestItems[INVSLOT_OFFHAND].info, TyGearBestItems[INVSLOT_OFFHAND].score).." was determined to be better than "..TyGearFormatPairingWithScores(equippedMain, mainScore, equippedOff, offScore)..".  "..TyGearDescribeAutoEquipDecision(TyGearBestItems[INVSLOT_MAINHAND].info, isMainHandSlotLocked or isOffHandSlotLocked, (isMainHandSlotLocked and INVSLOT_MAINHAND or INVSLOT_OFFHAND)), 1)
 						TyGearPrintItem(TyGearBestItems[INVSLOT_MAINHAND].info)
 						TyGearPrintItem(TyGearBestItems[INVSLOT_OFFHAND].info)
 						TyGearPrintItem(equippedMain)
@@ -12829,7 +12816,7 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 						equippedInfo = TyGearEquippedItems[invSlot].info
 						equippedScore = TyGearEquippedItems[invSlot].score
 					end
-					TyGearPrint("TyGear: "..TyGearFormatItemWithScore(TyGearBestItems[invSlot].info, TyGearBestItems[invSlot].score).." was determined to be better than "..TyGearFormatItemWithScore(equippedInfo, equippedScore)..".  "..((TyGearDB.Enabled == true) and (((invSlot == INVSLOT_MAINHAND and isMainHandSlotLocked) or (invSlot == INVSLOT_OFFHAND and isOffHandSlotLocked)) and "Would equip, but slot "..tostring((isMainHandSlotLocked and INVSLOT_MAINHAND or INVSLOT_OFFHAND) or "nil").." is locked." or "Equipping.") or "Would equip if automatic gear equipping was enabled."), 1)
+					TyGearPrint("TyGear: "..TyGearFormatItemWithScore(TyGearBestItems[invSlot].info, TyGearBestItems[invSlot].score).." was determined to be better than "..TyGearFormatItemWithScore(equippedInfo, equippedScore)..".  "..TyGearDescribeAutoEquipDecision(TyGearBestItems[invSlot].info, ((invSlot == INVSLOT_MAINHAND and isMainHandSlotLocked) or (invSlot == INVSLOT_OFFHAND and isOffHandSlotLocked)), (isMainHandSlotLocked and INVSLOT_MAINHAND or INVSLOT_OFFHAND)), 1)
 					TyGearPrintItem(TyGearBestItems[invSlot].info)
 					TyGearPrintItem(equippedInfo)
 				end
@@ -12849,11 +12836,12 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 				local mainScore = TyGearEquippedItems[mainSlot].score
 				local equippedOff = TyGearEquippedItems[INVSLOT_OFFHAND].info
 				local offScore = TyGearEquippedItems[INVSLOT_OFFHAND].score
-				TyGearPrint("TyGear: "..TyGearFormatItemWithScore(TyGearBestItems[INVSLOT_TABARD].info, TyGearBestItems[INVSLOT_TABARD].score).." was determined to be better than "..(showBothSlots and TyGearFormatPairingWithScores(equippedMain, mainScore, equippedOff, offScore) or TyGearFormatItemWithScore(equippedMain, mainScore))..".  "..((TyGearDB.Enabled == true) and ((isMainHandSlotLocked or isOffHandSlotLocked) and "Would equip, but slot "..tostring((isMainHandSlotLocked and INVSLOT_MAINHAND or INVSLOT_OFFHAND) or "nil").." is locked." or "Equipping.") or "Would equip if automatic gear equipping was enabled."), 1)
+				TyGearPrint("TyGear: "..TyGearFormatItemWithScore(TyGearBestItems[INVSLOT_TABARD].info, TyGearBestItems[INVSLOT_TABARD].score).." was determined to be better than "..(showBothSlots and TyGearFormatPairingWithScores(equippedMain, mainScore, equippedOff, offScore) or TyGearFormatItemWithScore(equippedMain, mainScore))..".  "..TyGearDescribeAutoEquipDecision(TyGearBestItems[INVSLOT_TABARD].info, isMainHandSlotLocked or isOffHandSlotLocked, (isMainHandSlotLocked and INVSLOT_MAINHAND or INVSLOT_OFFHAND)), 1)
 				TyGearPrintItem(TyGearBestItems[INVSLOT_TABARD].info)
 				TyGearPrintItem(equippedMain)
 				if showBothSlots then TyGearPrintItem(equippedOff) end
-				if (not isMainHandSlotLocked) and (not isOffHandSlotLocked) then
+				if (not isMainHandSlotLocked) and (not isOffHandSlotLocked)
+				and TyGearShouldAutoEquipItem(TyGearBestItems[INVSLOT_TABARD].info) then
 					local newAction = {}
 					newAction.action = "equip"
 					newAction.t = GetTime() + 0.5 --do it after a short delay
@@ -16481,7 +16469,14 @@ function TyGearMain()
 							curAction.t = nil
 							queueQueueRebuild = 1
 						end
-						if curAction.t and ((TyGearDB.Enabled ~= nil) and (TyGearDB.Enabled == true)) then
+						if curAction.t and curAction.info and (not TyGearShouldAutoEquipItem(curAction.info)) then
+							curAction.t = nil
+							queueQueueRebuild = 1
+						elseif curAction.t and curAction.pairOffHand and curAction.pairOffHand.info
+						and (not TyGearShouldAutoEquipItem(curAction.pairOffHand.info)) then
+							curAction.t = nil
+							queueQueueRebuild = 1
+						elseif curAction.t and TyGearShouldAutoEquipItem(curAction.info) then
 							if (not curAction.messageAlready) then
 								if curAction.pairOffHand and curAction.pairOffHand.info then
 									TyGearPrint("TyGear: Equipping "..(curAction.info.link or curAction.info.name).." and "..(curAction.pairOffHand.info.link or curAction.pairOffHand.info.name)..".", 2)
