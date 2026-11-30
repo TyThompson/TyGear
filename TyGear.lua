@@ -1205,6 +1205,8 @@ end
 -- Equip-bind confirmation by rarity and BoP vs BoE.
 -- Unknown bind type uses the BoE checkbox: this dialog is the "binds when equipped" prompt.
 -- The same cells also gate automatic equipping for uncommon/rare/epic gear.
+-- Already-soulbound rares and epics that cannot be traded skip the cell: equipping them
+-- does not bind them or end a loot-trade window.
 function TyGearShouldAutoConfirmBinding(rarity, boe, bop, db)
 	db = db or TyGearDB
 	if type(db) ~= "table" or rarity == nil then return false end
@@ -1233,13 +1235,114 @@ TyGearAutoEquipBindingOptions = {
 	"AutoConfirmBindingBoEEpics",
 }
 
+-- Lines after "Soulbound" that can still be the loot-trade timer.
+TyGearOwnedBindTradeScan = 2
+
+-- Static text before the %s in a global like BIND_TRADE_TIME_REMAINING.
+function TyGearBindingFormatPrefix(pattern)
+	if type(pattern) ~= "string" or pattern == "" then return nil end
+	local prefix = string.match(pattern, "^(.-)%%[0-9%$]*s")
+	if not prefix or prefix == "" then return nil end
+	prefix = string.gsub(prefix, "%s+$", "")
+	if prefix == "" then return nil end
+	return prefix
+end
+
+function TyGearTextHasBindingPrefix(text, pattern)
+	if type(text) ~= "string" or text == "" then return false end
+	local prefix = TyGearBindingFormatPrefix(pattern)
+	if not prefix then return false end
+	return string.find(text, prefix, 1, true) ~= nil
+end
+
+function TyGearTextIsSoulbound(text)
+	if type(text) ~= "string" or text == "" then return false end
+	if type(ITEM_SOULBOUND) ~= "string" or ITEM_SOULBOUND == "" then return false end
+	return string.find(text, ITEM_SOULBOUND, 1, true) ~= nil
+end
+
+function TyGearTextIsTradeableBind(text)
+	return TyGearTextHasBindingPrefix(text, BIND_TRADE_TIME_REMAINING)
+end
+
+-- One tooltip line from an item the player already has. A secret line inside the
+-- two lines after "Soulbound" hides the trade timer, so the item stays gated.
+function TyGearNoteOwnedBindLine(info, text, secret)
+	if type(info) ~= "table" then return end
+	info._bindLines = (info._bindLines or 0) + 1
+	local inBindArea = info._bindLines <= 8
+	if secret then
+		if inBindArea then
+			info._secretBindLine = 1
+		end
+		if info._tradeLinesLeft and info._tradeLinesLeft > 0 then
+			info.tradeableUnknown = 1
+			info._tradeLinesLeft = 0
+		end
+		return
+	end
+	if inBindArea then
+		info._readableBindLines = (info._readableBindLines or 0) + 1
+	end
+	if type(text) ~= "string" or text == "" then return end
+	local soulbound = TyGearTextIsSoulbound(text)
+	if soulbound then
+		info.soulbound = 1
+		info.bop = 1
+		info._sawSoulboundText = 1
+		info._tradeLinesLeft = TyGearOwnedBindTradeScan
+	end
+	if TyGearTextIsTradeableBind(text) then
+		info.tradeable = 1
+		info.tradeableUnknown = nil
+	end
+	if (not soulbound) and info._tradeLinesLeft and info._tradeLinesLeft > 0 then
+		info._tradeLinesLeft = info._tradeLinesLeft - 1
+	end
+end
+
+-- C_Item.IsBound covers a readable tooltip that never printed "Soulbound".
+-- A secret or empty tooltip cannot prove the loot-trade line is absent.
+function TyGearFinishOwnedBindFlags(info)
+	if type(info) ~= "table" then return end
+	local bindAreaReadable = (not info._secretBindLine)
+		and info._readableBindLines and info._readableBindLines >= 3
+	if (not info.soulbound) and (not info.boe) and info.itemLocation and C_Item and C_Item.IsBound then
+		local ok, bound = pcall(C_Item.IsBound, info.itemLocation)
+		if ok and bound == true then
+			info.soulbound = 1
+			info.bop = 1
+			if not bindAreaReadable then
+				info.tradeableUnknown = 1
+			end
+		end
+	end
+	info._bindLines = nil
+	info._secretBindLine = nil
+	info._readableBindLines = nil
+	info._tradeLinesLeft = nil
+	info._sawSoulboundText = nil
+end
+
+-- Rare/epic, already soulbound, and no loot-trade timer. Greens stay on their cells.
+function TyGearItemIsBoundUntradeableBlueOrEpic(info)
+	if not info or info.empty then return false end
+	local rarity = info.rarity
+	if rarity ~= 3 and rarity ~= 4 then return false end
+	if not info.soulbound then return false end
+	if info.tradeable or info.tradeableUnknown then return false end
+	return true
+end
+
 -- Uncommon/rare/epic follow the soul-binding grid. Poor/common gear always auto-equips
--- (no bind-grid cell). Empty slots never equip.
+-- (no bind-grid cell). Empty slots never equip. Already-soulbound untradeable rares and
+-- epics equip even when their cell is unchecked.
 function TyGearShouldAutoEquipItem(info, db)
 	if not info or info.empty then return false end
 	local rarity = info.rarity
 	if rarity == nil then return false end
 	if rarity <= 1 then return true end
+	if TyGearItemIsBoundUntradeableBlueOrEpic(info) then return true end
 	return TyGearShouldAutoConfirmBinding(rarity, info.boe, info.bop, db)
 end
 
@@ -1251,6 +1354,18 @@ function TyGearDescribeAutoEquipDecision(info, isLocked, lockedSlot, db)
 		return "Would equip, but slot "..tostring(lockedSlot or "nil").." is locked."
 	end
 	return "Equipping."
+end
+
+-- A main-hand and off-hand are printed as one decision. Either item equipping is enough
+-- for "Equipping."; both staying gated keeps the bind-cell message.
+function TyGearDescribePairAutoEquipDecision(mainInfo, offInfo, isLocked, lockedSlot, db)
+	if TyGearShouldAutoEquipItem(mainInfo, db) or TyGearShouldAutoEquipItem(offInfo, db) then
+		if isLocked then
+			return "Would equip, but slot "..tostring(lockedSlot or "nil").." is locked."
+		end
+		return "Equipping."
+	end
+	return "Would equip if automatic equipping for this rarity and bind type was enabled."
 end
 
 function TyGearAnyAutoEquipBindingEnabled(db)
@@ -6101,6 +6216,7 @@ end
 
 -- Soul-binding matrix: rarity rows × BoP / BoE columns, nested in the section block.
 -- Each cell also gates automatic equipping for that rarity and bind type.
+-- Already-soulbound untradeable rares and epics equip even when their cell is unchecked.
 local function createSoulBindingCheckboxGrid(parent, rows, columnLabels, title, description, enableWheel)
 	local labelWidth = 150
 	local columnWidth = 148
@@ -10153,7 +10269,7 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["tab"] = L["Loot"],
 				["section"] = L["Soul-binding"],
 				["label"] = L["Automatically equip and confirm soul-binding"],
-				["description"] = L["Automatically equip upgrades and confirm soul-binding for each rarity and bind type.  A checked cell equips that gear and accepts the bind dialog.  An unchecked cell leaves both the equip and the bind confirmation to you.  Poor and common gear always auto-equip."],
+				["description"] = L["Automatically equip upgrades and confirm soul-binding for each rarity and bind type.  A checked cell equips that gear and accepts the bind dialog.  An unchecked cell leaves both the equip and the bind confirmation to you.  Poor and common gear always auto-equip.  Rare and epic items that are already soulbound and cannot be traded are equipped even when their cell is unchecked."],
 				["columns"] = {
 					L["Bind on Pickup"],
 					L["Bind on Equip"],
@@ -10192,7 +10308,7 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 								["cliCommands"] = { "bindbopblues", "autobindbopblues", "blue", "blues", "bindblues", "autobindblues" },
 								["cliTrue"] = { "enable", "on", "start" },
 								["cliFalse"] = { "disable", "off", "stop" },
-								["description"] = L["Automatically equip rare upgrades which bind when picked up, and confirm soul-binding.  If this is disabled, TyGear will not auto-equip that gear."],
+								["description"] = L["Automatically equip rare upgrades which bind when picked up, and confirm soul-binding.  If this is disabled, TyGear will not auto-equip that gear unless it is already soulbound and cannot be traded."],
 								["toggleDescriptionTrue"] = L["Automatic equipping and soul-binding for rare items which bind when picked up is now enabled."],
 								["toggleDescriptionFalse"] = L["Automatic equipping and soul-binding for rare items which bind when picked up is now disabled."],
 								["togglePostHook"] = function() TyGearUpdateBestItems() end,
@@ -10217,7 +10333,7 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 								["cliCommands"] = { "bindbopepics", "autobindbopepics", "epic", "epics", "bindepics", "autobindepics" },
 								["cliTrue"] = { "enable", "on", "start" },
 								["cliFalse"] = { "disable", "off", "stop" },
-								["description"] = L["Automatically equip epic upgrades which bind when picked up, and confirm soul-binding.  If this is disabled, TyGear will not auto-equip that gear."],
+								["description"] = L["Automatically equip epic upgrades which bind when picked up, and confirm soul-binding.  If this is disabled, TyGear will not auto-equip that gear unless it is already soulbound and cannot be traded."],
 								["toggleDescriptionTrue"] = L["Automatic equipping and soul-binding for epic items which bind when picked up is now enabled."],
 								["toggleDescriptionFalse"] = L["Automatic equipping and soul-binding for epic items which bind when picked up is now disabled."],
 								["togglePostHook"] = function() TyGearUpdateBestItems() end,
@@ -12793,7 +12909,7 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 					if (TyGearIsTwoHandEquipped()) then
 						local equippedMain = TyGearEquippedItems[INVSLOT_TABARD].info
 						local mainScore = TyGearEquippedItems[INVSLOT_TABARD].score
-						TyGearPrint("TyGear: "..TyGearFormatItemWithScore(TyGearBestItems[INVSLOT_MAINHAND].info, TyGearBestItems[INVSLOT_MAINHAND].score).." combined with "..TyGearFormatItemWithScore(TyGearBestItems[INVSLOT_OFFHAND].info, TyGearBestItems[INVSLOT_OFFHAND].score).." was determined to be better than "..TyGearFormatItemWithScore(equippedMain, mainScore)..".  "..TyGearDescribeAutoEquipDecision(TyGearBestItems[INVSLOT_MAINHAND].info, isMainHandSlotLocked or isOffHandSlotLocked, (isMainHandSlotLocked and INVSLOT_MAINHAND or INVSLOT_OFFHAND)), 1)
+						TyGearPrint("TyGear: "..TyGearFormatItemWithScore(TyGearBestItems[INVSLOT_MAINHAND].info, TyGearBestItems[INVSLOT_MAINHAND].score).." combined with "..TyGearFormatItemWithScore(TyGearBestItems[INVSLOT_OFFHAND].info, TyGearBestItems[INVSLOT_OFFHAND].score).." was determined to be better than "..TyGearFormatItemWithScore(equippedMain, mainScore)..".  "..TyGearDescribePairAutoEquipDecision(TyGearBestItems[INVSLOT_MAINHAND].info, TyGearBestItems[INVSLOT_OFFHAND].info, isMainHandSlotLocked or isOffHandSlotLocked, (isMainHandSlotLocked and INVSLOT_MAINHAND or INVSLOT_OFFHAND)), 1)
 						TyGearPrintItem(TyGearBestItems[INVSLOT_MAINHAND].info)
 						TyGearPrintItem(TyGearBestItems[INVSLOT_OFFHAND].info)
 						TyGearPrintItem(equippedMain)
@@ -12802,7 +12918,7 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 						local mainScore = TyGearEquippedItems[INVSLOT_MAINHAND].score
 						local equippedOff = TyGearEquippedItems[INVSLOT_OFFHAND].info
 						local offScore = TyGearEquippedItems[INVSLOT_OFFHAND].score
-						TyGearPrint("TyGear: "..TyGearFormatPairingWithScores(TyGearBestItems[INVSLOT_MAINHAND].info, TyGearBestItems[INVSLOT_MAINHAND].score, TyGearBestItems[INVSLOT_OFFHAND].info, TyGearBestItems[INVSLOT_OFFHAND].score).." was determined to be better than "..TyGearFormatPairingWithScores(equippedMain, mainScore, equippedOff, offScore)..".  "..TyGearDescribeAutoEquipDecision(TyGearBestItems[INVSLOT_MAINHAND].info, isMainHandSlotLocked or isOffHandSlotLocked, (isMainHandSlotLocked and INVSLOT_MAINHAND or INVSLOT_OFFHAND)), 1)
+						TyGearPrint("TyGear: "..TyGearFormatPairingWithScores(TyGearBestItems[INVSLOT_MAINHAND].info, TyGearBestItems[INVSLOT_MAINHAND].score, TyGearBestItems[INVSLOT_OFFHAND].info, TyGearBestItems[INVSLOT_OFFHAND].score).." was determined to be better than "..TyGearFormatPairingWithScores(equippedMain, mainScore, equippedOff, offScore)..".  "..TyGearDescribePairAutoEquipDecision(TyGearBestItems[INVSLOT_MAINHAND].info, TyGearBestItems[INVSLOT_OFFHAND].info, isMainHandSlotLocked or isOffHandSlotLocked, (isMainHandSlotLocked and INVSLOT_MAINHAND or INVSLOT_OFFHAND)), 1)
 						TyGearPrintItem(TyGearBestItems[INVSLOT_MAINHAND].info)
 						TyGearPrintItem(TyGearBestItems[INVSLOT_OFFHAND].info)
 						TyGearPrintItem(equippedMain)
@@ -14564,6 +14680,7 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 			-- Aborting here made rings/necks score as 0 when only some lines were restricted.
 			if issecretvalue and issecretvalue(textLeftText) then
 				sawSecretTooltipLine = true
+				TyGearNoteOwnedBindLine(info, nil, true)
 				if TyGearIsReagentBag(info) then
 					TyGearAssignReagentBagSlots(info)
 					return info
@@ -14587,6 +14704,7 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 				TyGearNormalizeWeaponDamageStats(info)
 			else
 			textLeftText = TyGearStripTooltipMarkup(textLeftText)
+			TyGearNoteOwnedBindLine(info, textLeftText, false)
 			-- Read rightText early so split stat lines ("Armor" | "189") still score.
 			local textRight, textRightText
 			if tooltipData and tooltipData.lines then
@@ -14647,7 +14765,8 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 				end
 			end
 			if (i==numLines) and
-			(not info.bop) then
+			(not info.bop) and
+			(not info.soulbound) then
 				info.boe = 1
 			end
 			if textLeftText == ITEM_UNIQUE or textLeftText == ITEM_UNIQUE_EQUIPPABLE then
@@ -14810,6 +14929,8 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 			end -- non-secret tooltip line
 		end
 	end
+
+	TyGearFinishOwnedBindFlags(info)
 
 	-- Base armor / shield block / primary stats from the item API when tooltip lines omitted them.
 	-- Weapon DPS may appear here; min/max damage and swing speed still require the tooltip.
@@ -16335,6 +16456,18 @@ function TyGearTooltipHook(tooltip, tooltipData)
 		tooltip:AddDoubleLine(
 			"TyGear: soulbinding:",
 			table.concat(soulbindingTable,", "),
+			HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b,
+			HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b
+		)
+		local ownedBind = info.soulbound and "soulbound" or "not soulbound"
+		if info.tradeable then
+			ownedBind = ownedBind..", tradeable"
+		elseif info.tradeableUnknown then
+			ownedBind = ownedBind..", trade unread"
+		end
+		tooltip:AddDoubleLine(
+			"TyGear: owned bind:",
+			ownedBind,
 			HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b,
 			HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b
 		)

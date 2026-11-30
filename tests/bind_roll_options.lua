@@ -208,4 +208,87 @@ eq(env.TyGearWhiteGearSellModeSellsAll("all"), true, "All common gear sells ever
 eq(env.TyGearWhiteGearSellModeSellsAll("unsuitable"), false, "Unsuitable only does not sell every white gear piece")
 eq(env.TyGearWhiteGearSellModeIsSelected("All common gear", "all"), true, "label and value count as the same All common gear choice")
 
+local off = {
+	AutoConfirmBindingBoPGreens = false,
+	AutoConfirmBindingBoEGreens = false,
+	AutoConfirmBindingBoPBlues = false,
+	AutoConfirmBindingBoEBlues = false,
+	AutoConfirmBindingBoPEpics = false,
+	AutoConfirmBindingBoEEpics = false,
+}
+eq(env.TyGearShouldAutoEquipItem({ rarity = 3, soulbound = 1, bop = 1 }, off), true, "soulbound untradeable blue equips with the cell off")
+eq(env.TyGearShouldAutoEquipItem({ rarity = 4, soulbound = 1, bop = 1 }, off), true, "soulbound untradeable epic equips with the cell off")
+eq(env.TyGearShouldAutoEquipItem({ rarity = 3, soulbound = 1, bop = 1, tradeable = 1 }, off), false, "tradeable soulbound blue stays on the cell")
+eq(env.TyGearShouldAutoEquipItem({ rarity = 4, soulbound = 1, tradeable = 1 }, off), false, "tradeable soulbound epic stays on the cell")
+eq(env.TyGearShouldAutoEquipItem({ rarity = 3, soulbound = 1, tradeableUnknown = 1 }, off), false, "unreadable trade timer stays on the cell")
+eq(env.TyGearShouldAutoEquipItem({ rarity = 2, soulbound = 1, bop = 1 }, off), false, "soulbound greens still follow the cell")
+eq(env.TyGearShouldAutoEquipItem({ rarity = 3, bop = 1 }, off), false, "BoP blue that is not yet soulbound follows the cell")
+eq(env.TyGearShouldAutoEquipItem({ rarity = 3, boe = 1 }, off), false, "BoE blue follows the cell")
+eq(env.TyGearShouldAutoEquipItem({ rarity = 3, soulbound = 1, bop = 1, tradeable = 1 }, { AutoConfirmBindingBoPBlues = true }), true, "tradeable soulbound blue still equips when the cell is on")
+eq(env.TyGearDescribeAutoEquipDecision({ rarity = 3, soulbound = 1 }, false, 16, off), "Equipping.", "soulbound untradeable blue says Equipping")
+eq(env.TyGearDescribePairAutoEquipDecision({ rarity = 3, soulbound = 1 }, { rarity = 3, boe = 1 }, false, 16, off), "Equipping.", "one soulbound weapon in a pair is enough to equip")
+eq(env.TyGearDescribePairAutoEquipDecision({ rarity = 3, boe = 1 }, { rarity = 4, boe = 1 }, false, 16, off), "Would equip if automatic equipping for this rarity and bind type was enabled.", "a pair with no allowed item keeps the bind-cell message")
+eq(env.TyGearDescribePairAutoEquipDecision({ rarity = 3, soulbound = 1 }, { rarity = 3, soulbound = 1 }, true, 16, off), "Would equip, but slot 16 is locked.", "locked weapon slot still wins for a soulbound pair")
+
+env.ITEM_SOULBOUND = "Soulbound"
+env.BIND_TRADE_TIME_REMAINING = "You may trade this item with players that were also eligible to loot this item for the next %s (including time offline)."
+eq(env.TyGearTextIsSoulbound("Soulbound"), true, "Soulbound line")
+eq(env.TyGearTextIsSoulbound("Binds when picked up"), false, "BoP wording is not already soulbound")
+eq(env.TyGearTextIsTradeableBind("You may trade this item with players that were also eligible to loot this item for the next 2 hrs (including time offline)."), true, "trade timer matches the global prefix")
+eq(env.TyGearTextIsTradeableBind("Main Hand"), false, "weapon slot is not a trade timer")
+
+local function readTooltip(lines)
+	local info = { rarity = 3 }
+	for _, line in ipairs(lines) do
+		if line == false then
+			env.TyGearNoteOwnedBindLine(info, nil, true)
+		else
+			env.TyGearNoteOwnedBindLine(info, line, false)
+		end
+	end
+	env.TyGearFinishOwnedBindFlags(info)
+	return info
+end
+
+local bound = readTooltip({ "Butcher's Cleaver", "Soulbound", "Main Hand", "Sword" })
+eq(bound.soulbound, 1, "tooltip Soulbound sets the flag")
+eq(bound.tradeable, nil, "no trade line leaves tradeable unset")
+eq(env.TyGearShouldAutoEquipItem(bound, off), true, "parsed soulbound blue equips")
+
+local tradeableItem = readTooltip({
+	"Butcher's Cleaver",
+	"Soulbound",
+	"You may trade this item with players that were also eligible to loot this item for the next 1 hour 30 min (including time offline).",
+	"Main Hand",
+})
+eq(tradeableItem.tradeable, 1, "trade timer sets tradeable")
+eq(env.TyGearShouldAutoEquipItem(tradeableItem, off), false, "parsed tradeable blue does not equip")
+
+local hidden = readTooltip({ "Butcher's Cleaver", "Soulbound", false, "Sword" })
+eq(hidden.tradeableUnknown, 1, "secret line after Soulbound hides the trade timer")
+eq(env.TyGearShouldAutoEquipItem(hidden, off), false, "hidden trade timer does not equip")
+
+local laterSecret = readTooltip({ "Butcher's Cleaver", "Soulbound", "Main Hand", "Sword", false })
+eq(laterSecret.tradeableUnknown, nil, "a secret stat line after the bind window is not a trade timer")
+eq(env.TyGearShouldAutoEquipItem(laterSecret, off), true, "secret stats still allow a soulbound blue")
+
+env.C_Item = { IsBound = function() return true end }
+local fromApi = { rarity = 4, itemLocation = {} }
+env.TyGearFinishOwnedBindFlags(fromApi)
+eq(fromApi.soulbound, 1, "IsBound marks the item soulbound")
+eq(fromApi.tradeableUnknown, 1, "IsBound without a tooltip does not prove it is untradeable")
+eq(env.TyGearShouldAutoEquipItem(fromApi, off), false, "API-only soulbound epic stays gated")
+
+local readable = { rarity = 4, itemLocation = {} }
+env.TyGearNoteOwnedBindLine(readable, "Cleaver", false)
+env.TyGearNoteOwnedBindLine(readable, "Item Level 45", false)
+env.TyGearNoteOwnedBindLine(readable, "Main Hand", false)
+env.TyGearFinishOwnedBindFlags(readable)
+eq(readable.soulbound, 1, "readable tooltip plus IsBound is soulbound")
+eq(readable.tradeableUnknown, nil, "readable tooltip with no trade line is untradeable")
+eq(env.TyGearShouldAutoEquipItem(readable, off), true, "IsBound epic with a readable tooltip equips")
+
+env.BIND_TRADE_TIME_REMAINING = "You may trade this item for the next %1$s."
+eq(env.TyGearTextIsTradeableBind("You may trade this item for the next 2 hours."), true, "positional format prefix still matches")
+
 print("bind roll options: ok")
