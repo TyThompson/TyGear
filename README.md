@@ -23,7 +23,7 @@ Install as `Interface/AddOns/TyGear`. Disable AutoGear while using TyGear — bo
 - Keep-list items live on the **Keep List** tab. They are not sold; they can still fill an empty gear slot, but are not treated as upgrades over gear you already wear. **Keep unbound grey gear** is on that tab. The list starts with Forever crafting tools; add more near the top. Every fishing pole is kept when selling even if its item ID is removed.
 - Items you always want to **NEED** (for example a crafting uncommon in a dungeon) go on the **Need List** tab; add them near the top of that tab or with a key binding.
 - Items you always want to **GREED** (for example a BoE you want for the auction house instead of needing) go on the **Greed List** tab. The Need List wins if an item is on both.
-- Weapons your class can never learn are skipped (no roll). Weapons the class can learn but you have not trained yet are still rolled on — need when they are an upgrade — and show a score with "(won't equip)" until the skill is learned. They are not equipped until then.
+- Weapons that are unusable because your class can never learn them are greeded, except BoE rares and BoE epics which stay a manual roll (Need List can still force NEED). Weapons the class can learn but you have not trained yet are still rolled on — need when they are an upgrade — and show a score with "(won't equip)" until the skill is learned. They are not equipped until then.
 - Mounts and crafting patterns are never rolled on automatically.
 - **Roll greed on non-gear loot** is off by default. If you turn it on, TyGear greeds non-gear loot (including crafting reagents). Need-list and greed-list items still roll even when that option is off.
 
