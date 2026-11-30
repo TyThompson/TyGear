@@ -776,11 +776,11 @@ local ENGLISH_CLASS_NAMES = {
 
 --longer rarity words first so "greens" is not split into a colored "green"
 local QUALITY_WORDS = {
-	{ quality = 2, words = { "uncommon", "ungewöhnlich", "ungewoehnlich", "greens", "green", "grüne", "gruene", "grün", "gruen" } },
-	{ quality = 3, words = { "rare", "selten", "blues", "blue", "blaue", "blau" } },
+	{ quality = 2, words = { "uncommons", "uncommon", "ungewöhnlich", "ungewoehnlich", "greens", "green", "grüne", "gruene", "grün", "gruen" } },
+	{ quality = 3, words = { "rares", "rare", "selten", "blues", "blue", "blaue", "blau" } },
 	{ quality = 4, words = { "purples", "purple", "lila", "epics", "epic", "epische", "episch" } },
 	{ quality = 0, words = { "greys", "grey", "gray", "graue", "grau" } },
-	{ quality = 1, words = { "whites", "white", "weiße", "weisse", "weiß", "weiss" } },
+	{ quality = 1, words = { "commons", "common", "gewöhnlich", "gewoehnlich", "whites", "white", "weiße", "weisse", "weiß", "weiss" } },
 	{ gold = true, words = { "golds", "gold" } },
 }
 
@@ -1267,7 +1267,7 @@ function TyGearNormalizeWhiteGearSellMode(mode)
 	end
 	if type(mode) == "string" then
 		local lowered = string.lower(mode)
-		if lowered == "all" or lowered == "all white gear" or lowered == "allwhite" then
+		if lowered == "all" or lowered == "all common gear" or lowered == "all white gear" or lowered == "allwhite" then
 			return TyGearWhiteGearSellAll
 		end
 		if lowered == "unsuitable" or lowered == "unsuitable only" or lowered == "unsuitableonly" then
@@ -1277,7 +1277,7 @@ function TyGearNormalizeWhiteGearSellMode(mode)
 			return TyGearWhiteGearSellOff
 		end
 		if L then
-			if mode == L["All white gear"] then return TyGearWhiteGearSellAll end
+			if mode == L["All common gear"] then return TyGearWhiteGearSellAll end
 			if mode == L["Unsuitable only"] then return TyGearWhiteGearSellUnsuitable end
 			if mode == L["Don't sell"] then return TyGearWhiteGearSellOff end
 		end
@@ -1303,7 +1303,7 @@ function TyGearWhiteGearSellModeChoices()
 	return {
 		{ ["value"] = TyGearWhiteGearSellOff, ["label"] = L["Don't sell"] },
 		{ ["value"] = TyGearWhiteGearSellUnsuitable, ["label"] = L["Unsuitable only"] },
-		{ ["value"] = TyGearWhiteGearSellAll, ["label"] = L["All white gear"] },
+		{ ["value"] = TyGearWhiteGearSellAll, ["label"] = L["All common gear"] },
 	}
 end
 
@@ -6732,7 +6732,7 @@ local function buildIgnoreSection(optionsPage)
 
 	--keep list and its options live on the ignore list; items here are not sold (empty slots may still be filled)
 	addSubheader(L["Keep List"])
-	local keepListDescription = L["Item names or IDs separated by commas.  Greys and common (white) items listed here are not sold. They can still fill an empty gear slot, but they are not treated as upgrades over gear you already wear.\n\nWhite selling only covers weapons and armor, so non-gear whites do not need to be listed. Profession weapons such as Skinning Knife, Mining Pick, Blacksmith Hammer, Arclight Spanner, and Herbalist's Spade are always kept and do not need to be listed. Every fishing pole is kept even if it is not listed here.\n\nShift-click an item while this box has focus to add it, or assign \"Toggle hovered item on ignore list\" in Key Bindings and press it while hovering an item. New items are added near the top of the list."]
+	local keepListDescription = L["Item names or IDs separated by commas.  Greys and common items listed here are not sold. They can still fill an empty gear slot, but they are not treated as upgrades over gear you already wear.\n\nCommon selling only covers weapons and armor, so non-gear common items do not need to be listed. Profession weapons such as Skinning Knife, Mining Pick, Blacksmith Hammer, Arclight Spanner, and Herbalist's Spade are always kept and do not need to be listed. Every fishing pole is kept even if it is not listed here.\n\nShift-click an item while this box has focus to add it, or assign \"Toggle hovered item on ignore list\" in Key Bindings and press it while hovering an item. New items are added near the top of the list."]
 	addNote(keepListDescription)
 
 	local unboundRow = newBlockSettingRow(
@@ -7372,7 +7372,7 @@ end
 
 --Forever Keep List tab: keep options, add box, then kept items. Items here are not sold; they may still fill empty slots.
 local function buildKeepListPage(listMenu)
-	local keepHelp = L["Greys and common (white) items listed here are not sold. They can still fill an empty gear slot, but they are not treated as upgrades over gear you already wear. White selling only covers weapons and armor, so non-gear whites do not need to be listed. Profession weapons that exist on WoW Forever, such as Skinning Knife, Mining Pick, Blacksmith Hammer, and Arclight Spanner, are always kept and do not need to be listed. Every fishing pole is kept even if it is not listed here."]
+	local keepHelp = L["Greys and common items listed here are not sold. They can still fill an empty gear slot, but they are not treated as upgrades over gear you already wear. Common selling only covers weapons and armor, so non-gear common items do not need to be listed. Profession weapons that exist on WoW Forever, such as Skinning Knife, Mining Pick, Blacksmith Hammer, and Arclight Spanner, are always kept and do not need to be listed. Every fishing pole is kept even if it is not listed here."]
 	local addItemsHelp = L["Item names or IDs separated by commas. Shift-click an item while this box has focus to add it, or assign \"Toggle hovered item on ignore list\" in Key Bindings and press it while hovering an item. That keeps the item from being sold; it can still fill an empty gear slot. New items are added near the top of the list."]
 
 	local titleRow = CreateFrame("Frame", nil, listMenu)
@@ -7687,7 +7687,7 @@ end
 
 --Forever Need List tab: add box near the top, then items TyGear should always NEED on
 local function buildNeedListPage(listMenu)
-	local needHelp = L["Items listed here are always rolled NEED when they appear as group loot, even if they are not gear upgrades. Useful for crafting greens you keep needing in a dungeon. Mounts, crafting patterns, and ignored items are still skipped."]
+	local needHelp = L["Items listed here are always rolled NEED when they appear as group loot, even if they are not gear upgrades. Useful for crafting uncommons you keep needing in a dungeon. Mounts, crafting patterns, and ignored items are still skipped."]
 	local addItemsHelp = L["Item names or IDs separated by commas. Shift-click an item while this box has focus to add it, or assign \"Toggle hovered item on need list\" in Key Bindings and press it while hovering an item. New items are added near the top of the list."]
 
 	local titleRow = CreateFrame("Frame", nil, listMenu)
@@ -8519,7 +8519,7 @@ local function optionsSetup(optionsMenu)
 					local mode
 					if force == false or lowered == "off" or lowered == "none" or lowered == "dont" or lowered == "don't" or lowered == "disable" then
 						mode = TyGearWhiteGearSellOff
-					elseif force == true or lowered == "all" or lowered == "allwhite" or lowered == "all white gear" then
+					elseif force == true or lowered == "all" or lowered == "allwhite" or lowered == "all common gear" then
 						mode = TyGearWhiteGearSellAll
 					elseif lowered == "unsuitable" or lowered == "unsuitableonly" or lowered == "unsuitable only" then
 						mode = TyGearWhiteGearSellUnsuitable
@@ -8765,7 +8765,7 @@ local function optionsSetup(optionsMenu)
 			frame[i] = createSoulBindingCheckboxGrid(
 				page,
 				gridRows,
-				v["columns"] or { L["Bind on Pickup (BoP)"], L["Bind on Equip (BoE)"] },
+				v["columns"] or { L["Bind on Pickup"], L["Bind on Equip"] },
 				v["label"],
 				v["description"],
 				function(widget) optionsPage:EnableWheel(widget) end
@@ -8794,9 +8794,9 @@ local function optionsSetup(optionsMenu)
 				if bopCheck then bopCheck:SetChecked(force) end
 				if boeCheck then boeCheck:SetChecked(force) end
 				if force then
-					TyGearPrint("TyGear: "..L["Automatically confirming soul-binding for greens is now enabled."], 0)
+					TyGearPrint("TyGear: "..L["Automatically confirming soul-binding for uncommons is now enabled."], 0)
 				else
-					TyGearPrint("TyGear: "..L["Automatically confirming soul-binding for greens is now disabled.  TyGear will still try to equip green binding gear, but you will have to confirm soul-binding manually."], 0)
+					TyGearPrint("TyGear: "..L["Automatically confirming soul-binding for uncommons is now disabled.  TyGear will still try to equip uncommon binding gear, but you will have to confirm soul-binding manually."], 0)
 				end
 			end)
 			return
@@ -9988,8 +9988,8 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["options"] = TyGearBoERollModeChoices,
 				["dropdownWidth"] = 180,
 				["cliCommands"] = { "greengearroll", "rollgreens", "rollongreens", "lootgreens", "roll", "loot", "rolling" },
-				["label"] = L["Green gear roll"],
-				["description"] = L["How to handle group loot of green rarity gear.  Need if upgrade rolls NEED when the item is an upgrade, and otherwise rolls GREED.  Always Need rolls NEED even when it is not an upgrade.  Don't roll leaves every green gear roll to you.  Non-gear greens follow Roll greed on non-gear loot.  TyGear still evaluates these rolls and prints its evaluation if verbosity is set to 1 (%s) or higher.  The Greed List, Need List, and Never auto-need still win."]:format(TyGearGetAllowedVerbosityName(1))
+				["label"] = L["Uncommon gear roll"],
+				["description"] = L["How to handle group loot of uncommon gear.  Need if upgrade rolls NEED when the item is an upgrade, and otherwise rolls GREED.  Always Need rolls NEED even when it is not an upgrade.  Don't roll leaves every uncommon gear roll to you.  Non-gear uncommons follow Roll greed on non-gear loot.  TyGear still evaluates these rolls and prints its evaluation if verbosity is set to 1 (%s) or higher.  The Greed List, Need List, and Never auto-need still win."]:format(TyGearGetAllowedVerbosityName(1))
 			},
 			{
 				["option"] = "AutoRollOnBoPBlues",
@@ -9998,10 +9998,10 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["cliCommands"] = { "rollbopblues", "rollonbopblues", "lootbopblues" },
 				["cliTrue"] = { "enable", "on", "start" },
 				["cliFalse"] = { "disable", "off", "stop" },
-				["label"] = L["Automatically roll on BoP blues"],
-				["description"] = L["Automatically roll on group loot of blue rarity which binds when picked up, depending on internal stat weights.  If this is disabled, TyGear will still evaluate these loot rolls and print its evaluation if verbosity is set to 1 (%s) or higher."]:format(TyGearGetAllowedVerbosityName(1)),
-				["toggleDescriptionTrue"] = L["Automatically rolling on group loot of blue rarity which binds when picked up is now enabled."],
-				["toggleDescriptionFalse"] = L["Automatically rolling on group loot of blue rarity which binds when picked up is now disabled.  TyGear will still try to equip gear received through other means, but you will have to roll on this loot manually."]
+				["label"] = L["Automatically roll on BoP rares"],
+				["description"] = L["Automatically roll on group loot of rare quality which binds when picked up, depending on internal stat weights.  If this is disabled, TyGear will still evaluate these loot rolls and print its evaluation if verbosity is set to 1 (%s) or higher."]:format(TyGearGetAllowedVerbosityName(1)),
+				["toggleDescriptionTrue"] = L["Automatically rolling on group loot of rare quality which binds when picked up is now enabled."],
+				["toggleDescriptionFalse"] = L["Automatically rolling on group loot of rare quality which binds when picked up is now disabled.  TyGear will still try to equip gear received through other means, but you will have to roll on this loot manually."]
 			},
 			{
 				["option"] = "BoEBlueRollMode",
@@ -10011,8 +10011,8 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["options"] = TyGearBoERollModeChoices,
 				["dropdownWidth"] = 180,
 				["cliCommands"] = { "boeblueroll", "rollboeblues", "rollonboeblues", "lootboeblues" },
-				["label"] = L["BoE blue roll"],
-				["description"] = L["How to handle group loot of blue rarity which binds when equipped.  Need if upgrade rolls NEED when the item is an upgrade, and otherwise leaves the roll to you.  Always Need rolls NEED even when it is not an upgrade.  Don't roll leaves every roll to you.  TyGear still evaluates these rolls and prints its evaluation if verbosity is set to 1 (%s) or higher.  The Greed List, Need List, and Never auto-need still win."]:format(TyGearGetAllowedVerbosityName(1))
+				["label"] = L["BoE rare roll"],
+				["description"] = L["How to handle group loot of rare quality which binds when equipped.  Need if upgrade rolls NEED when the item is an upgrade, and otherwise leaves the roll to you.  Always Need rolls NEED even when it is not an upgrade.  Don't roll leaves every roll to you.  TyGear still evaluates these rolls and prints its evaluation if verbosity is set to 1 (%s) or higher.  The Greed List, Need List, and Never auto-need still win."]:format(TyGearGetAllowedVerbosityName(1))
 			},
 			{
 				["option"] = "AutoRollOnBoPEpics",
@@ -10022,9 +10022,9 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["cliTrue"] = { "enable", "on", "start" },
 				["cliFalse"] = { "disable", "off", "stop" },
 				["label"] = L["Automatically roll on BoP epics"],
-				["description"] = L["Automatically roll on group loot of epic rarity which binds when picked up, depending on internal stat weights.  If this is disabled, TyGear will still evaluate these loot rolls and print its evaluation if verbosity is set to 1 (%s) or higher."]:format(TyGearGetAllowedVerbosityName(1)),
-				["toggleDescriptionTrue"] = L["Automatically rolling on group loot of epic rarity which binds when picked up is now enabled."],
-				["toggleDescriptionFalse"] = L["Automatically rolling on group loot of epic rarity which binds when picked up is now disabled.  TyGear will still try to equip gear received through other means, but you will have to roll on this loot manually."]
+				["description"] = L["Automatically roll on group loot of epic quality which binds when picked up, depending on internal stat weights.  If this is disabled, TyGear will still evaluate these loot rolls and print its evaluation if verbosity is set to 1 (%s) or higher."]:format(TyGearGetAllowedVerbosityName(1)),
+				["toggleDescriptionTrue"] = L["Automatically rolling on group loot of epic quality which binds when picked up is now enabled."],
+				["toggleDescriptionFalse"] = L["Automatically rolling on group loot of epic quality which binds when picked up is now disabled.  TyGear will still try to equip gear received through other means, but you will have to roll on this loot manually."]
 			},
 			{
 				["option"] = "BoEEpicRollMode",
@@ -10035,7 +10035,7 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["dropdownWidth"] = 180,
 				["cliCommands"] = { "boeepicroll", "rollboeepics", "rollonboeepics", "lootboeepics" },
 				["label"] = L["BoE epic roll"],
-				["description"] = L["How to handle group loot of epic rarity which binds when equipped.  Need if upgrade rolls NEED when the item is an upgrade, and otherwise leaves the roll to you.  Always Need rolls NEED even when it is not an upgrade.  Don't roll leaves every roll to you.  TyGear still evaluates these rolls and prints its evaluation if verbosity is set to 1 (%s) or higher.  The Greed List, Need List, and Never auto-need still win."]:format(TyGearGetAllowedVerbosityName(1))
+				["description"] = L["How to handle group loot of epic quality which binds when equipped.  Need if upgrade rolls NEED when the item is an upgrade, and otherwise leaves the roll to you.  Always Need rolls NEED even when it is not an upgrade.  Don't roll leaves every roll to you.  TyGear still evaluates these rolls and prints its evaluation if verbosity is set to 1 (%s) or higher.  The Greed List, Need List, and Never auto-need still win."]:format(TyGearGetAllowedVerbosityName(1))
 			},
 			{
 				["option"] = "RollOnNonGearLoot",
@@ -10068,76 +10068,76 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["label"] = L["Automatically confirm soul-binding"],
 				["description"] = L["Automatically confirm soul-binding when equipping an upgrade, causing it to become soulbound.  Each rarity and bind type can be enabled separately.  If a cell is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
 				["columns"] = {
-					L["Bind on Pickup (BoP)"],
-					L["Bind on Equip (BoE)"],
+					L["Bind on Pickup"],
+					L["Bind on Equip"],
 				},
 				["rows"] = {
 					{
-						["label"] = L["Uncommon (Greens)"],
+						["label"] = L["Uncommon"],
 						["cells"] = {
 							{
 								["option"] = "AutoConfirmBindingBoPGreens",
 								["cliCommands"] = { "bindbopgreens", "autobindbopgreens" },
 								["cliTrue"] = { "enable", "on", "start" },
 								["cliFalse"] = { "disable", "off", "stop" },
-								["description"] = L["Automatically confirm soul-binding when equipping an upgrade of green rarity which binds when picked up, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
-								["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for green rarity which binds when picked up is now enabled."],
-								["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for green rarity which binds when picked up is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
+								["description"] = L["Automatically confirm soul-binding when equipping an uncommon upgrade which binds when picked up, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
+								["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for uncommon items which bind when picked up is now enabled."],
+								["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for uncommon items which bind when picked up is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
 							},
 							{
 								["option"] = "AutoConfirmBindingBoEGreens",
 								["cliCommands"] = { "bindboegreens", "autobindboegreens" },
 								["cliTrue"] = { "enable", "on", "start" },
 								["cliFalse"] = { "disable", "off", "stop" },
-								["description"] = L["Automatically confirm soul-binding when equipping an upgrade of green rarity which binds when equipped, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
-								["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for green rarity which binds when equipped is now enabled."],
-								["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for green rarity which binds when equipped is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
+								["description"] = L["Automatically confirm soul-binding when equipping an uncommon upgrade which binds when equipped, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
+								["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for uncommon items which bind when equipped is now enabled."],
+								["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for uncommon items which bind when equipped is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
 							},
 						},
 					},
 					{
-						["label"] = L["Rare (Blues)"],
+						["label"] = L["Rare"],
 						["cells"] = {
 							{
 								["option"] = "AutoConfirmBindingBoPBlues",
 								["cliCommands"] = { "bindbopblues", "autobindbopblues", "blue", "blues", "bindblues", "autobindblues" },
 								["cliTrue"] = { "enable", "on", "start" },
 								["cliFalse"] = { "disable", "off", "stop" },
-								["description"] = L["Automatically confirm soul-binding when equipping an upgrade of blue rarity which binds when picked up, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
-								["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for blue rarity which binds when picked up is now enabled."],
-								["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for blue rarity which binds when picked up is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
+								["description"] = L["Automatically confirm soul-binding when equipping a rare upgrade which binds when picked up, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
+								["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for rare items which bind when picked up is now enabled."],
+								["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for rare items which bind when picked up is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
 							},
 							{
 								["option"] = "AutoConfirmBindingBoEBlues",
 								["cliCommands"] = { "bindboeblues", "autobindboeblues" },
 								["cliTrue"] = { "enable", "on", "start" },
 								["cliFalse"] = { "disable", "off", "stop" },
-								["description"] = L["Automatically confirm soul-binding when equipping an upgrade of blue rarity which binds when equipped, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
-								["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for blue rarity which binds when equipped is now enabled."],
-								["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for blue rarity which binds when equipped is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
+								["description"] = L["Automatically confirm soul-binding when equipping a rare upgrade which binds when equipped, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
+								["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for rare items which bind when equipped is now enabled."],
+								["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for rare items which bind when equipped is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
 							},
 						},
 					},
 					{
-						["label"] = L["Epic (Purples)"],
+						["label"] = L["Epic"],
 						["cells"] = {
 							{
 								["option"] = "AutoConfirmBindingBoPEpics",
 								["cliCommands"] = { "bindbopepics", "autobindbopepics", "epic", "epics", "bindepics", "autobindepics" },
 								["cliTrue"] = { "enable", "on", "start" },
 								["cliFalse"] = { "disable", "off", "stop" },
-								["description"] = L["Automatically confirm soul-binding when equipping an upgrade of epic rarity which binds when picked up, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
-								["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for epic rarity which binds when picked up is now enabled."],
-								["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for epic rarity which binds when picked up is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
+								["description"] = L["Automatically confirm soul-binding when equipping an epic upgrade which binds when picked up, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
+								["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for epic items which bind when picked up is now enabled."],
+								["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for epic items which bind when picked up is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
 							},
 							{
 								["option"] = "AutoConfirmBindingBoEEpics",
 								["cliCommands"] = { "bindboeepics", "autobindboeepics" },
 								["cliTrue"] = { "enable", "on", "start" },
 								["cliFalse"] = { "disable", "off", "stop" },
-								["description"] = L["Automatically confirm soul-binding when equipping an upgrade of epic rarity which binds when equipped, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
-								["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for epic rarity which binds when equipped is now enabled."],
-								["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for epic rarity which binds when equipped is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
+								["description"] = L["Automatically confirm soul-binding when equipping an epic upgrade which binds when equipped, causing it to become soulbound.  If this is disabled, TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."],
+								["toggleDescriptionTrue"] = L["Automatically confirming soul-binding for epic items which bind when equipped is now enabled."],
+								["toggleDescriptionFalse"] = L["Automatically confirming soul-binding for epic items which bind when equipped is now disabled.  TyGear will still try to equip that gear, but you will have to confirm soul-binding manually."]
 							},
 						},
 					},
@@ -10149,10 +10149,10 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["cliCommands"] = { "score", "tooltip", "tooltips" },
 				["cliTrue"] = { "show", "enable", "on", "start" },
 				["cliFalse"] = { "hide", "disable", "off", "stop" },
-				["label"] = L["Show TyGear score in item tooltips"],
-				["description"] = L["Show total TyGear item score from internal TyGear stat weights in item tooltips."],
-				["toggleDescriptionTrue"] = L["Showing score in item tooltips is now enabled."],
-				["toggleDescriptionFalse"] = L["Showing score in item tooltips is now disabled."]
+				["label"] = L["Show TyGear score"],
+				["description"] = L["Show total TyGear item score from internal TyGear stat weights."],
+				["toggleDescriptionTrue"] = L["Showing score is now enabled."],
+				["toggleDescriptionFalse"] = L["Showing score is now disabled."]
 			},
 			{
 				["option"] = "ReasonsInTooltips",
@@ -10160,10 +10160,10 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["cliCommands"] = { "reason", "reasons" },
 				["cliTrue"] = { "show", "enable", "on", "start" },
 				["cliFalse"] = { "hide", "disable", "off", "stop" },
-				["label"] = L["Show won't-equip reasons in item tooltips"],
-				["description"] = L["Show reasons TyGear won't automatically equip items in item tooltips, except when the score is lower than the equipped item's score."],
-				["toggleDescriptionTrue"] = L["Showing won't-auto-equip reasons in item tooltips is now enabled."],
-				["toggleDescriptionFalse"] = L["Showing won't-auto-equip reasons in item tooltips is now disabled."]
+				["label"] = L["Show won't-equip reasons"],
+				["description"] = L["Show reasons TyGear won't automatically equip items, except when the score is lower than the equipped item's score."],
+				["toggleDescriptionTrue"] = L["Showing won't-auto-equip reasons is now enabled."],
+				["toggleDescriptionFalse"] = L["Showing won't-auto-equip reasons is now disabled."]
 			},
 			{
 				["option"] = "AlwaysCompareGear",
@@ -10172,10 +10172,10 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["cliTrue"] = { "enable", "on", "start" },
 				["cliFalse"] = { "disable", "off", "stop" },
 				["cvar"] = "alwaysCompareItems",
-				["label"] = L["Always show equipped gear comparison tooltips"],
-				["description"] = L["Always show equipped gear comparison tooltips when viewing tooltips for gear that's not equipped.  If this is disabled, you can still show gear comparison tooltips while holding the Shift key."],
-				["toggleDescriptionTrue"] = L["Always showing gear comparison tooltips when viewing gear tooltips is now enabled."],
-				["toggleDescriptionFalse"] = L["Always showing gear comparison tooltips when viewing gear tooltips is now disabled.  You can still show gear comparison tooltips while holding the Shift key."]
+				["label"] = L["Always show equipped gear comparison"],
+				["description"] = L["Always show equipped gear comparison when viewing gear that's not equipped.  If this is disabled, you can still show the comparison while holding the Shift key."],
+				["toggleDescriptionTrue"] = L["Always showing equipped gear comparison is now enabled."],
+				["toggleDescriptionFalse"] = L["Always showing equipped gear comparison is now disabled.  You can still show the comparison while holding the Shift key."]
 			},
 			{
 				["option"] = "AlwaysShowScoreComparisons",
@@ -10183,10 +10183,10 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["cliCommands"] = { "scorecomparisons", "scorecomparisonsalways", "alwaysshowscorecomparisons" },
 				["cliTrue"] = { "enable", "on", "start" },
 				["cliFalse"] = { "disable", "off", "stop" },
-				["label"] = L["Always show score comparisons in tooltips"],
-				["description"] = L["Always show score comparisons in the item tooltip, even when also showing the comparison tooltip.  If this is enabled, only the score for the current item will be shown in the tooltip."],
-				["toggleDescriptionTrue"] = L["Always show score comparisons in gear tooltips is now enabled."],
-				["toggleDescriptionFalse"] = L["Always show score comparisons in gear tooltips is now disabled."]
+				["label"] = L["Always show score comparisons"],
+				["description"] = L["Always show score comparisons, even when also showing the comparison tooltip.  If this is enabled, only the score for the current item will be shown."],
+				["toggleDescriptionTrue"] = L["Always showing score comparisons is now enabled."],
+				["toggleDescriptionFalse"] = L["Always showing score comparisons is now disabled."]
 			},
 			{
 				["option"] = "ShowBindingHintsInTooltips",
@@ -10194,10 +10194,10 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["cliCommands"] = { "bindinghints", "hints", "keyhints" },
 				["cliTrue"] = { "show", "enable", "on", "start" },
 				["cliFalse"] = { "hide", "disable", "off", "stop" },
-				["label"] = L["Show key binding hints in item tooltips"],
-				["description"] = L["When TyGear key bindings are assigned, show a short hint line on item tooltips for keep/ignore, need list, and greed list. Turn this off to hide those lines; the key bindings still work."],
-				["toggleDescriptionTrue"] = L["Showing key binding hints in item tooltips is now enabled."],
-				["toggleDescriptionFalse"] = L["Showing key binding hints in item tooltips is now disabled."]
+				["label"] = L["Show key binding hints"],
+				["description"] = L["When TyGear key bindings are assigned, show a short hint line for keep/ignore, need list, and greed list. Turn this off to hide those lines; the key bindings still work."],
+				["toggleDescriptionTrue"] = L["Showing key binding hints is now enabled."],
+				["toggleDescriptionFalse"] = L["Showing key binding hints is now disabled."]
 			},
 			{
 				["option"] = "AutoSellGreys",
@@ -10220,8 +10220,8 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["options"] = TyGearWhiteGearSellModeChoices,
 				["dropdownWidth"] = 180,
 				["cliCommands"] = { "whitegearsell", "sellwhitegear", "sellwhites", "sellunsuitable", "unsuitablewhites", "whitegear" },
-				["label"] = L["White gear sell"],
-				["description"] = L["Only sells white gear (weapons and armor). Choose Don't sell, Unsuitable only (white weapons and armor your class can't equip), or All white gear (including pieces you can equip).  Other white items such as trade goods and enchanting rods are never sold.  Hold Shift while opening the vendor to skip selling that time.\n\nTyGear keeps quest items, items the current vendor accepts as payment, items it would equip as upgrades, tabards, the ignore list, and the keep list.  Fishing poles and profession equipment are always kept.  A level requirement alone does not count as unsuitable, since you will be able to wear the item later.  It stops selling when the vendor doesn't buy items or you can't hold more gold.\n\nItems TyGear would sell are marked as junk for bag addons such as Baganator (choose TyGear as the junk source there) and for the default bags."],
+				["label"] = L["Common gear sell"],
+				["description"] = L["Only sells common gear (weapons and armor). Choose Don't sell, Unsuitable only (common weapons and armor your class can't equip), or All common gear (including pieces you can equip).  Other common items such as trade goods and enchanting rods are never sold.  Hold Shift while opening the vendor to skip selling that time.\n\nTyGear keeps quest items, items the current vendor accepts as payment, items it would equip as upgrades, tabards, the ignore list, and the keep list.  Fishing poles and profession equipment are always kept.  A level requirement alone does not count as unsuitable, since you will be able to wear the item later.  It stops selling when the vendor doesn't buy items or you can't hold more gold.\n\nItems TyGear would sell are marked as junk for bag addons such as Baganator (choose TyGear as the junk source there) and for the default bags."],
 				["dropdownPostHook"] = function() TyGearQueueVendorJunkRefresh() end
 			},
 			{
@@ -10231,7 +10231,7 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["shouldUse"] = false, --Forever: Keep List tab; other clients: ignore section on the main options page
 				["editBox"] = true,
 				["label"] = L["Keep List"],
-				["description"] = L["Item names or IDs separated by commas.  Greys and common (white) items listed here are not sold. They can still fill an empty gear slot, but they are not treated as upgrades over gear you already wear.\n\nWhite selling only covers weapons and armor, so non-gear whites do not need to be listed. Profession weapons such as Skinning Knife, Mining Pick, Blacksmith Hammer, Arclight Spanner, and Herbalist's Spade are always kept and do not need to be listed. Every fishing pole is kept even if it is not listed here.\n\nShift-click an item while this box has focus to add it, or assign \"Toggle hovered item on ignore list\" in Key Bindings and press it while hovering an item. New items are added near the top of the list."],
+				["description"] = L["Item names or IDs separated by commas.  Greys and common items listed here are not sold. They can still fill an empty gear slot, but they are not treated as upgrades over gear you already wear.\n\nCommon selling only covers weapons and armor, so non-gear common items do not need to be listed. Profession weapons such as Skinning Knife, Mining Pick, Blacksmith Hammer, Arclight Spanner, and Herbalist's Spade are always kept and do not need to be listed. Every fishing pole is kept even if it is not listed here.\n\nShift-click an item while this box has focus to add it, or assign \"Toggle hovered item on ignore list\" in Key Bindings and press it while hovering an item. New items are added near the top of the list."],
 				["editBoxPostHook"] = function() TyGearQueueVendorJunkRefresh() end
 			},
 			{
@@ -10263,7 +10263,7 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["shouldUse"] = not IS_WOW_FOREVER, --Forever uses the Need List Settings tab instead
 				["editBox"] = true,
 				["label"] = L["Need List"],
-				["description"] = L["Item names or IDs separated by commas. Items listed here are always rolled NEED when they appear as group loot, even if they are not gear upgrades. Useful for crafting greens you keep needing in a dungeon.\n\nShift-click an item while this box has focus to add it, or assign \"Toggle hovered item on need list\" in Key Bindings and press it while hovering an item. New items are added near the top of the list."]
+				["description"] = L["Item names or IDs separated by commas. Items listed here are always rolled NEED when they appear as group loot, even if they are not gear upgrades. Useful for crafting uncommons you keep needing in a dungeon.\n\nShift-click an item while this box has focus to add it, or assign \"Toggle hovered item on need list\" in Key Bindings and press it while hovering an item. New items are added near the top of the list."]
 			},
 			{
 				["option"] = "GreedList",
@@ -10373,10 +10373,10 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["cliCommands"] = { "debuginfo", "debuginfointooltips", "test", "testmode", "rolltestmode" },
 				["cliTrue"] = { "enable", "on", "start" },
 				["cliFalse"] = { "disable", "off", "stop" },
-				["label"] = L["Show debug info in item tooltips (%swarning%s: laggy!)"]:format(RED_FONT_COLOR_CODE, FONT_COLOR_CODE_CLOSE),
-				["description"] = L["This is a test mode to show debug info in tooltips, such as the real roll outcome if the item viewed dropped as a loot roll.  This is to help the developers find and fix bugs in TyGear.  You can use it to help too and report issues.\n\n%sWarning%s: laggy!"]:format(RED_FONT_COLOR_CODE, FONT_COLOR_CODE_CLOSE),
-				["toggleDescriptionTrue"] = L["Debug info in tooltips is now enabled. Info such as whether TyGear would \"%sNEED%s\" or \"%sGREED%s\" on an item will be shown in item tooltips.  (%swarning%s: laggy!)"]:format(GREEN_FONT_COLOR_CODE, FONT_COLOR_CODE_CLOSE, RED_FONT_COLOR_CODE, FONT_COLOR_CODE_CLOSE, RED_FONT_COLOR_CODE, FONT_COLOR_CODE_CLOSE),
-				["toggleDescriptionFalse"] = L["Debug info in tooltips is now disabled."]
+				["label"] = L["Show debug info (%swarning%s: laggy!)"]:format(RED_FONT_COLOR_CODE, FONT_COLOR_CODE_CLOSE),
+				["description"] = L["This is a test mode to show debug info, such as the real roll outcome if the item viewed dropped as a loot roll.  This is to help the developers find and fix bugs in TyGear.  You can use it to help too and report issues.\n\n%sWarning%s: laggy!"]:format(RED_FONT_COLOR_CODE, FONT_COLOR_CODE_CLOSE),
+				["toggleDescriptionTrue"] = L["Debug info is now enabled. Info such as whether TyGear would \"%sNEED%s\" or \"%sGREED%s\" on an item will be shown.  (%swarning%s: laggy!)"]:format(GREEN_FONT_COLOR_CODE, FONT_COLOR_CODE_CLOSE, RED_FONT_COLOR_CODE, FONT_COLOR_CODE_CLOSE, RED_FONT_COLOR_CODE, FONT_COLOR_CODE_CLOSE),
+				["toggleDescriptionFalse"] = L["Debug info is now disabled."]
 			},
 			{
 				["option"] = "AllowedVerbosity",
@@ -10658,12 +10658,12 @@ function TyGearPrintHelp()
 	TyGearPrint("TyGear:    '/tg spec': get name of current talent specialization", 0)
 	TyGearPrint("TyGear:    '/tg [gear/toggle]/[enable/on/start]/[disable/off/stop]': toggle automatic gearing", 0)
 	TyGearPrint("TyGear:    '/tg chime [enable/on/start]/[disable/off/stop]': toggle the sound played when an upgrade is equipped", 0)
-	TyGearPrint("TyGear:    '/tg roll [upgrade/need/off]: set or cycle green gear roll (Need if upgrade / Always Need / Don't roll)", 0)
-	TyGearPrint("TyGear:    '/tg bind [enable/on/start]/[disable/off/stop]': toggle automatic soul-binding confirmation for both green bind types", 0)
+	TyGearPrint("TyGear:    '/tg roll [upgrade/need/off]: set or cycle uncommon gear roll (Need if upgrade / Always Need / Don't roll)", 0)
+	TyGearPrint("TyGear:    '/tg bind [enable/on/start]/[disable/off/stop]': toggle automatic soul-binding confirmation for both uncommon bind types", 0)
 	TyGearPrint("TyGear:    '/tg neverneed [enable/on/start]/[disable/off/stop]': toggle preventing automatically rolling NEED", 0)
-	TyGearPrint("TyGear:    '/tg tooltip [toggle/show/hide]': toggle showing score in item tooltips", 0)
-	TyGearPrint("TyGear:    '/tg reasons [toggle/show/hide]': toggle showing won't-auto-equip reasons in item tooltips", 0)
-	TyGearPrint("TyGear:    '/tg bindinghints [toggle/show/hide]': toggle key binding hints in item tooltips", 0)
+	TyGearPrint("TyGear:    '/tg tooltip [toggle/show/hide]': toggle showing score", 0)
+	TyGearPrint("TyGear:    '/tg reasons [toggle/show/hide]': toggle showing won't-auto-equip reasons", 0)
+	TyGearPrint("TyGear:    '/tg bindinghints [toggle/show/hide]': toggle key binding hints", 0)
 	TyGearPrint("TyGear:    '/tg compare [enable/on/start]/[disable/off/stop]': toggle always comparing gear", 0)
 	TyGearPrint("TyGear:    '/tg override [enable/on/start]/[disable/off/stop]': toggle specialization override", 0)
 	TyGearPrint("TyGear:    '/tg overridespec [spec]': set override spec for your class (example: \"/tg overridespec Combat\")",0)
@@ -10671,7 +10671,7 @@ function TyGearPrintHelp()
 	TyGearPrint("TyGear:    '/tg pawn [enable/on/start]/[disable/off/stop]': same as weights; on selects Pawn, off selects MythicSim", 0)
 	TyGearPrint("TyGear:    '/tg pawnscale [Pawn scale name]': set Pawn scale override to the specifed Pawn scale", 0)
 	TyGearPrint("TyGear:    '/tg sell [enable/on/start]/[disable/off/stop]': toggle automatic selling of grey items", 0)
-	TyGearPrint("TyGear:    '/tg whitegearsell [off/unsuitable/all]: set or cycle white gear selling (Don't sell / Unsuitable only / All white gear)", 0)
+	TyGearPrint("TyGear:    '/tg whitegearsell [off/unsuitable/all]: set or cycle common gear selling (Don't sell / Unsuitable only / All common gear)", 0)
 	TyGearPrint("TyGear:    '/tg verbosity [0/1/2/3]': set allowed verbosity level; valid levels are: 0 ("..TyGearGetAllowedVerbosityName(0).."), 1 ("..TyGearGetAllowedVerbosityName(1).."), 2 ("..TyGearGetAllowedVerbosityName(2).."), 3 ("..TyGearGetAllowedVerbosityName(3)..")", 0)
 	TyGearPrint("TyGear:    Key Bindings → TyGear: the ignore list key keeps the hovered item and skips evaluation; the need list key forces NEED; the greed list key forces GREED", 0)
 	TyGearPrint("TyGear: Fork of AutoGear by Synthetikaryote and BujuArena. Original: https://github.com/BujuArena/AutoGear (CC BY-NC-SA 4.0).", 0)
@@ -11094,7 +11094,7 @@ function TyGearAutoRollEnabledForItem(rollItemInfo)
 		if rollItemInfo.isGear then
 			return TyGearBoERollModeAutoRolls(TyGearDB.GreenRollMode)
 		end
-		-- Non-gear greens only auto-roll when "Roll greed on non-gear loot" is on.
+		-- Non-gear uncommons only auto-roll when "Roll greed on non-gear loot" is on.
 		return TyGearDB.RollOnNonGearLoot == true
 	elseif rarity == 3 then
 		if rollItemInfo.boe then
@@ -11810,9 +11810,9 @@ function TyGearVendorShiftSkipMessage()
 	local sellWhites = TyGearWhiteGearSellModeSells(TyGearDB.WhiteGearSellMode)
 	local sellGreys = (TyGearDB.AutoSellGreys == true)
 	if sellWhites and sellGreys then
-		return "TyGear: Not selling greys or white gear this time because Shift was held while opening the vendor."
+		return "TyGear: Not selling greys or common gear this time because Shift was held while opening the vendor."
 	elseif sellWhites then
-		return "TyGear: Not selling white gear this time because Shift was held while opening the vendor."
+		return "TyGear: Not selling common gear this time because Shift was held while opening the vendor."
 	end
 	return "TyGear: Not selling greys this time because Shift was held while opening the vendor."
 end
@@ -11862,7 +11862,7 @@ function TyGearStopSellingGreys(reason)
 		if greySelling.sellsWhites and greySelling.sellsGreys then
 			what = "items"
 		elseif greySelling.sellsWhites then
-			what = "white gear"
+			what = "common gear"
 		end
 		TyGearPrint("TyGear: Stopped selling "..what.." because "..reason..".", 1)
 	end
