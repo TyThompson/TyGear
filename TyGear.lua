@@ -2096,6 +2096,7 @@ function TyGearItemHasMeasurableStats(info)
 		"MetaSockets", "Mastery", "Multistrike", "Versatility", "DPS", "Damage",
 		"WeaponSpeed", "MinDamage", "MaxDamage",
 		"ExperienceGained", "numBagSlots", "ammoBagRangedAttackSpeed",
+		"RangedAttackPower",
 	}
 	for _, field in ipairs(fields) do
 		local value = info[field]
@@ -2105,18 +2106,26 @@ function TyGearItemHasMeasurableStats(info)
 	end
 end
 
--- Fill AvgDamage / WeaponDPS from whichever of min-max, DPS, or speed the tooltip provided.
+-- Fill average damage and weapon DPS from whichever of min-max, DPS, or speed the tooltip provided.
 -- GetItemStats does not include base weapon damage or swing speed on Classic/Forever.
+-- "Equip: +X Weapon Damage" is not inside the listed range or the printed DPS. Sharpened Cutlery
+-- is 18-35 (14.7 DPS) and also +1. That bonus adds X to the average swing, so DPS rises by X / speed.
 function TyGearNormalizeWeaponDamageStats(info)
 	if not info or info.classID ~= Enum.ItemClass.Weapon then return end
+	local bonus = info.WeaponDamageBonus or 0
 	if info.MinDamage and info.MaxDamage then
-		info.Damage = (info.MinDamage + info.MaxDamage) / 2
+		info.Damage = (info.MinDamage + info.MaxDamage) / 2 + bonus
 	end
-	if (not info.DPS or info.DPS <= 0) and info.Damage and info.WeaponSpeed and info.WeaponSpeed > 0 then
+	-- Rebuild DPS when the bonus is present. The tooltip's "damage per second" line omits it.
+	if info.Damage and info.WeaponSpeed and info.WeaponSpeed > 0
+	and (bonus > 0 or not info.DPS or info.DPS <= 0) then
 		info.DPS = info.Damage / info.WeaponSpeed
 	elseif info.DPS and info.DPS > 0 and info.WeaponSpeed and info.WeaponSpeed > 0
 	and (not info.Damage or info.Damage <= 0) then
-		info.Damage = info.DPS * info.WeaponSpeed
+		info.Damage = info.DPS * info.WeaponSpeed + bonus
+		if bonus > 0 then
+			info.DPS = info.Damage / info.WeaponSpeed
+		end
 	end
 end
 
@@ -2136,6 +2145,48 @@ function TyGearParseWeaponTooltipLine(info, text)
 	local speed = string.match(text, "speed%s+([0-9]+%.?[0-9]*)")
 	if speed then
 		info.WeaponSpeed = tonumber(speed)
+	end
+	-- "+1 weapon damage" sits on its own equip line, after the 18-35 range.
+	local weaponDamage = string.match(text, "([0-9]+%.?[0-9]*)%s*weapon damage")
+	if weaponDamage then
+		info.WeaponDamageBonus = (info.WeaponDamageBonus or 0) + tonumber(weaponDamage)
+	end
+end
+
+-- Ranged attack power only increases ranged shots. Hunters score it as attack power.
+-- Rogues and warriors do not: +12 ranged attack power on a crossbow does not add to melee,
+-- while +1 weapon damage is added to that weapon's swing.
+function TyGearRangedAttackPowerWeight()
+	local _, class = TyGearGetClassAndSpec()
+	if class == "HUNTER" and TyGearCurrentWeighting then
+		return TyGearCurrentWeighting.AttackPower or 0
+	end
+	return 0
+end
+
+-- Split melee attack power from ranged attack power. "ranged attack power" contains "attack power".
+function TyGearReadAttackPowerLine(info, text, value, class)
+	if not info or not text or not value or value <= 0 then return end
+	if string.find(text, "when fighting") then return end
+	if string.find(text, "ranged attack power") then
+		info.RangedAttackPower = (info.RangedAttackPower or 0) + value
+		info.sawRangedAttackPowerLine = true
+		return
+	end
+	if string.find(text, "attack power") and (not string.find(text, "forms only") or class == "DRUID") then
+		info.AttackPower = (info.AttackPower or 0) + value
+		info.sawMeleeAttackPowerLine = true
+	end
+end
+
+-- GetItemStats sometimes reports a ranged-only bonus under the attack power key too.
+-- A tooltip that listed ranged attack power and no melee attack power keeps the points ranged.
+function TyGearPreferRangedAttackPowerOverDuplicate(info)
+	if not info or not info.sawRangedAttackPowerLine or info.sawMeleeAttackPowerLine then return end
+	local rap = info.RangedAttackPower or 0
+	local ap = info.AttackPower or 0
+	if rap > 0 and ap == rap then
+		info.AttackPower = nil
 	end
 end
 
@@ -14306,6 +14357,8 @@ local TyGearItemStatsAPIFieldMap = {
 	ITEM_MOD_PARRY_RATING_SHORT = "Parry",
 	ITEM_MOD_ATTACK_POWER = "AttackPower",
 	ITEM_MOD_ATTACK_POWER_SHORT = "AttackPower",
+	ITEM_MOD_RANGED_ATTACK_POWER = "RangedAttackPower",
+	ITEM_MOD_RANGED_ATTACK_POWER_SHORT = "RangedAttackPower",
 	ITEM_MOD_DAMAGE_PER_SECOND_SHORT = "DPS",
 	ITEM_MOD_SPELL_POWER = "SpellPower",
 	ITEM_MOD_SPELL_POWER_SHORT = "SpellPower",
@@ -14832,7 +14885,7 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 			if string.find(text, L["stamina"]) then info.Stamina = (info.Stamina or 0) + value end
 			if string.find(text, L["spirit"]) then info.Spirit = (info.Spirit or 0) + value end
 			if string.find(text, L["armor"]) and not string.find(text, "lowers their armor") and not string.find(text, "armor penetration") then info.Armor = (info.Armor or 0) + value end
-			if string.find(text, "attack power") and not string.find(text, "when fighting") and (not string.find(text, "forms only") or class=="DRUID") then info.AttackPower = (info.AttackPower or 0) + value end
+			TyGearReadAttackPowerLine(info, text, value, class)
 			if ((string.find(text, "spell power") or string.find(text, "spell damage")) or
 				string.find(text, "damage and healing") or
 				(string.find(text, "frost spell damage") or string.find(text, "damage done by frost spells and effects")) and (spec=="Frost" or class=="MAGE" and spec=="None") or
@@ -14935,6 +14988,7 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 	-- Base armor / shield block / primary stats from the item API when tooltip lines omitted them.
 	-- Weapon DPS may appear here; min/max damage and swing speed still require the tooltip.
 	TyGearApplyItemStatsFromAPI(info)
+	TyGearPreferRangedAttackPowerOverDuplicate(info)
 	TyGearNormalizeWeaponDamageStats(info)
 	if (not info.isFishingEquipment) and TyGearItemStatsGrantFishing(info) then
 		info.isFishingEquipment = 1
@@ -15512,6 +15566,7 @@ function TyGearDetermineItemScore(info, gearSlot)
 		(TyGearCurrentWeighting.Haste or 0) * (info.Haste or 0) +
 		(TyGearCurrentWeighting.Mp5 or 0) * (info.Mp5 or 0) +
 		(TyGearCurrentWeighting.AttackPower or 0) * (info.AttackPower or 0) +
+		TyGearRangedAttackPowerWeight() * (info.RangedAttackPower or 0) +
 		(TyGearCurrentWeighting.ArmorPenetration or 0) * (info.ArmorPenetration or 0) +
 		(TyGearCurrentWeighting.Crit or 0) * (info.Crit or 0) +
 		(TyGearCurrentWeighting.SpellCrit or 0) * (info.SpellCrit or 0) +
