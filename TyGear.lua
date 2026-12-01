@@ -8372,12 +8372,68 @@ local function buildGreedListPage(listMenu)
 	TyGearRefreshGreedList()
 end
 
+-- tygear-version-label:begin
+--Local calendar date for a packager timestamp. formatDate is WoW's date().
+function TyGearUpdatedDate(timestamp, formatDate)
+	local seconds = tonumber(timestamp)
+	if not seconds or seconds <= 0 then return nil end
+	if type(formatDate) ~= "function" then return nil end
+	local parts = formatDate("*t", seconds)
+	if type(parts) ~= "table" or type(parts.year) ~= "number" or type(parts.month) ~= "number" or type(parts.day) ~= "number" then
+		return nil
+	end
+	if parts.month < 1 or parts.month > 12 or parts.day < 1 or parts.day > 31 then
+		return nil
+	end
+	return string.format("%04d-%02d-%02d", parts.year, parts.month, parts.day)
+end
+
+--Settings header: release tag, then the last-updated date when the packager wrote one.
+function TyGearVersionHeader(version, timestamp, formatDate, updatedFormat)
+	if type(version) == "string" then
+		version = version:match("^%s*(.-)%s*$")
+	end
+	if type(version) ~= "string" or version == "" or version == "@project-version@" then
+		return "dev"
+	end
+	if type(timestamp) == "string" then
+		timestamp = timestamp:match("^%s*(.-)%s*$")
+	end
+	if timestamp == "@project-timestamp@" then
+		timestamp = nil
+	end
+	local updated = TyGearUpdatedDate(timestamp, formatDate)
+	if not updated then
+		return version
+	end
+	if type(updatedFormat) ~= "string" or updatedFormat == "" then
+		updatedFormat = "updated %s"
+	end
+	return version.." · "..string.format(updatedFormat, updated)
+end
+-- tygear-version-label:end
+
+--TOC Version and X-TyGear-Updated, written by the packager from the release tag and commit time.
+local function TyGearAddonVersionLabel()
+	local getMetadata = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+	local version, updated
+	if type(getMetadata) == "function" then
+		version = getMetadata("TyGear", "Version")
+		updated = getMetadata("TyGear", "X-TyGear-Updated")
+	end
+	return TyGearVersionHeader(version, updated, date, L["updated %s"])
+end
+
 local function optionsSetup(optionsMenu)
 	local i = 0
 	local frame = {}
 	frame[i] = optionsMenu:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
 	frame[i]:SetPoint("TOPLEFT", 8, -8)
 	frame[i]:SetText("TyGear")
+	local versionText = optionsMenu:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+	versionText:SetPoint("LEFT", frame[i], "RIGHT", 8, 0)
+	versionText:SetWordWrap(false)
+	versionText:SetText(TyGearAddonVersionLabel())
 	i = i + 1
 	frame[i] = optionsMenu:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
 	frame[i]:SetPoint("TOPLEFT", 8, -28)
