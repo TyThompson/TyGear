@@ -8372,12 +8372,32 @@ local function buildGreedListPage(listMenu)
 	TyGearRefreshGreedList()
 end
 
+--TOC ## Version, written by the packager from the release tag (for example 2-0-15-release).
+--A source checkout still has the @project-version@ token; label that as dev.
+local function TyGearAddonVersionLabel()
+	local getMetadata = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+	local version
+	if type(getMetadata) == "function" then
+		version = getMetadata("TyGear", "Version")
+	end
+	if type(version) == "string" then
+		version = version:match("^%s*(.-)%s*$")
+	end
+	if type(version) ~= "string" or version == "" or version == "@project-version@" then
+		return "dev"
+	end
+	return version
+end
+
 local function optionsSetup(optionsMenu)
 	local i = 0
 	local frame = {}
 	frame[i] = optionsMenu:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
 	frame[i]:SetPoint("TOPLEFT", 8, -8)
 	frame[i]:SetText("TyGear")
+	local versionText = optionsMenu:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+	versionText:SetPoint("LEFT", frame[i], "RIGHT", 8, 0)
+	versionText:SetText(TyGearAddonVersionLabel())
 	i = i + 1
 	frame[i] = optionsMenu:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
 	frame[i]:SetPoint("TOPLEFT", 8, -28)
