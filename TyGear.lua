@@ -8424,8 +8424,21 @@ local function buildGreedListPage(listMenu)
 end
 
 -- tygear-version-label:begin
---Local calendar date for a packager timestamp. formatDate is WoW's date().
+--Calendar date from a packager timestamp, or from an already-written YYYY-MM-DD.
+--formatDate is WoW's date(); it turns a POSIX time into the player's local calendar.
 function TyGearUpdatedDate(timestamp, formatDate)
+	if type(timestamp) == "string" then
+		timestamp = timestamp:match("^%s*(.-)%s*$")
+		if timestamp == "" or timestamp == "@project-timestamp@" or timestamp == "@project-date-iso@" then
+			return nil
+		end
+		local year, month, day = timestamp:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)$")
+		if year then
+			year, month, day = tonumber(year), tonumber(month), tonumber(day)
+			if month < 1 or month > 12 or day < 1 or day > 31 then return nil end
+			return string.format("%04d-%02d-%02d", year, month, day)
+		end
+	end
 	local seconds = tonumber(timestamp)
 	if not seconds or seconds <= 0 then return nil end
 	if type(formatDate) ~= "function" then return nil end
@@ -8439,32 +8452,34 @@ function TyGearUpdatedDate(timestamp, formatDate)
 	return string.format("%04d-%02d-%02d", parts.year, parts.month, parts.day)
 end
 
---Settings header: release tag, then the last-updated date when the packager wrote one.
-function TyGearVersionHeader(version, timestamp, formatDate, updatedFormat)
+--Settings header. A source checkout has no packager timestamp, so sourceUpdated
+--(the commit date stamped below) is the last-updated date next to "dev".
+function TyGearVersionHeader(version, timestamp, formatDate, updatedFormat, sourceUpdated)
+	local label
 	if type(version) == "string" then
 		version = version:match("^%s*(.-)%s*$")
 	end
 	if type(version) ~= "string" or version == "" or version == "@project-version@" then
-		return "dev"
+		label = "dev"
+	else
+		label = version
 	end
 	if type(timestamp) == "string" then
 		timestamp = timestamp:match("^%s*(.-)%s*$")
 	end
-	if timestamp == "@project-timestamp@" then
-		timestamp = nil
-	end
-	local updated = TyGearUpdatedDate(timestamp, formatDate)
+	local updated = TyGearUpdatedDate(timestamp, formatDate) or TyGearUpdatedDate(sourceUpdated, formatDate)
 	if not updated then
-		return version
+		return label
 	end
 	if type(updatedFormat) ~= "string" or updatedFormat == "" then
 		updatedFormat = "updated %s"
 	end
-	return version.." · "..string.format(updatedFormat, updated)
+	return label.." · "..string.format(updatedFormat, updated)
 end
 -- tygear-version-label:end
 
---TOC Version and X-TyGear-Updated, written by the packager from the release tag and commit time.
+--TOC Version and X-TyGear-Updated. The packager fills both on a release.
+--Source checkouts keep the tokens, so the header uses the stamped commit date.
 local function TyGearAddonVersionLabel()
 	local getMetadata = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
 	local version, updated
@@ -8472,7 +8487,7 @@ local function TyGearAddonVersionLabel()
 		version = getMetadata("TyGear", "Version")
 		updated = getMetadata("TyGear", "X-TyGear-Updated")
 	end
-	return TyGearVersionHeader(version, updated, date, L["updated %s"])
+	return TyGearVersionHeader(version, updated, date, L["updated %s"], "2026-11-30") -- tygear-source-updated
 end
 
 local function optionsSetup(optionsMenu)
