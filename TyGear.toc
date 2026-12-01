@@ -5,6 +5,8 @@
 ## Notes: Automatically chooses loot and equips gear for WoW Forever. Fork of AutoGear by Synthetikaryote and BujuArena.
 ## Author: Ty (fork of AutoGear by Synthetikaryote and BujuArena)
 ## Version: @project-version@
+# Last commit time (POSIX seconds). The packager fills this in; settings shows the date.
+## X-TyGear-Updated: @project-timestamp@
 ## OptionalDeps: Pawn, ForeverLevelingBiS, AtlasLoot, AtlasLootClassic, Baganator, Bagnon
 
 TaintLess.xml
