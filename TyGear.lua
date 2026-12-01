@@ -8481,9 +8481,17 @@ function TyGearUpdatedDate(timestamp, formatDate)
 	return string.format("%04d-%02d-%02d", parts.year, parts.month, parts.day)
 end
 
---Settings header. A source checkout has no packager timestamp, so sourceUpdated
---(the commit date stamped below) is the last-updated date next to "dev".
-function TyGearVersionHeader(version, timestamp, formatDate, updatedFormat, sourceUpdated)
+--Month-day-year for the settings header, from a YYYY-MM-DD calendar date.
+function TyGearMonthDayYear(iso)
+	if type(iso) ~= "string" then return nil end
+	local year, month, day = iso:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)$")
+	if not year then return nil end
+	return month.."-"..day.."-"..year
+end
+
+--Settings header, same shape as TooltipReclaimer: "Version <tag>  |  <date>".
+--A source checkout has no packager timestamp, so sourceUpdated is that date.
+function TyGearVersionHeader(version, timestamp, formatDate, sourceUpdated)
 	local label
 	if type(version) == "string" then
 		version = version:match("^%s*(.-)%s*$")
@@ -8497,13 +8505,11 @@ function TyGearVersionHeader(version, timestamp, formatDate, updatedFormat, sour
 		timestamp = timestamp:match("^%s*(.-)%s*$")
 	end
 	local updated = TyGearUpdatedDate(timestamp, formatDate) or TyGearUpdatedDate(sourceUpdated, formatDate)
-	if not updated then
-		return label
+	local shown = TyGearMonthDayYear(updated)
+	if not shown then
+		return "Version "..label
 	end
-	if type(updatedFormat) ~= "string" or updatedFormat == "" then
-		updatedFormat = "updated %s"
-	end
-	return label.." · "..string.format(updatedFormat, updated)
+	return "Version "..label.."  |  "..shown
 end
 -- tygear-version-label:end
 
@@ -8516,19 +8522,24 @@ local function TyGearAddonVersionLabel()
 		version = getMetadata("TyGear", "Version")
 		updated = getMetadata("TyGear", "X-TyGear-Updated")
 	end
-	return TyGearVersionHeader(version, updated, date, L["updated %s"], "2026-11-30") -- tygear-source-updated
+	return TyGearVersionHeader(version, updated, date, "2026-11-30") -- tygear-source-updated
 end
 
 local function optionsSetup(optionsMenu)
 	local i = 0
 	local frame = {}
+	local versionText = optionsMenu:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+	versionText:SetPoint("TOPRIGHT", -8, -12)
+	versionText:SetJustifyH("RIGHT")
+	versionText:SetWordWrap(false)
+	versionText:SetTextColor(0.62, 0.62, 0.62)
+	versionText:SetText(TyGearAddonVersionLabel())
 	frame[i] = optionsMenu:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
 	frame[i]:SetPoint("TOPLEFT", 8, -8)
+	frame[i]:SetPoint("RIGHT", versionText, "LEFT", -12, 0)
+	frame[i]:SetJustifyH("LEFT")
+	frame[i]:SetWordWrap(false)
 	frame[i]:SetText("TyGear")
-	local versionText = optionsMenu:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-	versionText:SetPoint("LEFT", frame[i], "RIGHT", 8, 0)
-	versionText:SetWordWrap(false)
-	versionText:SetText(TyGearAddonVersionLabel())
 	i = i + 1
 	frame[i] = optionsMenu:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
 	frame[i]:SetPoint("TOPLEFT", 8, -28)

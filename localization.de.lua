@@ -15,7 +15,6 @@ if GetLocale() == "deDE" then
 	-- options window: general texts
 	T.Localization["This is a shortcut for the \"%s\" CVar provided by Blizzard.  Toggling this will toggle that CVar."] = "Dies ist eine Abkürzung für die CVar \"%s\" von Blizzard.  Das Umschalten dieser Option schaltet auch diese CVar um."
 	T.Localization["Fork of AutoGear by Synthetikaryote and BujuArena."] = "Fork von AutoGear von Synthetikaryote und BujuArena."
-	T.Localization["updated %s"] = "aktualisiert %s"
 	T.Localization["Scan Bags"] = "Taschen scannen"
 	T.Localization["Click this button to force a bag scan, the same way that TyGear scans for gear upgrades in your bags whenever new gear is looted.\n\nTip: By equipping your old item, you can use this to help determine how TyGear decided an item was an upgrade."] = "Klicke auf diese Schaltfläche, um einen Taschen-Scan zu erzwingen – genauso, wie TyGear deine Taschen nach Ausrüstungsverbesserungen durchsucht, sobald neue Ausrüstung erbeutet wird.\n\nTipp: Wenn du deinen alten Gegenstand wieder anlegst, kannst du damit nachvollziehen, warum TyGear einen Gegenstand als Verbesserung eingestuft hat."
 
