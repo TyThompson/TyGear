@@ -2154,8 +2154,7 @@ function TyGearParseWeaponTooltipLine(info, text)
 end
 
 -- Ranged attack power only increases ranged shots. Hunters score it as attack power.
--- Rogues and warriors do not: +12 ranged attack power on a crossbow does not add to melee,
--- while +1 weapon damage is added to that weapon's swing.
+-- Rogues and warriors do not use those shots for damage.
 function TyGearRangedAttackPowerWeight()
 	local _, class = TyGearGetClassAndSpec()
 	if class == "HUNTER" and TyGearCurrentWeighting then
@@ -5775,19 +5774,50 @@ function TyGearEnsureWeaponWeights()
 	w.Damage = E
 end
 
+-- +X Weapon Damage adds X to each melee swing. That is X / speed DPS on those weapons.
+-- The off-hand weight already includes the dual-wield penalty. Ranged shots are not included.
+function TyGearMeleeWeaponDamageBonusEP(info)
+	local bonus = info and info.WeaponDamageBonus or 0
+	if bonus <= 0 then return 0 end
+	local weapon = TyGearCurrentWeighting and TyGearCurrentWeighting.weapon
+	if not weapon then return 0 end
+	local norm = weapon.norm_speed
+	if not norm or norm <= 0 then
+		norm = 2.4
+	end
+	local ep = 0
+	if (weapon.mh_dps or 0) > E then
+		ep = ep + (bonus / norm) * weapon.mh_dps
+	end
+	if (weapon.oh_dps or 0) > E then
+		ep = ep + (bonus / norm) * weapon.oh_dps
+	end
+	if ep < 0 then
+		return 0
+	end
+	return ep
+end
+
 -- Weapon swing contribution for a candidate slot. OH uses oh_dps; MH/2H use mh_dps + speed.
--- Ranged/thrown: DPS only, except Hunters who also use ranged speed. Floor at 0 (FLB ScoreItem parity).
+-- Hunters score the ranged swing. Rogues and warriors do not: the listed bow or thrown damage is a pull.
+-- Floor at 0 (FLB ScoreItem parity).
 function TyGearGetWeaponSwingEP(info, gearSlot)
 	local weapon = TyGearCurrentWeighting and TyGearCurrentWeighting.weapon
 	if not weapon or not info or info.classID ~= Enum.ItemClass.Weapon then return 0 end
 	if Enum.ItemWeaponSubclass and info.subclassID == Enum.ItemWeaponSubclass.Wand then return 0 end
+
+	local isRangedItem = info.isRangedWeapon or TyGearIsInvTypeRanged(info.invType)
+	local _, class = TyGearGetClassAndSpec()
+	if isRangedItem and (class == "ROGUE" or class == "WARRIOR") then
+		return TyGearMeleeWeaponDamageBonusEP(info)
+	end
+
 	local dps = info.DPS or 0
 	if dps <= 0 and info.Damage and info.WeaponSpeed and info.WeaponSpeed > 0 then
 		dps = info.Damage / info.WeaponSpeed
 	end
 	if dps <= 0 then return 0 end
 
-	local isRangedItem = info.isRangedWeapon or TyGearIsInvTypeRanged(info.invType)
 	if weapon.feral and not isRangedItem then
 		local feralWeight = weapon.mh_dps or 0
 		if feralWeight <= E then return 0 end
@@ -5798,8 +5828,7 @@ function TyGearGetWeaponSwingEP(info, gearSlot)
 		local dpsWeight = (weapon.ranged_dps and weapon.ranged_dps > E) and weapon.ranged_dps or (weapon.mh_dps or 0)
 		if dpsWeight <= E then return 0 end
 		local ep = dps * dpsWeight
-		local _, class = TyGearGetClassAndSpec()
-		-- Only hunters care about ranged weapon speed; rogue/warrior thrown is DPS-only.
+		-- Only hunters care about ranged weapon speed.
 		if class == "HUNTER" then
 			local speed = info.WeaponSpeed
 			local norm = weapon.ranged_norm_speed or weapon.norm_speed

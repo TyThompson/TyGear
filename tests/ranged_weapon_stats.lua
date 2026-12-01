@@ -1,7 +1,7 @@
--- Rogue ranged weapons: +1 weapon damage is part of the swing, ranged attack power is not.
--- Sharpened Cutlery (thrown, 18-35, 1.80 speed, 14.7 DPS, +1 weapon damage)
--- should outscore Concealed Hand Crossbow (24-37, 2.00 speed, 15.2 DPS, +12 ranged attack power).
--- Hunters still score ranged attack power as attack power.
+-- Rogue and warrior ranged weapons: the listed damage is a pull and does not score.
+-- +1 Weapon Damage adds to each melee swing. +12 Ranged Attack Power does not.
+-- Sharpened Cutlery should outscore Concealed Hand Crossbow by that bonus, not by 15 DPS.
+-- Hunters still score the ranged swing and ranged attack power.
 -- Run with: lua5.1 tests/ranged_weapon_stats.lua
 local sourcePath = arg[0] and arg[0]:match("^(.*)tests/") or "./"
 if sourcePath == "" then sourcePath = "./" end
@@ -66,15 +66,23 @@ local env = {
 	string = string,
 	math = math,
 	tonumber = tonumber,
+	E = 0.000001,
+	INVSLOT_MAINHAND = 16,
+	INVSLOT_OFFHAND = 17,
 	Enum = { ItemClass = { Weapon = 2 } },
 }
+function env.TyGearIsInvTypeRanged()
+	return nil
+end
 setmetatable(env, { __index = _G })
 local chunk = assert(loadstring(
 	extractFunction("TyGearNormalizeWeaponDamageStats").."\n"..
 	extractFunction("TyGearParseWeaponTooltipLine").."\n"..
 	extractFunction("TyGearRangedAttackPowerWeight").."\n"..
 	extractFunction("TyGearReadAttackPowerLine").."\n"..
-	extractFunction("TyGearPreferRangedAttackPowerOverDuplicate")
+	extractFunction("TyGearPreferRangedAttackPowerOverDuplicate").."\n"..
+	extractFunction("TyGearMeleeWeaponDamageBonusEP").."\n"..
+	extractFunction("TyGearGetWeaponSwingEP")
 ))
 setfenv(chunk, env)
 chunk()
@@ -130,35 +138,57 @@ env.TyGearPreferRangedAttackPowerOverDuplicate(crossbow)
 eq(crossbow.AttackPower, nil, "duplicate attack power from item stats stays ranged")
 eq(crossbow.RangedAttackPower, 12, "ranged attack power is kept after the duplicate is dropped")
 
-local function score(info, dpsWeight, apWeight, rapWeight)
-	return (info.DPS or 0) * dpsWeight
-		+ (info.AttackPower or 0) * apWeight
-		+ (info.RangedAttackPower or 0) * rapWeight
-end
+cutlery.isRangedWeapon = 1
+crossbow.isRangedWeapon = 1
 
-env.TyGearCurrentWeighting = { AttackPower = 1 }
+-- Combat rogue: 7.48 EP per main-hand DPS, half of that off-hand, normalized 2.4s swing.
+env.TyGearCurrentWeighting = {
+	AttackPower = 1,
+	weapon = { mh_dps = 7.48, oh_dps = 3.74, norm_speed = 2.4, speed_bonus = 0 },
+}
 function env.TyGearGetClassAndSpec()
 	return "Rogue", "ROGUE", "Combat", 4
 end
 eq(env.TyGearRangedAttackPowerWeight(), 0, "rogues do not score ranged attack power")
-local rogueCutlery = score(cutlery, 7.48, 1, env.TyGearRangedAttackPowerWeight())
-local rogueCrossbow = score(crossbow, 7.48, 1, env.TyGearRangedAttackPowerWeight())
-if rogueCutlery <= rogueCrossbow then
-	error("rogue cutlery should outscore the crossbow\n  cutlery: "..rogueCutlery.."\n  crossbow: "..rogueCrossbow)
-end
+local rogueCutlery = env.TyGearGetWeaponSwingEP(cutlery, env.INVSLOT_MAINHAND)
+local rogueCrossbow = env.TyGearGetWeaponSwingEP(crossbow, env.INVSLOT_MAINHAND)
+near(rogueCutlery, (1 / 2.4) * (7.48 + 3.74), "cutlery +1 weapon damage adds to both melee swings")
+eq(rogueCrossbow, 0, "crossbow ranged damage and ranged attack power add nothing for a rogue")
+
+local heavyThrown = weapon()
+heavyThrown.isRangedWeapon = 1
+heavyThrown.DPS = 40
+heavyThrown.WeaponSpeed = 2.8
+eq(env.TyGearGetWeaponSwingEP(heavyThrown, env.INVSLOT_MAINHAND), 0, "a higher ranged DPS does not score for a rogue")
+
+local sword = weapon()
+sword.DPS = 20
+sword.WeaponSpeed = 2.4
+near(env.TyGearGetWeaponSwingEP(sword, env.INVSLOT_MAINHAND), 20 * 7.48, "melee weapon DPS still scores")
 
 function env.TyGearGetClassAndSpec()
 	return "Warrior", "WARRIOR", "Arms", 1
 end
+env.TyGearCurrentWeighting = {
+	AttackPower = 0.45,
+	weapon = { mh_dps = 5.625, oh_dps = 0, norm_speed = 3.3, speed_bonus = 0 },
+}
 eq(env.TyGearRangedAttackPowerWeight(), 0, "warriors do not score ranged attack power")
+eq(env.TyGearGetWeaponSwingEP(crossbow, env.INVSLOT_MAINHAND), 0, "warrior ranged damage does not score")
+near(env.TyGearGetWeaponSwingEP(cutlery, env.INVSLOT_MAINHAND), (1 / 3.3) * 5.625, "warrior +1 weapon damage adds to the two-hander")
 
-env.TyGearCurrentWeighting = { AttackPower = 0.29 }
+env.TyGearCurrentWeighting = {
+	AttackPower = 0.29,
+	weapon = { mh_dps = 1.2, oh_dps = 0, norm_speed = 2.8, speed_bonus = 0, ranged = true },
+}
 function env.TyGearGetClassAndSpec()
 	return "Hunter", "HUNTER", "Beast Mastery", 3
 end
 near(env.TyGearRangedAttackPowerWeight(), 0.29, "hunters score ranged attack power as attack power")
-local hunterCutlery = score(cutlery, 1.2, 0.29, env.TyGearRangedAttackPowerWeight())
-local hunterCrossbow = score(crossbow, 1.2, 0.29, env.TyGearRangedAttackPowerWeight())
+local hunterCutlery = env.TyGearGetWeaponSwingEP(cutlery, env.INVSLOT_MAINHAND)
+local hunterCrossbow = env.TyGearGetWeaponSwingEP(crossbow, env.INVSLOT_MAINHAND)
+	+ (crossbow.RangedAttackPower or 0) * env.TyGearRangedAttackPowerWeight()
+near(hunterCutlery, cutlery.DPS * 1.2, "hunters score thrown weapon DPS")
 if hunterCrossbow <= hunterCutlery then
 	error("hunter crossbow should outscore cutlery\n  cutlery: "..hunterCutlery.."\n  crossbow: "..hunterCrossbow)
 end
