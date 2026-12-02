@@ -13910,9 +13910,19 @@ function TyGearIsHoldableOffHand(info)
 		or false
 end
 
--- Prefer staff (weapons=2h) still allows 1H + frill, same idea as 1H + shield for Arms.
+-- Orbs and tomes can sit in the off-hand whenever that slot is for a weapon.
+-- A rogue usually keeps a weapon there; the score decides. They can still hold a frill.
+-- Shield and ranged prefs keep the off-hand for a shield or a ranged weapon.
 function TyGearWeaponsAllowHoldableOffHand()
 	return weapons == "any" or weapons == "2h"
+		or weapons == "dual wield" or weapons == "dagger" or weapons == "dagger and any"
+end
+
+-- True when this weapons pref will not auto-equip a Held In Off-hand frill.
+function TyGearHoldableOffHandBlockedByWeapons()
+	if weapons == "weapon and shield" then return true end
+	if (TOC_VERSION_CURRENT >= TOC_VERSION_MOP) and weapons == "ranged" then return true end
+	return false
 end
 
 function TyGearGetValidGearSlots(info)
@@ -13994,7 +14004,7 @@ function TyGearGetValidGearSlots(info)
 		                                               and (weapons == "ranged"))))
 		                                               and { INVSLOT_OFFHAND }
 		                                               or nil),
-		-- 2h caster prefs may still fill OH with a frill when using a 1H (something > nothing).
+		-- Dual wield, dagger, and 2h prefs may fill OH with a frill (something > nothing).
 		[Enum.InventoryType.IndexHoldableType]       = TyGearWeaponsAllowHoldableOffHand()
 		                                               and { INVSLOT_OFFHAND }
 		                                               or nil,
@@ -15367,11 +15377,9 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 			end
 		elseif info.invType == Enum.InventoryType.IndexHoldableType
 		or TyGearIsHoldableOffHand(info) then
-			-- 2h caster prefs may still use a frill with a 1H (same as shields for Arms).
-			if (weapons == "dual wield" and CanDualWield())
-			or weapons == "weapon and shield"
-			or ((TOC_VERSION_CURRENT >= TOC_VERSION_MOP)
-			and weapons == "ranged") then
+			-- Dual wield and dagger specs can hold an orb. A weapon still wins on score.
+			-- Shield and ranged prefs keep that slot.
+			if TyGearHoldableOffHandBlockedByWeapons() then
 				info.unusable = 1
 				info.reason = "("..RAID_CLASS_COLORS[class]:WrapTextInColorCode(spec.." "..localizedClass).." needs the off-hand for a weapon or shield)"
 			end
@@ -16627,6 +16635,19 @@ function TyGearGetTooltipScoreComparisonInfo(info, equipped)
 				lowestScoringValidGearSlot = firstValidGearSlot
 				local equippedHere = TyGearEquippedItems[firstValidGearSlot]
 				lowestScoringValidGearSlotScore = equippedHere and equippedHere.score
+				lowestScoringValidGearInfo = equippedHere and equippedHere.info
+			end
+		end
+		-- A Held In Off-hand with no preferred slot (shield or ranged) still compares
+		-- against the item actually in the off-hand, not against an empty 0.
+		if (not lowestScoringValidGearSlot) and TyGearIsHoldableOffHand(info) then
+			local equippedHere = TyGearEquippedItems and TyGearEquippedItems[INVSLOT_OFFHAND]
+			lowestScoringValidGearSlot = INVSLOT_OFFHAND
+			if equippedHere and equippedHere.info and not equippedHere.info.empty then
+				lowestScoringValidGearSlotScore = equippedHere.score or 0
+				lowestScoringValidGearInfo = equippedHere.info
+			else
+				lowestScoringValidGearSlotScore = 0
 				lowestScoringValidGearInfo = equippedHere and equippedHere.info
 			end
 		end
