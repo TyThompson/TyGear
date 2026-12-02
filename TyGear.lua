@@ -72,13 +72,14 @@ local TyGearCachedPawnScaleName
 local TyGearCachedPawnScaleLocalizedName
 local TyGearPawnScaleCacheKey
 local TyGearScoreCache = {}
+-- Cache tables are globals (like TyGearActionQueue) so they do not burn main-chunk locals.
+-- Lua 5.1 allows only 200 locals in the file's main chunk.
 -- Parsed gear info keyed by full item link (enchants/gems/suffixes included).
--- Avoids repeating C_TooltipInfo / tooltip line walks across scan, junk marks, and upgrade marks.
-local TyGearItemInfoByLink = {}
+TyGearItemInfoByLink = {}
 -- Real equipped parses before the 2H tabard shuffle; lets UpdateEquippedItems skip unchanged slots.
-local TyGearEquippedParsedBySlot = {}
+TyGearEquippedParsedBySlot = {}
 -- When true, vendor-junk / sell context must rebuild BestItems. Cleared by UpdateBestItems.
-local TyGearBestItemsDirty = true
+TyGearBestItemsDirty = true
 local TyGearCachedClassLocalized
 local TyGearCachedClass
 local TyGearCachedSpec
@@ -112,7 +113,7 @@ function TyGearItemInfoIsIncomplete(info)
 end
 
 -- Shallow copy of parsed item info. Skips live Item/ItemLocation objects.
-local function TyGearCloneItemInfo(src)
+function TyGearCloneItemInfo(src)
 	if not src then return end
 	local info = {}
 	for k, v in pairs(src) do
@@ -131,7 +132,7 @@ local function TyGearCloneItemInfo(src)
 	return info
 end
 
-local function TyGearCacheStoreItemInfo(info)
+function TyGearCacheStoreItemInfo(info)
 	if not info or not info.link or info.empty or TyGearItemInfoIsIncomplete(info) then
 		return
 	end
@@ -141,7 +142,7 @@ local function TyGearCacheStoreItemInfo(info)
 	TyGearItemInfoByLink[info.link] = copy
 end
 
-local function TyGearCacheGetItemInfo(link)
+function TyGearCacheGetItemInfo(link)
 	if not link then return end
 	local cached = TyGearItemInfoByLink[link]
 	if not cached or TyGearItemInfoIsIncomplete(cached) then return end
@@ -163,7 +164,7 @@ function TyGearRefreshOwnedBindFromLocation(info)
 end
 
 -- Ignore list and locked slots change without the link changing; re-apply on every read.
-local function TyGearApplyIgnoreAndProtectedFlags(info)
+function TyGearApplyIgnoreAndProtectedFlags(info)
 	if not info or info.empty then return info end
 	info.ignored = nil
 	if TyGearIsItemIgnored and TyGearIsItemIgnored(info) then
