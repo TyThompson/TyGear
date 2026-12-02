@@ -74,10 +74,10 @@ setmetatable(env, { __index = _G })
 
 local chunk = assert(loadstring(
 	extractBlock("function TyGearItemInfoIsIncomplete%s*%(").."\n"..
-	extractBlock("local function TyGearCloneItemInfo%s*%(").."\n"..
-	extractBlock("local function TyGearCacheStoreItemInfo%s*%(").."\n"..
-	extractBlock("local function TyGearCacheGetItemInfo%s*%(").."\n"..
-	extractBlock("local function TyGearApplyIgnoreAndProtectedFlags%s*%(").."\n"..
+	extractBlock("function TyGearCloneItemInfo%s*%(").."\n"..
+	extractBlock("function TyGearCacheStoreItemInfo%s*%(").."\n"..
+	extractBlock("function TyGearCacheGetItemInfo%s*%(").."\n"..
+	extractBlock("function TyGearApplyIgnoreAndProtectedFlags%s*%(").."\n"..
 	"return TyGearItemInfoIsIncomplete, TyGearCloneItemInfo, TyGearCacheStoreItemInfo, TyGearCacheGetItemInfo, TyGearApplyIgnoreAndProtectedFlags\n",
 	"item_info_cache"
 ))
