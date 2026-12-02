@@ -13112,7 +13112,14 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 		TyGearRedirectReagentBagsToReagentSlot()
 		-- One scan should unequip the less preferred equal bag (non-soulbound before soulbound).
 		TyGearRetargetBagUpgradesAwayFromPreferredBags()
-		local bagEquipDelay = 0
+		-- Gather every slot swap into one equipbatch so they apply in a single call
+		-- instead of cascading through the character pane one piece at a time.
+		local batch = { action = "equipbatch", t = GetTime(), pieces = {} }
+		local function queueBatchIfNeeded()
+			if (#batch.pieces > 0) or batch.weapon then
+				TyGearQueueAction(batch)
+			end
+		end
 		for invSlot = INVSLOT_FIRST_EQUIPPED, TyGearLastManagedGearSlot do
 			if TyGearIsManagedGearSlot(invSlot) then
 				if invSlot == INVSLOT_MAINHAND or invSlot == INVSLOT_OFFHAND or invSlot == INVSLOT_TABARD then
@@ -13133,22 +13140,15 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 						TyGearPrintItem(TyGearBestItems[invSlot].info)
 						TyGearPrintItem(equippedInfo)
 						if (not isSlotLocked) and TyGearShouldAutoEquipItem(TyGearBestItems[invSlot].info) then
-							local newAction = {}
-							newAction.action = "equip"
-							-- Space bag equips so a later bag can be re-found after the earlier one shifts bag contents.
-							local isBagEquip = TyGearGetContainerForEquippedBagSlot(invSlot) and true or false
-							newAction.t = GetTime() + (isBagEquip and bagEquipDelay or 0)
-							if isBagEquip then
-								bagEquipDelay = bagEquipDelay + 0.4
-							end
-							newAction.container = TyGearBestItems[invSlot].bag
-							newAction.slot = TyGearBestItems[invSlot].slot
-							newAction.replaceSlot = invSlot
-							newAction.reagentEquip = (invSlot == TyGearReagentBagSlot) and TyGearBestItems[invSlot].info and (TyGearIsReagentBag(TyGearBestItems[invSlot].info) or TyGearUsesReagentBagSlot(TyGearBestItems[invSlot].info)) and true or nil
-							newAction.fromEquippedSlot = TyGearBestItems[invSlot].fromEquippedSlot
-							newAction.info = TyGearBestItems[invSlot].info
-							newAction.score = TyGearBestItems[invSlot].score
-							TyGearQueueAction(newAction)
+							batch.pieces[#batch.pieces + 1] = {
+								container = TyGearBestItems[invSlot].bag,
+								slot = TyGearBestItems[invSlot].slot,
+								replaceSlot = invSlot,
+								reagentEquip = (invSlot == TyGearReagentBagSlot) and TyGearBestItems[invSlot].info and (TyGearIsReagentBag(TyGearBestItems[invSlot].info) or TyGearUsesReagentBagSlot(TyGearBestItems[invSlot].info)) and true or nil,
+								fromEquippedSlot = TyGearBestItems[invSlot].fromEquippedSlot,
+								info = TyGearBestItems[invSlot].info,
+								score = TyGearBestItems[invSlot].score,
+							}
 						end
 					end
 					end
@@ -13170,8 +13170,6 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 			local offNeeds = (not offBest.equipped) and (not offBest.info.empty) and (not TyGearIsGearSlotProtected(INVSLOT_OFFHAND))
 			local function weaponEquipAction(best, replaceSlot)
 				return {
-					action = "equip",
-					t = GetTime(),
 					container = best.bag,
 					slot = best.slot,
 					replaceSlot = replaceSlot,
@@ -13194,20 +13192,24 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 			if mainNeeds and offNeeds and (not isMainHandSlotLocked) and (not isOffHandSlotLocked)
 			and mainAutoEquip and offAutoEquip then
 				mainSwap, offSwap = 1, 1
-				local newAction = weaponEquipAction(mainBest, INVSLOT_MAINHAND)
-				newAction.pairOffHand = weaponEquipAction(offBest, INVSLOT_OFFHAND)
-				TyGearQueueAction(newAction)
+				local weapon = weaponEquipAction(mainBest, INVSLOT_MAINHAND)
+				weapon.pairOffHand = weaponEquipAction(offBest, INVSLOT_OFFHAND)
+				batch.weapon = weapon
 			else
 				if mainNeeds then
 					mainSwap = 1
 					if (not isMainHandSlotLocked) and mainAutoEquip then
-						TyGearQueueAction(weaponEquipAction(mainBest, INVSLOT_MAINHAND))
+						batch.weapon = weaponEquipAction(mainBest, INVSLOT_MAINHAND)
 					end
 				end
 				if offNeeds then
 					offSwap = 1
 					if (not isOffHandSlotLocked) and offAutoEquip then
-						TyGearQueueAction(weaponEquipAction(offBest, INVSLOT_OFFHAND))
+						if batch.weapon then
+							batch.weapon.pairOffHand = weaponEquipAction(offBest, INVSLOT_OFFHAND)
+						else
+							batch.weapon = weaponEquipAction(offBest, INVSLOT_OFFHAND)
+						end
 					end
 				end
 			end
@@ -13274,19 +13276,18 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 				if showBothSlots then TyGearPrintItem(equippedOff) end
 				if (not isMainHandSlotLocked) and (not isOffHandSlotLocked)
 				and TyGearShouldAutoEquipItem(TyGearBestItems[INVSLOT_TABARD].info) then
-					local newAction = {}
-					newAction.action = "equip"
-					newAction.t = GetTime() + 0.5 --do it after a short delay
-					newAction.container = TyGearBestItems[INVSLOT_TABARD].bag
-					newAction.slot = TyGearBestItems[INVSLOT_TABARD].slot
-					newAction.replaceSlot = INVSLOT_MAINHAND
-					newAction.info = TyGearBestItems[INVSLOT_TABARD].info
-					newAction.score = TyGearBestItems[INVSLOT_TABARD].score
-					TyGearQueueAction(newAction)
+					batch.weapon = {
+						container = TyGearBestItems[INVSLOT_TABARD].bag,
+						slot = TyGearBestItems[INVSLOT_TABARD].slot,
+						replaceSlot = INVSLOT_MAINHAND,
+						info = TyGearBestItems[INVSLOT_TABARD].info,
+						score = TyGearBestItems[INVSLOT_TABARD].score,
+					}
 				end
 				end
 			end
 		end
+		queueBatchIfNeeded()
 	elseif (lootRollItemID) then
 		--decide whether to roll on the item or not
 		for invSlot = INVSLOT_FIRST_EQUIPPED, TyGearLastManagedGearSlot do
@@ -14545,6 +14546,10 @@ function TyGearSlotHeldForFishing(invSlot)
 	return false
 end
 
+function TyGearActionIsEquip(action)
+	return action and (action.action == "equip" or action.action == "equipbatch")
+end
+
 function TyGearDropQueuedEquipsHeldForFishing()
 	if not TyGearActionQueue then return end
 	local dropped
@@ -14552,8 +14557,30 @@ function TyGearDropQueuedEquipsHeldForFishing()
 	for readIndex = 1, #TyGearActionQueue do
 		local action = TyGearActionQueue[readIndex]
 		local started = action and (action.messageAlready or action.ensuringEquipped or action.waitingOnEmptyMainHand)
-		local drop = action and (action.action == "equip") and (not started)
-			and action.replaceSlot and TyGearSlotHeldForFishing(action.replaceSlot)
+		local drop
+		if action and action.action == "equipbatch" and (not started) and action.pieces then
+			local kept = {}
+			for _, piece in ipairs(action.pieces) do
+				if piece.replaceSlot and TyGearSlotHeldForFishing(piece.replaceSlot) then
+					dropped = true
+				else
+					kept[#kept + 1] = piece
+				end
+			end
+			action.pieces = kept
+			if action.weapon and action.weapon.replaceSlot and TyGearSlotHeldForFishing(action.weapon.replaceSlot) then
+				dropped = true
+				action.weapon = nil
+			elseif action.weapon and action.weapon.pairOffHand and action.weapon.pairOffHand.replaceSlot
+			and TyGearSlotHeldForFishing(action.weapon.pairOffHand.replaceSlot) then
+				dropped = true
+				action.weapon.pairOffHand = nil
+			end
+			drop = (#kept == 0) and (not action.weapon)
+		else
+			drop = action and (action.action == "equip") and (not started)
+				and action.replaceSlot and TyGearSlotHeldForFishing(action.replaceSlot)
+		end
 		if drop then
 			dropped = true
 		else
@@ -16112,6 +16139,209 @@ function TyGearReturnCursorItem(curAction)
 	TyGearStashCursorItem()
 end
 
+-- EquipCursorItem leaves the displaced item on the cursor. Clear it before the next pickup
+-- so a multi-slot upgrade can run in one frame instead of cascading across ticks.
+function TyGearClearCursorBeforeEquip()
+	if CursorHasItem and CursorHasItem() then
+		TyGearStashCursorItem()
+	end
+end
+
+-- One bag/inventory → slot swap for batch equips. Returns true when the place call landed.
+function TyGearStartEquipPiece(spec)
+	if not spec or not spec.info or not spec.replaceSlot then return false end
+	if TyGearSlotHeldForFishing(spec.replaceSlot) then return false end
+	if not TyGearShouldAutoEquipItem(spec.info) then return false end
+	TyGearClearCursorBeforeEquip()
+	if spec.fromEquippedSlot then
+		local sourceSlot = spec.fromEquippedSlot
+		local wantedID = spec.info.id
+		if wantedID and GetInventoryItemID and GetInventoryItemID("player", sourceSlot) ~= wantedID then
+			local foundSlot
+			local isWeaponHandMove = (sourceSlot == INVSLOT_MAINHAND or sourceSlot == INVSLOT_OFFHAND
+				or spec.replaceSlot == INVSLOT_MAINHAND or spec.replaceSlot == INVSLOT_OFFHAND)
+			if isWeaponHandMove then
+				local opposite = TyGearGetOppositeHandSlot(sourceSlot) or TyGearGetOppositeHandSlot(spec.replaceSlot)
+				if opposite and GetInventoryItemID("player", opposite) == wantedID then
+					foundSlot = opposite
+				else
+					for _, slot in ipairs({ INVSLOT_MAINHAND, INVSLOT_OFFHAND }) do
+						if GetInventoryItemID("player", slot) == wantedID then
+							foundSlot = slot
+							break
+						end
+					end
+				end
+			end
+			if foundSlot then sourceSlot = foundSlot end
+		end
+		spec.reagentSourceSlot = spec.reagentSourceSlot or sourceSlot
+		PickupInventoryItem(sourceSlot)
+		local landed = TyGearEquipActionBag(spec, function()
+			if sourceSlot == INVSLOT_MAINHAND or sourceSlot == INVSLOT_OFFHAND then
+				EquipCursorItem(sourceSlot)
+			else
+				PutItemInBag(sourceSlot)
+			end
+		end)
+		TyGearClearCursorBeforeEquip()
+		if landed then
+			spec.fromEquippedSlot = nil
+			return true
+		end
+		return false
+	end
+	if ((not spec.container) or (not spec.slot))
+	and spec.info and (spec.info.itemLocation or (spec.info.item and spec.info.item.GetItemLocation and spec.info.item:HasItemLocation())) then
+		local itemLocation = spec.info.itemLocation or spec.info.item:GetItemLocation()
+		spec.container, spec.slot = itemLocation:GetBagAndSlot()
+	end
+	TyGearRefreshActionBagLocation(spec)
+	if (not spec.container) or (not spec.slot) then return false end
+	-- Bag replacing the bag it sits in: move it to another bag first (same-frame).
+	if TyGearGetContainerForEquippedBagSlot(spec.replaceSlot)
+	and spec.container == TyGearGetContainerForEquippedBagSlot(spec.replaceSlot) then
+		local destBag, destSlot
+		for b = 0, NUM_BAG_SLOTS do
+			if b ~= spec.container then
+				local freeSlots, bagType = GetContainerNumFreeSlots(b)
+				if bagType == 0 and freeSlots > 0 then
+					for s = 1, (GetContainerNumSlots(b) or 0) do
+						if not TyGearGetContainerItemInfo(b, s) then
+							destBag, destSlot = b, s
+							break
+						end
+					end
+					if destBag then break end
+				end
+			end
+		end
+		if not destBag then return false end
+		PickupContainerItem(spec.container, spec.slot)
+		PickupContainerItem(destBag, destSlot)
+		spec.container, spec.slot = destBag, destSlot
+	end
+	local sourceContainer, sourceSlot = spec.container, spec.slot
+	PickupContainerItem(sourceContainer, sourceSlot)
+	local landed = TyGearEquipActionBag(spec, function()
+		PickupContainerItem(sourceContainer, sourceSlot)
+	end)
+	TyGearClearCursorBeforeEquip()
+	return landed and true or false
+end
+
+function TyGearEquipPieceIsWorn(spec)
+	if not spec or not spec.info or not spec.replaceSlot then return false end
+	if not GetInventoryItemID then return false end
+	if GetInventoryItemID("player", spec.replaceSlot) ~= spec.info.id then return false end
+	if spec.reagentEquip and TyGearSlotIsKnownNormalBag(spec.replaceSlot) then return false end
+	return true
+end
+
+-- Apply every non-weapon piece in one call so the character pane does not cascade slot-by-slot.
+function TyGearStartEquipBatchPieces(batch)
+	if not batch or not batch.pieces then return end
+	local started = 0
+	for _, spec in ipairs(batch.pieces) do
+		if (not spec.started) and (not TyGearEquipPieceIsWorn(spec)) then
+			if TyGearStartEquipPiece(spec) then
+				spec.started = 1
+				started = started + 1
+			else
+				spec.attempts = (spec.attempts or 0) + 1
+			end
+		elseif TyGearEquipPieceIsWorn(spec) then
+			spec.started = 1
+		end
+	end
+	TyGearClearCursorBeforeEquip()
+	return started
+end
+
+function TyGearEquipBatchAllWorn(batch)
+	if not batch then return false end
+	if batch.pieces then
+		for _, spec in ipairs(batch.pieces) do
+			if not TyGearEquipPieceIsWorn(spec) then
+				-- Give up on pieces that failed repeatedly so the rest can finish.
+				if (spec.attempts or 0) < 3 then
+					return false
+				end
+			end
+		end
+	end
+	if batch.weapon then
+		local weapon = batch.weapon
+		if not TyGearEquipPieceIsWorn(weapon) then return false end
+		if weapon.pairOffHand and not TyGearEquipPieceIsWorn(weapon.pairOffHand) then return false end
+	end
+	return true
+end
+
+-- Start MH/OH (or a single hand / 2H) as part of an equipbatch. Same cursor rules as a solo equip.
+function TyGearStartBatchWeapon(weapon)
+	if not weapon or not weapon.info or not weapon.replaceSlot then return false end
+	if TyGearSlotHeldForFishing(weapon.replaceSlot) then return false end
+	if weapon.pairOffHand and TyGearSlotHeldForFishing(weapon.pairOffHand.replaceSlot) then return false end
+	TyGearClearCursorBeforeEquip()
+	if weapon.pairOffHand then
+		local mhSpec, ohSpec = weapon, weapon.pairOffHand
+		local mhFromOh = mhSpec.fromEquippedSlot == INVSLOT_OFFHAND
+		local ohFromMh = ohSpec.fromEquippedSlot == INVSLOT_MAINHAND
+		local landed
+		if mhFromOh and not ohFromMh then
+			landed = TyGearEquipWeaponHandSpec(mhSpec)
+			if landed then landed = TyGearEquipWeaponHandSpec(ohSpec) end
+		elseif ohFromMh and not mhFromOh then
+			landed = TyGearEquipWeaponHandSpec(ohSpec)
+			if landed then landed = TyGearEquipWeaponHandSpec(mhSpec) end
+		else
+			landed = TyGearEquipWeaponHandSpec(mhSpec)
+			if landed then
+				if ohFromMh and CursorHasItem and CursorHasItem() then
+					TyGearPlaceCursorItem(INVSLOT_OFFHAND, ohSpec.info)
+				else
+					landed = TyGearEquipWeaponHandSpec(ohSpec)
+				end
+			end
+		end
+		TyGearClearCursorBeforeEquip()
+		if landed then
+			mhSpec.fromEquippedSlot = nil
+			ohSpec.fromEquippedSlot = nil
+			weapon.started = 1
+			return true
+		end
+		weapon.attempts = (weapon.attempts or 0) + 1
+		return false
+	end
+	if TyGearStartEquipPiece(weapon) then
+		weapon.started = 1
+		return true
+	end
+	weapon.attempts = (weapon.attempts or 0) + 1
+	return false
+end
+
+function TyGearFormatEquipBatchMessage(batch)
+	local names = {}
+	if batch.pieces then
+		for _, spec in ipairs(batch.pieces) do
+			if spec.info then
+				names[#names + 1] = spec.info.link or spec.info.name
+			end
+		end
+	end
+	if batch.weapon and batch.weapon.info then
+		names[#names + 1] = batch.weapon.info.link or batch.weapon.info.name
+		if batch.weapon.pairOffHand and batch.weapon.pairOffHand.info then
+			names[#names + 1] = batch.weapon.pairOffHand.info.link or batch.weapon.pairOffHand.info.name
+		end
+	end
+	if #names == 0 then return end
+	return "TyGear: Equipping "..table.concat(names, ", ").."."
+end
+
 -- EquipCursorItem on a bag uses the first open regular bag slot.
 -- PutItemInBag targets the bag slot itself. Reagent bags never use EquipCursorItem.
 function TyGearPlaceCursorItem(slot, info)
@@ -16922,6 +17152,44 @@ function TyGearMain()
 						curAction.t = nil
 						queueQueueRebuild = 1
 					end
+				elseif curAction.t and (curAction.action == "equipbatch" and not UnitAffectingCombat("player") and not UnitIsDeadOrGhost("player")) then
+					if (GetTime() > curAction.t) then
+						if (not curAction.messageAlready) then
+							local message = TyGearFormatEquipBatchMessage(curAction)
+							if message then TyGearPrint(message, 2) end
+							curAction.messageAlready = 1
+						end
+						if not curAction.ensuringEquipped then
+							TyGearStartEquipBatchPieces(curAction)
+							if curAction.weapon and (not curAction.weapon.started) then
+								TyGearStartBatchWeapon(curAction.weapon)
+							end
+							curAction.ensuringEquipped = 1
+							curAction.ensureTicks = 0
+						else
+							-- Retry anything that has not landed yet; all swaps were kicked off together.
+							TyGearStartEquipBatchPieces(curAction)
+							if curAction.weapon and (not TyGearEquipPieceIsWorn(curAction.weapon)
+								or (curAction.weapon.pairOffHand and not TyGearEquipPieceIsWorn(curAction.weapon.pairOffHand)))
+							and (curAction.weapon.attempts or 0) < 3 then
+								TyGearStartBatchWeapon(curAction.weapon)
+							end
+							if TyGearEquipBatchAllWorn(curAction) then
+								TyGearUpdateEquippedItems()
+								TyGearPlayUpgradeEquippedChime()
+								curAction.t = nil
+								queueQueueRebuild = 1
+							else
+								curAction.ensureTicks = (curAction.ensureTicks or 0) + 1
+								if curAction.ensureTicks >= 40 then
+									TyGearPrint("TyGear: Could not finish equipping every upgrade in one pass.", 0)
+									TyGearUpdateEquippedItems()
+									curAction.t = nil
+									queueQueueRebuild = 1
+								end
+							end
+						end
+					end
 				elseif curAction.t and (curAction.action == "equip" and not UnitAffectingCombat("player") and not UnitIsDeadOrGhost("player")) then
 					if (GetTime() > curAction.t) then
 						-- Do not start a swap onto a slot that is wearing fishing gear.
@@ -16948,6 +17216,7 @@ function TyGearMain()
 								end
 								curAction.messageAlready = 1
 							end
+							TyGearClearCursorBeforeEquip()
 							if (curAction.removeMainHandFirst) then
 								if (TyGearGetAllBagsNumFreeSlots() > 0) then
 									TyGearPrint("TyGear: Removing the two-hander to equip the off-hand", 1)
@@ -16975,7 +17244,7 @@ function TyGearMain()
 									for j = 1, #TyGearActionQueue do
 										if j ~= i then
 											local other = TyGearActionQueue[j]
-											if other.t and other.action == "equip" then
+											if other.t and TyGearActionIsEquip(other) then
 												moreEquipsPending = 1
 												break
 											end
