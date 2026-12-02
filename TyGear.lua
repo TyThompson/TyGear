@@ -72,6 +72,13 @@ local TyGearCachedPawnScaleName
 local TyGearCachedPawnScaleLocalizedName
 local TyGearPawnScaleCacheKey
 local TyGearScoreCache = {}
+-- Parsed gear info keyed by full item link (enchants/gems/suffixes included).
+-- Avoids repeating C_TooltipInfo / tooltip line walks across scan, junk marks, and upgrade marks.
+local TyGearItemInfoByLink = {}
+-- Real equipped parses before the 2H tabard shuffle; lets UpdateEquippedItems skip unchanged slots.
+local TyGearEquippedParsedBySlot = {}
+-- When true, vendor-junk / sell context must rebuild BestItems. Cleared by UpdateBestItems.
+local TyGearBestItemsDirty = true
 local TyGearCachedClassLocalized
 local TyGearCachedClass
 local TyGearCachedSpec
@@ -93,11 +100,94 @@ local function TyGearWipeTable(t)
 	return t
 end
 
+function TyGearMarkBestItemsDirty()
+	TyGearBestItemsDirty = true
+end
+
+function TyGearItemInfoIsIncomplete(info)
+	if not info or info.empty then return true end
+	local reason = info.reason
+	return reason == "(this item's tooltip is not yet available)"
+		or reason == "(item data is restricted right now)"
+end
+
+-- Shallow copy of parsed item info. Skips live Item/ItemLocation objects.
+local function TyGearCloneItemInfo(src)
+	if not src then return end
+	local info = {}
+	for k, v in pairs(src) do
+		if k == "item" or k == "itemLocation" then
+			-- location-specific; caller fills these in
+		elseif k == "validGearSlots" and type(v) == "table" then
+			local slots = {}
+			for i, slot in pairs(v) do
+				slots[i] = slot
+			end
+			info.validGearSlots = slots
+		else
+			info[k] = v
+		end
+	end
+	return info
+end
+
+local function TyGearCacheStoreItemInfo(info)
+	if not info or not info.link or info.empty or TyGearItemInfoIsIncomplete(info) then
+		return
+	end
+	-- Store before ignore/protected flags so toggles do not require a full invalidate.
+	local copy = TyGearCloneItemInfo(info)
+	copy.ignored = nil
+	TyGearItemInfoByLink[info.link] = copy
+end
+
+local function TyGearCacheGetItemInfo(link)
+	if not link then return end
+	local cached = TyGearItemInfoByLink[link]
+	if not cached or TyGearItemInfoIsIncomplete(cached) then return end
+	return TyGearCloneItemInfo(cached)
+end
+
+function TyGearRefreshOwnedBindFromLocation(info)
+	if type(info) ~= "table" or not info.itemLocation or not (C_Item and C_Item.IsBound) then
+		return
+	end
+	local ok, bound = pcall(C_Item.IsBound, info.itemLocation)
+	if not ok then return end
+	if bound == true then
+		info.soulbound = 1
+		info.bop = info.bop or 1
+	else
+		info.soulbound = nil
+	end
+end
+
+-- Ignore list and locked slots change without the link changing; re-apply on every read.
+local function TyGearApplyIgnoreAndProtectedFlags(info)
+	if not info or info.empty then return info end
+	info.ignored = nil
+	if TyGearIsItemIgnored and TyGearIsItemIgnored(info) then
+		info.ignored = 1
+		info.unusable = 1
+		info.usable = nil
+		info.reason = "("..(L and L["ignored"] or "ignored")..")"
+	elseif info.isGear and TyGearAllValidGearSlotsProtected and TyGearAllValidGearSlotsProtected(info) then
+		info.unusable = 1
+		info.usable = nil
+		info.reason = "("..(L and L["every slot this item can use is ignored"] or "every slot this item can use is ignored")..")"
+	elseif info.isGear and not info.unusable then
+		info.usable = 1
+	end
+	return info
+end
+
 function TyGearInvalidatePerformanceCaches()
 	TyGearCachedPawnScaleName = nil
 	TyGearCachedPawnScaleLocalizedName = nil
 	TyGearPawnScaleCacheKey = nil
 	TyGearWipeTable(TyGearScoreCache)
+	TyGearWipeTable(TyGearItemInfoByLink)
+	TyGearWipeTable(TyGearEquippedParsedBySlot)
 	TyGearClassSpecCacheKey = nil
 	TyGearCachedClassLocalized = nil
 	TyGearCachedClass = nil
@@ -107,6 +197,7 @@ function TyGearInvalidatePerformanceCaches()
 	TyGearWipeTable(TyGearSetSlotsCache)
 	TyGearWeaponSlotCacheKey = nil
 	TyGearWeightingCacheKey = nil
+	TyGearMarkBestItemsDirty()
 end
 
 function TyGearEnsureMainLoop()
@@ -964,9 +1055,6 @@ function TyGearInitializeCharacterSettings()
 	TyGearCharDB.UnmeasurableGearDisabled = nil
 	if not TyGearCharDB.DiscoveredUnmeasurableGear then TyGearCharDB.DiscoveredUnmeasurableGear = {} end
 end
-
---initialize item info cache for quicker repeat lookups
--- TyGearItemInfoCache = {}
 
 --fill class lists for lookups later
 local playerIsFemale = (C_PlayerInfo.GetSex(PlayerLocation:CreateFromUnit("player")) == 1)
@@ -5688,6 +5776,10 @@ function TyGearApplyWeaponsPreference()
 	if weapons ~= pref then
 		TyGearWipeTable(TyGearValidGearSlotsCache)
 		TyGearWipeTable(TyGearSetSlotsCache)
+		-- Item info embeds weapons-dependent usable/unusable and validGearSlots.
+		TyGearWipeTable(TyGearItemInfoByLink)
+		TyGearWipeTable(TyGearEquippedParsedBySlot)
+		TyGearMarkBestItemsDirty()
 	end
 	weapons = pref
 end
@@ -11120,6 +11212,8 @@ TyGearFrame:SetScript("OnEvent", function (this, event, arg1, arg2, arg3, arg4, 
 		TyGearOnDetectedSpecChanged()
 	elseif event == "PLAYER_EQUIPMENT_CHANGED" then
 		-- Only refresh the changed equipped slot; avoid a full bag tooltip rescan per equip event
+		TyGearMarkBestItemsDirty()
+		TyGearEquippedParsedBySlot[arg1] = nil
 		TyGearHandleEquipmentChanged(arg1)
 		--re-evaluate junk/upgrade marks: worn upgrades can free bag whites that were treated as upgrades
 		TyGearQueueVendorJunkRefresh()
@@ -11132,6 +11226,7 @@ TyGearFrame:SetScript("OnEvent", function (this, event, arg1, arg2, arg3, arg4, 
 			end
 		end
 	elseif event == "BAG_CONTAINER_UPDATE" then
+		TyGearMarkBestItemsDirty()
 		TyGearQueueLocalUpdate()
 		if TyGearRefreshIgnoreSection then
 			local ignoreShown = (TyGearOptionsMenuScrollFrame and TyGearOptionsMenuScrollFrame:IsShown())
@@ -11142,13 +11237,21 @@ TyGearFrame:SetScript("OnEvent", function (this, event, arg1, arg2, arg3, arg4, 
 		end
 	elseif event == "BAG_UPDATE" then
 		--registered while auto-sell or Baganator upgrade marks are active; not a full gear scan
+		TyGearMarkBestItemsDirty()
 		TyGearQueueVendorJunkRefresh()
 		TyGearQueueUpgradeRefresh()
 	elseif event == "MERCHANT_CLOSED" or event == "PLAYER_LEVEL_UP" then
 		if event == "MERCHANT_CLOSED" then
 			TyGearStopSellingGreys()
+			TyGearMarkBestItemsDirty()
 			TyGearQueueVendorJunkRefresh()
 			TyGearQueueUpgradeRefresh()
+		end
+		if event == "PLAYER_LEVEL_UP" then
+			-- Level gates in cached parses (Within5levels / requires level) go stale.
+			TyGearWipeTable(TyGearItemInfoByLink)
+			TyGearWipeTable(TyGearEquippedParsedBySlot)
+			TyGearMarkBestItemsDirty()
 		end
 		-- Scan after the merchant closes (not during selling, so bag slots stay stable) and after leveling up.
 		TyGearQueueScan()
@@ -11169,6 +11272,7 @@ TyGearFrame:SetScript("OnEvent", function (this, event, arg1, arg2, arg3, arg4, 
 		--loot messages are secret values in dungeons, raids and encounters under the Midnight addon restrictions
 		--(Retail 12, WoW Forever); they can't be matched then, so just scan the bags for the new item
 		if issecretvalue and issecretvalue(message) then
+			TyGearMarkBestItemsDirty()
 			TyGearQueueScan()
 			return
 		end
@@ -11209,6 +11313,7 @@ TyGearFrame:SetScript("OnEvent", function (this, event, arg1, arg2, arg3, arg4, 
 			TyGearPrint("TyGear: No item link was found in CHAT_MSG_LOOT event message \""..message.."\". Scanning anyway in case the looted item was gear.", 3)
 		end
 
+		TyGearMarkBestItemsDirty()
 		TyGearQueueScan()
 	elseif (event == "EQUIP_BIND_CONFIRM") or
 	(event == "EQUIP_BIND_REFUNDABLE_CONFIRM") or
@@ -11348,6 +11453,9 @@ function TyGearIsSecondaryBagUpgrade(rollItemInfo)
 	TyGearCachedSpec = savedCachedSpec
 	TyGearCachedClassID = savedCachedClassID
 	TyGearWipeTable(TyGearScoreCache)
+	-- Secondary scan may have cached parses under the offspec; drop them for main-spec use.
+	TyGearWipeTable(TyGearItemInfoByLink)
+	TyGearWipeTable(TyGearEquippedParsedBySlot)
 	TyGearApplyWeaponsPreference()
 
 	if not ok then
@@ -11984,7 +12092,9 @@ function TyGearBuildVendorSellContext(includeMerchantCosts, refreshUpgrades)
 			end
 		end
 	end
-	if refreshUpgrades and TyGearUpdateBestItems then
+	-- A scan that just finished already rebuilt BestItems; skip a second full tooltip pass.
+	-- BAG_UPDATE / equip changes set TyGearBestItemsDirty so this still rescans when needed.
+	if refreshUpgrades and TyGearBestItemsDirty and TyGearUpdateBestItems then
 		TyGearUpdateBestItems()
 	elseif (not TyGearEquippedItems) or (not next(TyGearEquippedItems)) then
 		if TyGearUpdateEquippedItems then TyGearUpdateEquippedItems() end
@@ -12695,7 +12805,37 @@ function TyGearItemContainsText(container, slot, search)
 end
 
 function TyGearUpdateEquippedItem(invSlot)
+	local link = GetInventoryItemLink and GetInventoryItemLink("player", invSlot) or nil
+	if issecretvalue and link and issecretvalue(link) then
+		link = nil
+	end
+	local cached = TyGearEquippedParsedBySlot[invSlot]
+	-- Only reuse when the same non-nil link is still equipped. Empty slots re-read
+	-- (cheap early return in ReadItemInfo) so a nil link during item-data load cannot
+	-- stick an empty parse on a filled slot.
+	if link and cached and cached.link == link and cached.info
+	and not cached.info.empty and not TyGearItemInfoIsIncomplete(cached.info) then
+		local info = TyGearCloneItemInfo(cached.info)
+		info.equipped = true
+		TyGearApplyIgnoreAndProtectedFlags(info)
+		local score = TyGearDetermineItemScore(info, invSlot)
+		local slotInfo = TyGearEquippedItems[invSlot]
+		if not slotInfo then
+			slotInfo = {}
+			TyGearEquippedItems[invSlot] = slotInfo
+		end
+		slotInfo.info = info
+		slotInfo.score = score
+		slotInfo.equipped = 1
+		slotInfo.bag = nil
+		slotInfo.slot = nil
+		return
+	end
 	local info = TyGearReadItemInfo(invSlot)
+	TyGearEquippedParsedBySlot[invSlot] = {
+		link = (info and not info.empty and (info.link or link)) or nil,
+		info = info,
+	}
 	local score = TyGearDetermineItemScore(info, invSlot)
 	local slotInfo = TyGearEquippedItems[invSlot]
 	if not slotInfo then
@@ -12819,6 +12959,7 @@ function TyGearHandleEquipmentChanged(invSlot)
 	end
 	-- fishing gear came off: pick up the upgrades that were left in the bags
 	if wasFishing and not nowFishing then
+		TyGearMarkBestItemsDirty()
 		TyGearQueueScan()
 	end
 end
@@ -12828,11 +12969,11 @@ function TyGearUpdateEquippedItems()
 	TyGearSetStatWeights()
 	if not TyGearEquippedItems then
 		TyGearEquippedItems = {}
-	else
-		TyGearWipeTable(TyGearEquippedItems)
 	end
+	-- Update in place so unchanged slots can reuse TyGearEquippedParsedBySlot.
+	-- SyncTwoHandTabardSlot still reshuffles MH into the virtual tabard slot afterward.
 	for invSlot = INVSLOT_FIRST_EQUIPPED, TyGearLastManagedGearSlot do
-		if TyGearIsManagedGearSlot(invSlot) then
+		if TyGearIsManagedGearSlot(invSlot) and invSlot ~= INVSLOT_TABARD then
 			TyGearUpdateEquippedItem(invSlot)
 		end
 	end
@@ -12927,6 +13068,10 @@ function TyGearUpdateBestItems(skipBagScan)
 	end
 	-- Bag scan never re-homes worn weapons; fix MH/OH when the better MH is in OH.
 	TyGearOptimizeWeaponHandAssignments()
+	-- Keep dirty when item data was still loading so the next junk/upgrade refresh rescans.
+	if not TyGearSomeItemDataIsMissing then
+		TyGearBestItemsDirty = false
+	end
 	if TyGearQueueUpgradeRefresh then TyGearQueueUpgradeRefresh() end
 end
 
@@ -14739,6 +14884,27 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 		return info
 	end
 
+	-- Reuse a complete parse of this link (scan → junk marks → upgrade marks → tooltips).
+	if info.link then
+		local cached = TyGearCacheGetItemInfo(info.link)
+		if cached then
+			cached.item = info.item
+			cached.itemLocation = info.itemLocation
+			cached.link = info.link
+			cached.id = info.id or cached.id
+			cached.equipped = not not inventoryID
+			if cached.item and cached.item.GetItemGUID then
+				local ok, guid = pcall(cached.item.GetItemGUID, cached.item)
+				if ok then cached.guid = guid end
+			end
+			if cached.itemLocation then
+				TyGearRefreshOwnedBindFromLocation(cached)
+			end
+			TyGearAssignReagentBagSlots(cached)
+			return TyGearApplyIgnoreAndProtectedFlags(cached)
+		end
+	end
+
 	-- Deferred tooltip fill: only gear reaches here
 	if needsTooltip then
 		TyGearTooltip:SetOwner(UIParent, "ANCHOR_NONE")
@@ -15261,23 +15427,12 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 		info.unmeasurableOnly = 1
 		TyGearRememberUnmeasurableGear(info)
 	end
+
+	-- Cache complete parses before ignore/locked-slot flags (those are re-applied per read).
+	TyGearCacheStoreItemInfo(info)
 	-- True ignore-list / unmeasurable items stay fully out of evaluation.
 	-- Keep-list items remain usable so they can fill empty slots (something > nothing).
-	if TyGearIsItemIgnored(info) then
-		info.ignored = 1
-		info.unusable = 1
-		info.usable = nil
-		info.reason = "("..L["ignored"]..")"
-	elseif info.isGear and TyGearAllValidGearSlotsProtected(info) then
-		info.unusable = 1
-		info.usable = nil
-		info.reason = "("..L["every slot this item can use is ignored"]..")"
-	end
-
-	--caching did not show a performance benefit, so commented this out
-	-- if not TyGearIsItemDataMissing then
-	-- 	TyGearItemInfoCache[info.linkHash] = info
-	-- end
+	TyGearApplyIgnoreAndProtectedFlags(info)
 
 	return info
 end
