@@ -11779,6 +11779,15 @@ function TyGearDecideRoll(link, lootRollID)
 	end
 end
 
+-- Chat only. The tooltip already draws the whole reason in red, and a |r in that
+-- line would reset the rest of it to the default tooltip color.
+function TyGearColorFoundRedTextReason(reason)
+	if type(reason) ~= "string" then return reason end
+	local quoted = reason:match('^%(found red text: "(.*)"%)$')
+	if not quoted then return reason end
+	return "(found "..RED_FONT_COLOR_CODE.."red"..FONT_COLOR_CODE_CLOSE.." text: \""..RED_FONT_COLOR_CODE..quoted..FONT_COLOR_CODE_CLOSE.."\")"
+end
+
 function TyGearHandleLootRoll(link, lootRollID)
 	local item = Item:CreateFromItemLink(link)
 	item:ContinueOnItemLoad(function()
@@ -11795,7 +11804,7 @@ function TyGearHandleLootRollCallback(link, lootRollID)
 		elseif rollItemInfo.rollDespiteMissingWeaponSkill and rollDecision then
 			TyGearPrint("TyGear: "..link.." needs a weapon skill this class can still learn, so rolling but not equipping yet.", 1)
 		elseif rollItemInfo.unusable then
-			TyGearPrint("TyGear: "..link.." will not be equipped.  "..reason, 1)
+			TyGearPrint("TyGear: "..link.." will not be equipped.  "..TyGearColorFoundRedTextReason(reason), 1)
 		end
 		if waitForOffspec then
 			TyGearQueueOffspecRollWait(link, lootRollID, rollItemInfo)
