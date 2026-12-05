@@ -1318,11 +1318,19 @@ end
 TyGearAutoEquipBindingOptions = {
 	"AutoConfirmBindingBoPGreens",
 	"AutoConfirmBindingBoEGreens",
+	"AutoConfirmBindingCraftedGreens",
 	"AutoConfirmBindingBoPBlues",
 	"AutoConfirmBindingBoEBlues",
+	"AutoConfirmBindingCraftedBlues",
 	"AutoConfirmBindingBoPEpics",
 	"AutoConfirmBindingBoEEpics",
+	"AutoConfirmBindingCraftedEpics",
 }
+
+-- Login session only. Not written to SavedVariables, so a relog asks again.
+TyGearCraftedGearLeftInBags = TyGearCraftedGearLeftInBags or {}
+TyGearCraftedGearEquipAllowed = TyGearCraftedGearEquipAllowed or {}
+TyGearCraftedGearAnnounced = TyGearCraftedGearAnnounced or {}
 
 -- Lines after "Soulbound" that can still be the loot-trade timer.
 TyGearOwnedBindTradeScan = 2
@@ -1423,24 +1431,151 @@ function TyGearItemIsBoundUntradeableBlueOrEpic(info)
 	return true
 end
 
+function TyGearPlainTooltipText(text)
+	if type(text) ~= "string" then return text end
+	if TyGearStripTooltipMarkup then
+		return TyGearStripTooltipMarkup(text)
+	end
+	text = string.gsub(text, "|c%x%x%x%x%x%x%x%x", "")
+	text = string.gsub(text, "|r", "")
+	return text
+end
+
+-- "<Made by Name>" from ITEM_CREATED_BY. The name can be more than one word.
+function TyGearMadeByNameFromText(text)
+	if type(text) ~= "string" or text == "" then return nil end
+	local pattern = ITEM_CREATED_BY
+	if type(pattern) ~= "string" or pattern == "" then
+		pattern = "<Made by %s>"
+	end
+	pattern = TyGearPlainTooltipText(pattern)
+	text = TyGearPlainTooltipText(text)
+	local prefix = TyGearBindingFormatPrefix(pattern)
+	if not prefix then return nil end
+	local at = string.find(text, prefix, 1, true)
+	if not at then return nil end
+	local nameStart = at + string.len(prefix)
+	local suffix = string.match(pattern, "%%[0-9%$]*s(.*)$") or ""
+	local name
+	if suffix ~= "" then
+		local suffixAt = string.find(text, suffix, nameStart, true)
+		if not suffixAt then return nil end
+		name = string.sub(text, nameStart, suffixAt - 1)
+	else
+		name = string.sub(text, nameStart)
+	end
+	name = string.gsub(name, "^%s+", "")
+	name = string.gsub(name, "%s+$", "")
+	if name == "" or string.len(name) > 64 then return nil end
+	return name
+end
+
+function TyGearNoteMadeByLine(info, text)
+	if type(info) ~= "table" or info.madeBy then return end
+	local name = TyGearMadeByNameFromText(text)
+	if name then
+		info.madeBy = name
+	end
+end
+
+function TyGearCraftedGearItemID(info)
+	if type(info) == "number" then return info end
+	if type(info) == "string" then return tonumber(info) end
+	if type(info) == "table" then return tonumber(info.id) end
+end
+
+-- Unbound bind-on-equip gear with a maker line. Already soulbound gear is not this.
+function TyGearItemIsUnboundCraftedGear(info)
+	if not info or info.empty or info.soulbound then return false end
+	if not info.boe then return false end
+	if type(info.madeBy) ~= "string" or info.madeBy == "" then return false end
+	local rarity = info.rarity
+	return rarity == 2 or rarity == 3 or rarity == 4
+end
+
+function TyGearCraftedBindingOption(rarity)
+	if rarity == 2 then return "AutoConfirmBindingCraftedGreens" end
+	if rarity == 3 then return "AutoConfirmBindingCraftedBlues" end
+	if rarity == 4 then return "AutoConfirmBindingCraftedEpics" end
+end
+
+function TyGearShouldAutoConfirmCrafted(rarity, db)
+	db = db or TyGearDB
+	if type(db) ~= "table" then return false end
+	local option = TyGearCraftedBindingOption(rarity)
+	if not option then return false end
+	return db[option] == true
+end
+
+function TyGearCraftedGearWasLeftInBags(info)
+	local itemID = TyGearCraftedGearItemID(info)
+	return itemID and TyGearCraftedGearLeftInBags[itemID] and true or false
+end
+
+function TyGearRememberCraftedGearLeftInBags(info)
+	local itemID = TyGearCraftedGearItemID(info)
+	if not itemID then return end
+	TyGearCraftedGearLeftInBags[itemID] = true
+	TyGearCraftedGearEquipAllowed[itemID] = nil
+end
+
+function TyGearAllowCraftedGearEquip(info)
+	local itemID = TyGearCraftedGearItemID(info)
+	if not itemID then return end
+	TyGearCraftedGearEquipAllowed[itemID] = true
+	TyGearCraftedGearLeftInBags[itemID] = nil
+end
+
+function TyGearClearCraftedGearEquipAllow(info)
+	local itemID = TyGearCraftedGearItemID(info)
+	if itemID then TyGearCraftedGearEquipAllowed[itemID] = nil end
+end
+
+function TyGearCraftedGearEquipIsAllowed(info)
+	local itemID = TyGearCraftedGearItemID(info)
+	return itemID and TyGearCraftedGearEquipAllowed[itemID] and true or false
+end
+
+-- Ask only when the crafted cell is unchecked and this item id was not left in bags.
+function TyGearShouldPromptForCraftedGear(info, db)
+	if not TyGearItemIsUnboundCraftedGear(info) then return false end
+	if TyGearCraftedGearWasLeftInBags(info) then return false end
+	if TyGearCraftedGearEquipIsAllowed(info) then return false end
+	if TyGearShouldAutoConfirmCrafted(info.rarity, db) then return false end
+	return true
+end
+
 -- Uncommon/rare/epic follow the soul-binding grid. Poor/common gear always auto-equips
 -- (no bind-grid cell). Empty slots never equip. Already-soulbound untradeable rares and
 -- epics equip even when their cell is unchecked.
+-- Unbound crafted bind-on-equip gear uses the Crafted column instead of Bind on Equip.
 function TyGearShouldAutoEquipItem(info, db)
 	if not info or info.empty then return false end
 	local rarity = info.rarity
 	if rarity == nil then return false end
 	if rarity <= 1 then return true end
 	if TyGearItemIsBoundUntradeableBlueOrEpic(info) then return true end
+	if TyGearItemIsUnboundCraftedGear(info) then
+		if TyGearCraftedGearEquipIsAllowed(info) then return true end
+		if TyGearShouldAutoConfirmCrafted(rarity, db) then return true end
+		return false
+	end
 	return TyGearShouldAutoConfirmBinding(rarity, info.boe, info.bop, db)
 end
 
 function TyGearDescribeAutoEquipDecision(info, isLocked, lockedSlot, db)
-	if not TyGearShouldAutoEquipItem(info, db) then
-		return "Would equip if automatic equipping for this rarity and bind type was enabled."
-	end
-	if isLocked then
+	local asking = TyGearShouldPromptForCraftedGear(info, db)
+	if isLocked and (asking or TyGearShouldAutoEquipItem(info, db)) then
 		return "Would equip, but slot "..tostring(lockedSlot or "nil").." is locked."
+	end
+	if asking then
+		return "Asking before equipping this crafted bind-on-equip item."
+	end
+	if not TyGearShouldAutoEquipItem(info, db) then
+		if TyGearItemIsUnboundCraftedGear(info) and TyGearCraftedGearWasLeftInBags(info) then
+			return "Staying in your bags for this login."
+		end
+		return "Would equip if automatic equipping for this rarity and bind type was enabled."
 	end
 	return "Equipping."
 end
@@ -1448,11 +1583,22 @@ end
 -- A main-hand and off-hand are printed as one decision. Either item equipping is enough
 -- for "Equipping."; both staying gated keeps the bind-cell message.
 function TyGearDescribePairAutoEquipDecision(mainInfo, offInfo, isLocked, lockedSlot, db)
+	local asking = TyGearShouldPromptForCraftedGear(mainInfo, db) or TyGearShouldPromptForCraftedGear(offInfo, db)
 	if TyGearShouldAutoEquipItem(mainInfo, db) or TyGearShouldAutoEquipItem(offInfo, db) then
 		if isLocked then
 			return "Would equip, but slot "..tostring(lockedSlot or "nil").." is locked."
 		end
 		return "Equipping."
+	end
+	if isLocked and asking then
+		return "Would equip, but slot "..tostring(lockedSlot or "nil").." is locked."
+	end
+	if asking then
+		return "Asking before equipping this crafted bind-on-equip item."
+	end
+	if (TyGearItemIsUnboundCraftedGear(mainInfo) and TyGearCraftedGearWasLeftInBags(mainInfo))
+	or (TyGearItemIsUnboundCraftedGear(offInfo) and TyGearCraftedGearWasLeftInBags(offInfo)) then
+		return "Staying in your bags for this login."
 	end
 	return "Would equip if automatic equipping for this rarity and bind type was enabled."
 end
@@ -6387,14 +6533,14 @@ local function newBlockSettingRow(parent, dbname, label, description, onClick)
 	return row
 end
 
--- Soul-binding matrix: rarity rows × BoP / BoE columns, nested in the section block.
+-- Soul-binding matrix: rarity rows × BoP / BoE / Crafted columns, nested in the section block.
 -- Each cell also gates automatic equipping for that rarity and bind type.
 -- Already-soulbound untradeable rares and epics equip even when their cell is unchecked.
 local function createSoulBindingCheckboxGrid(parent, rows, columnLabels, title, description, enableWheel)
-	local labelWidth = 150
-	local columnWidth = 148
+	local labelWidth = 118
+	local columnWidth = 128
 	local rowHeight = 28
-	local headerHeight = 22
+	local headerHeight = 28
 	local titleHeight = 22
 	local padX, padY = 6, 4
 	local gridWidth = padX * 2 + labelWidth + (#columnLabels * columnWidth)
@@ -10378,10 +10524,13 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 			NeverAutoNeed = false,
 			AutoConfirmBindingBoPGreens = true,
 			AutoConfirmBindingBoEGreens = true,
+			AutoConfirmBindingCraftedGreens = false,
 			AutoConfirmBindingBoPBlues = false,
 			AutoConfirmBindingBoEBlues = false,
+			AutoConfirmBindingCraftedBlues = false,
 			AutoConfirmBindingBoPEpics = false,
 			AutoConfirmBindingBoEEpics = false,
+			AutoConfirmBindingCraftedEpics = false,
 			PlayUpgradeChime = true,
 			ScoreInTooltips = true,
 			ReasonsInTooltips = false,
@@ -10524,10 +10673,11 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["tab"] = L["Loot"],
 				["section"] = L["Soul-binding"],
 				["label"] = L["Automatically equip and confirm soul-binding"],
-				["description"] = L["Automatically equip upgrades and confirm soul-binding for each rarity and bind type.  A checked cell equips that gear and accepts the bind dialog.  An unchecked cell leaves both the equip and the bind confirmation to you.  Poor and common gear always auto-equip.  Rare and epic items that are already soulbound and cannot be traded are equipped even when their cell is unchecked."],
+				["description"] = L["Automatically equip upgrades and confirm soul-binding for each rarity and bind type.  A checked cell equips that gear and accepts the bind dialog.  An unchecked cell leaves both the equip and the bind confirmation to you.  The Crafted column is bind-on-equip gear with a maker name in the tooltip.  An unchecked crafted cell asks before equipping, and Leave in bags is remembered for that item until you log in again.  Already soulbound gear ignores the Crafted column.  Poor and common gear always auto-equip.  Rare and epic items that are already soulbound and cannot be traded are equipped even when their cell is unchecked."],
 				["columns"] = {
 					L["Bind on Pickup"],
 					L["Bind on Equip"],
+					L["Crafted"],
 				},
 				["rows"] = {
 					{
@@ -10551,6 +10701,16 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 								["description"] = L["Automatically equip uncommon upgrades which bind when equipped, and confirm soul-binding.  If this is disabled, TyGear will not auto-equip that gear."],
 								["toggleDescriptionTrue"] = L["Automatic equipping and soul-binding for uncommon items which bind when equipped is now enabled."],
 								["toggleDescriptionFalse"] = L["Automatic equipping and soul-binding for uncommon items which bind when equipped is now disabled."],
+								["togglePostHook"] = function() TyGearUpdateBestItems() end,
+							},
+							{
+								["option"] = "AutoConfirmBindingCraftedGreens",
+								["cliCommands"] = { "bindcraftedgreens", "craftedgreens", "craftedgreen" },
+								["cliTrue"] = { "enable", "on", "start" },
+								["cliFalse"] = { "disable", "off", "stop" },
+								["description"] = L["Automatically equip uncommon crafted upgrades which bind when equipped, and confirm soul-binding.  If this is disabled, TyGear asks before equipping.  Leave in bags is remembered for that item until you log in again.  Already soulbound gear is not affected."],
+								["toggleDescriptionTrue"] = L["Automatic equipping and soul-binding for uncommon crafted items is now enabled."],
+								["toggleDescriptionFalse"] = L["Automatic equipping and soul-binding for uncommon crafted items is now disabled.  TyGear will ask before equipping them."],
 								["togglePostHook"] = function() TyGearUpdateBestItems() end,
 							},
 						},
@@ -10578,6 +10738,16 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 								["toggleDescriptionFalse"] = L["Automatic equipping and soul-binding for rare items which bind when equipped is now disabled."],
 								["togglePostHook"] = function() TyGearUpdateBestItems() end,
 							},
+							{
+								["option"] = "AutoConfirmBindingCraftedBlues",
+								["cliCommands"] = { "bindcraftedblues", "craftedblues", "craftedblue" },
+								["cliTrue"] = { "enable", "on", "start" },
+								["cliFalse"] = { "disable", "off", "stop" },
+								["description"] = L["Automatically equip rare crafted upgrades which bind when equipped, and confirm soul-binding.  If this is disabled, TyGear asks before equipping.  Leave in bags is remembered for that item until you log in again.  Already soulbound gear is not affected."],
+								["toggleDescriptionTrue"] = L["Automatic equipping and soul-binding for rare crafted items is now enabled."],
+								["toggleDescriptionFalse"] = L["Automatic equipping and soul-binding for rare crafted items is now disabled.  TyGear will ask before equipping them."],
+								["togglePostHook"] = function() TyGearUpdateBestItems() end,
+							},
 						},
 					},
 					{
@@ -10601,6 +10771,16 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 								["description"] = L["Automatically equip epic upgrades which bind when equipped, and confirm soul-binding.  If this is disabled, TyGear will not auto-equip that gear."],
 								["toggleDescriptionTrue"] = L["Automatic equipping and soul-binding for epic items which bind when equipped is now enabled."],
 								["toggleDescriptionFalse"] = L["Automatic equipping and soul-binding for epic items which bind when equipped is now disabled."],
+								["togglePostHook"] = function() TyGearUpdateBestItems() end,
+							},
+							{
+								["option"] = "AutoConfirmBindingCraftedEpics",
+								["cliCommands"] = { "bindcraftedepics", "craftedepics", "craftedepic" },
+								["cliTrue"] = { "enable", "on", "start" },
+								["cliFalse"] = { "disable", "off", "stop" },
+								["description"] = L["Automatically equip epic crafted upgrades which bind when equipped, and confirm soul-binding.  If this is disabled, TyGear asks before equipping.  Leave in bags is remembered for that item until you log in again.  Already soulbound gear is not affected."],
+								["toggleDescriptionTrue"] = L["Automatic equipping and soul-binding for epic crafted items is now enabled."],
+								["toggleDescriptionFalse"] = L["Automatic equipping and soul-binding for epic crafted items is now disabled.  TyGear will ask before equipping them."],
 								["togglePostHook"] = function() TyGearUpdateBestItems() end,
 							},
 						},
@@ -11132,6 +11312,7 @@ function TyGearPrintHelp()
 	TyGearPrint("TyGear:    '/tg chime [enable/on/start]/[disable/off/stop]': toggle the sound played when an upgrade is equipped", 0)
 	TyGearPrint("TyGear:    '/tg roll [upgrade/need/off]: set or cycle uncommon gear roll (Need if upgrade / Always Need / Don't roll)", 0)
 	TyGearPrint("TyGear:    '/tg bind [enable/on/start]/[disable/off/stop]': toggle automatic equipping and soul-binding for both uncommon bind types", 0)
+	TyGearPrint("TyGear:    '/tg [bindcraftedgreens/bindcraftedblues/bindcraftedepics] [enable/on/start]/[disable/off/stop]': toggle automatic equipping of crafted bind-on-equip gear", 0)
 	TyGearPrint("TyGear:    '/tg neverneed [enable/on/start]/[disable/off/stop]': toggle preventing automatically rolling NEED", 0)
 	TyGearPrint("TyGear:    '/tg tooltip [toggle/show/hide]': toggle showing score", 0)
 	TyGearPrint("TyGear:    '/tg reasons [toggle/show/hide]': toggle showing won't-auto-equip reasons", 0)
@@ -11325,7 +11506,10 @@ TyGearFrame:SetScript("OnEvent", function (this, event, arg1, arg2, arg3, arg4, 
 		if rarity == nil then return end
 		local link = cursorItem.GetItemLink and cursorItem:GetItemLink()
 		local boe, bop = TyGearBindFlagsFromLink(link)
-		if TyGearShouldAutoConfirmBinding(rarity, boe, bop) then
+		local cursorItemID = (type(link) == "string") and tonumber(string.match(link, "item:(%d+)")) or nil
+		if TyGearShouldAutoConfirmBinding(rarity, boe, bop)
+		or TyGearShouldAutoConfirmCrafted(rarity)
+		or TyGearCraftedGearEquipIsAllowed(cursorItemID) then
 			EquipPendingItem(arg1)
 		end
 	elseif event == "MERCHANT_SHOW" then
@@ -13085,6 +13269,97 @@ function TyGearUpdateBestItems(skipBagScan)
 	if TyGearQueueUpgradeRefresh then TyGearQueueUpgradeRefresh() end
 end
 
+TyGearCraftedPopup = "TYGEAR_CRAFTED_GEAR"
+
+function TyGearClearConfirmedCraftedEquip(batch)
+	if type(batch) ~= "table" then return end
+	local function clear(piece)
+		if type(piece) ~= "table" then return end
+		if piece.info then TyGearClearCraftedGearEquipAllow(piece.info) end
+		if piece.pairOffHand then clear(piece.pairOffHand) end
+	end
+	if batch.pieces then
+		for _, piece in ipairs(batch.pieces) do
+			clear(piece)
+		end
+	end
+	clear(batch.weapon)
+end
+
+-- Skip a repeat of the upgrade line after the player has already been asked,
+-- or after they chose Leave in bags for this item id.
+function TyGearUpgradeAnnouncementIsQuiet(info, other)
+	local function one(item)
+		if not item or item.empty then return true end
+		if not TyGearItemIsUnboundCraftedGear(item) then return false end
+		if TyGearShouldAutoConfirmCrafted(item.rarity) or TyGearCraftedGearEquipIsAllowed(item) then
+			return false
+		end
+		if TyGearCraftedGearWasLeftInBags(item) then return true end
+		local itemID = TyGearCraftedGearItemID(item)
+		if itemID and TyGearCraftedGearAnnounced[itemID] then return true end
+		return false
+	end
+	if other then
+		return one(info) and one(other)
+	end
+	return one(info)
+end
+
+function TyGearPromptForCraftedGear(piece)
+	if not piece or not piece.info then return end
+	if not TyGearShouldPromptForCraftedGear(piece.info) then return end
+	local info = piece.info
+	local itemID = TyGearCraftedGearItemID(info)
+	if not itemID then return end
+	if not StaticPopupDialogs or not StaticPopup_Show then return end
+	if TyGearCraftedGearPromptItemID and StaticPopup_Visible and StaticPopup_Visible(TyGearCraftedPopup) then
+		return
+	end
+	TyGearCraftedGearAnnounced[itemID] = true
+	TyGearCraftedGearPromptItemID = itemID
+	TyGearCraftedGearPromptPiece = piece
+	local link = info.link or info.name or "item"
+	local maker = info.madeBy or ""
+	local function keepPercent(value)
+		return string.gsub(tostring(value), "%%", "%%%%")
+	end
+	local text = L["%s was made by %s and binds when equipped. Equip it?"]:format(keepPercent(link), keepPercent(maker))
+	if not StaticPopupDialogs[TyGearCraftedPopup] then
+		StaticPopupDialogs[TyGearCraftedPopup] = {
+			text = "%s",
+			button1 = L["Equip"],
+			button2 = L["Leave in bags"],
+			OnAccept = function()
+				local pending = TyGearCraftedGearPromptPiece
+				TyGearCraftedGearPromptPiece = nil
+				TyGearCraftedGearPromptItemID = nil
+				if not pending or not pending.info then return end
+				local pendingID = TyGearCraftedGearItemID(pending.info)
+				if pendingID then TyGearCraftedGearAnnounced[pendingID] = nil end
+				TyGearAllowCraftedGearEquip(pending.info)
+				if TyGearQueueScan then TyGearQueueScan() end
+			end,
+			OnCancel = function()
+				local pending = TyGearCraftedGearPromptPiece
+				if not pending or not pending.info then return end
+				TyGearCraftedGearPromptPiece = nil
+				TyGearCraftedGearPromptItemID = nil
+				TyGearRememberCraftedGearLeftInBags(pending.info)
+				local pendingLink = pending.info.link or pending.info.name or "That item"
+				local safeLink = string.gsub(pendingLink, "%%", "%%%%")
+				TyGearPrint("TyGear: "..L["%s will stay in your bags until you log in again."]:format(safeLink), 1)
+			end,
+			timeout = 0,
+			whileDead = true,
+			hideOnEscape = true,
+			preferredIndex = 3,
+		}
+	end
+	StaticPopupDialogs[TyGearCraftedPopup].text = "%s"
+	StaticPopup_Show(TyGearCraftedPopup, text)
+end
+
 function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 	local anythingBetter = nil
 
@@ -13145,9 +13420,11 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 					local equippedInfo = equippedSlot.info
 					local equippedScore = equippedSlot.score
 						anythingBetter = 1
-						TyGearPrint("TyGear: "..TyGearFormatItemWithScore(TyGearBestItems[invSlot].info, TyGearBestItems[invSlot].score).." was determined to be better than "..TyGearFormatItemWithScore(equippedInfo, equippedScore)..".  "..TyGearDescribeAutoEquipDecision(TyGearBestItems[invSlot].info, isSlotLocked, invSlot), 1)
-						TyGearPrintItem(TyGearBestItems[invSlot].info)
-						TyGearPrintItem(equippedInfo)
+						if not TyGearUpgradeAnnouncementIsQuiet(TyGearBestItems[invSlot].info) then
+							TyGearPrint("TyGear: "..TyGearFormatItemWithScore(TyGearBestItems[invSlot].info, TyGearBestItems[invSlot].score).." was determined to be better than "..TyGearFormatItemWithScore(equippedInfo, equippedScore)..".  "..TyGearDescribeAutoEquipDecision(TyGearBestItems[invSlot].info, isSlotLocked, invSlot), 1)
+							TyGearPrintItem(TyGearBestItems[invSlot].info)
+							TyGearPrintItem(equippedInfo)
+						end
 						if (not isSlotLocked) and TyGearShouldAutoEquipItem(TyGearBestItems[invSlot].info) then
 							batch.pieces[#batch.pieces + 1] = {
 								container = TyGearBestItems[invSlot].bag,
@@ -13158,6 +13435,16 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 								info = TyGearBestItems[invSlot].info,
 								score = TyGearBestItems[invSlot].score,
 							}
+						elseif (not isSlotLocked) and TyGearShouldPromptForCraftedGear(TyGearBestItems[invSlot].info) then
+							TyGearPromptForCraftedGear({
+								container = TyGearBestItems[invSlot].bag,
+								slot = TyGearBestItems[invSlot].slot,
+								replaceSlot = invSlot,
+								reagentEquip = (invSlot == TyGearReagentBagSlot) and TyGearBestItems[invSlot].info and (TyGearIsReagentBag(TyGearBestItems[invSlot].info) or TyGearUsesReagentBagSlot(TyGearBestItems[invSlot].info)) and true or nil,
+								fromEquippedSlot = TyGearBestItems[invSlot].fromEquippedSlot,
+								info = TyGearBestItems[invSlot].info,
+								score = TyGearBestItems[invSlot].score,
+							})
 						end
 					end
 					end
@@ -13209,6 +13496,10 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 					mainSwap = 1
 					if (not isMainHandSlotLocked) and mainAutoEquip then
 						batch.weapon = weaponEquipAction(mainBest, INVSLOT_MAINHAND)
+					elseif (not isMainHandSlotLocked) and TyGearShouldPromptForCraftedGear(mainBest.info) then
+						local piece = weaponEquipAction(mainBest, INVSLOT_MAINHAND)
+						piece.isWeapon = true
+						TyGearPromptForCraftedGear(piece)
 					end
 				end
 				if offNeeds then
@@ -13219,6 +13510,10 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 						else
 							batch.weapon = weaponEquipAction(offBest, INVSLOT_OFFHAND)
 						end
+					elseif (not isOffHandSlotLocked) and TyGearShouldPromptForCraftedGear(offBest.info) then
+						local piece = weaponEquipAction(offBest, INVSLOT_OFFHAND)
+						piece.isWeapon = true
+						TyGearPromptForCraftedGear(piece)
 					end
 				end
 			end
@@ -13228,20 +13523,24 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 					if (TyGearIsTwoHandEquipped()) then
 						local equippedMain = TyGearEquippedItems[INVSLOT_TABARD].info
 						local mainScore = TyGearEquippedItems[INVSLOT_TABARD].score
-						TyGearPrint("TyGear: "..TyGearFormatItemWithScore(TyGearBestItems[INVSLOT_MAINHAND].info, TyGearBestItems[INVSLOT_MAINHAND].score).." combined with "..TyGearFormatItemWithScore(TyGearBestItems[INVSLOT_OFFHAND].info, TyGearBestItems[INVSLOT_OFFHAND].score).." was determined to be better than "..TyGearFormatItemWithScore(equippedMain, mainScore)..".  "..TyGearDescribePairAutoEquipDecision(TyGearBestItems[INVSLOT_MAINHAND].info, TyGearBestItems[INVSLOT_OFFHAND].info, isMainHandSlotLocked or isOffHandSlotLocked, (isMainHandSlotLocked and INVSLOT_MAINHAND or INVSLOT_OFFHAND)), 1)
-						TyGearPrintItem(TyGearBestItems[INVSLOT_MAINHAND].info)
-						TyGearPrintItem(TyGearBestItems[INVSLOT_OFFHAND].info)
-						TyGearPrintItem(equippedMain)
+						if not TyGearUpgradeAnnouncementIsQuiet(TyGearBestItems[INVSLOT_MAINHAND].info, TyGearBestItems[INVSLOT_OFFHAND].info) then
+							TyGearPrint("TyGear: "..TyGearFormatItemWithScore(TyGearBestItems[INVSLOT_MAINHAND].info, TyGearBestItems[INVSLOT_MAINHAND].score).." combined with "..TyGearFormatItemWithScore(TyGearBestItems[INVSLOT_OFFHAND].info, TyGearBestItems[INVSLOT_OFFHAND].score).." was determined to be better than "..TyGearFormatItemWithScore(equippedMain, mainScore)..".  "..TyGearDescribePairAutoEquipDecision(TyGearBestItems[INVSLOT_MAINHAND].info, TyGearBestItems[INVSLOT_OFFHAND].info, isMainHandSlotLocked or isOffHandSlotLocked, (isMainHandSlotLocked and INVSLOT_MAINHAND or INVSLOT_OFFHAND)), 1)
+							TyGearPrintItem(TyGearBestItems[INVSLOT_MAINHAND].info)
+							TyGearPrintItem(TyGearBestItems[INVSLOT_OFFHAND].info)
+							TyGearPrintItem(equippedMain)
+						end
 					else
 						local equippedMain = TyGearEquippedItems[INVSLOT_MAINHAND].info
 						local mainScore = TyGearEquippedItems[INVSLOT_MAINHAND].score
 						local equippedOff = TyGearEquippedItems[INVSLOT_OFFHAND].info
 						local offScore = TyGearEquippedItems[INVSLOT_OFFHAND].score
-						TyGearPrint("TyGear: "..TyGearFormatPairingWithScores(TyGearBestItems[INVSLOT_MAINHAND].info, TyGearBestItems[INVSLOT_MAINHAND].score, TyGearBestItems[INVSLOT_OFFHAND].info, TyGearBestItems[INVSLOT_OFFHAND].score).." was determined to be better than "..TyGearFormatPairingWithScores(equippedMain, mainScore, equippedOff, offScore)..".  "..TyGearDescribePairAutoEquipDecision(TyGearBestItems[INVSLOT_MAINHAND].info, TyGearBestItems[INVSLOT_OFFHAND].info, isMainHandSlotLocked or isOffHandSlotLocked, (isMainHandSlotLocked and INVSLOT_MAINHAND or INVSLOT_OFFHAND)), 1)
-						TyGearPrintItem(TyGearBestItems[INVSLOT_MAINHAND].info)
-						TyGearPrintItem(TyGearBestItems[INVSLOT_OFFHAND].info)
-						TyGearPrintItem(equippedMain)
-						TyGearPrintItem(equippedOff)
+						if not TyGearUpgradeAnnouncementIsQuiet(TyGearBestItems[INVSLOT_MAINHAND].info, TyGearBestItems[INVSLOT_OFFHAND].info) then
+							TyGearPrint("TyGear: "..TyGearFormatPairingWithScores(TyGearBestItems[INVSLOT_MAINHAND].info, TyGearBestItems[INVSLOT_MAINHAND].score, TyGearBestItems[INVSLOT_OFFHAND].info, TyGearBestItems[INVSLOT_OFFHAND].score).." was determined to be better than "..TyGearFormatPairingWithScores(equippedMain, mainScore, equippedOff, offScore)..".  "..TyGearDescribePairAutoEquipDecision(TyGearBestItems[INVSLOT_MAINHAND].info, TyGearBestItems[INVSLOT_OFFHAND].info, isMainHandSlotLocked or isOffHandSlotLocked, (isMainHandSlotLocked and INVSLOT_MAINHAND or INVSLOT_OFFHAND)), 1)
+							TyGearPrintItem(TyGearBestItems[INVSLOT_MAINHAND].info)
+							TyGearPrintItem(TyGearBestItems[INVSLOT_OFFHAND].info)
+							TyGearPrintItem(equippedMain)
+							TyGearPrintItem(equippedOff)
+						end
 					end
 				else
 					local invSlot = INVSLOT_MAINHAND
@@ -13259,9 +13558,11 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 						equippedInfo = TyGearEquippedItems[invSlot].info
 						equippedScore = TyGearEquippedItems[invSlot].score
 					end
-					TyGearPrint("TyGear: "..TyGearFormatItemWithScore(TyGearBestItems[invSlot].info, TyGearBestItems[invSlot].score).." was determined to be better than "..TyGearFormatItemWithScore(equippedInfo, equippedScore)..".  "..TyGearDescribeAutoEquipDecision(TyGearBestItems[invSlot].info, ((invSlot == INVSLOT_MAINHAND and isMainHandSlotLocked) or (invSlot == INVSLOT_OFFHAND and isOffHandSlotLocked)), (isMainHandSlotLocked and INVSLOT_MAINHAND or INVSLOT_OFFHAND)), 1)
-					TyGearPrintItem(TyGearBestItems[invSlot].info)
-					TyGearPrintItem(equippedInfo)
+					if not TyGearUpgradeAnnouncementIsQuiet(TyGearBestItems[invSlot].info) then
+						TyGearPrint("TyGear: "..TyGearFormatItemWithScore(TyGearBestItems[invSlot].info, TyGearBestItems[invSlot].score).." was determined to be better than "..TyGearFormatItemWithScore(equippedInfo, equippedScore)..".  "..TyGearDescribeAutoEquipDecision(TyGearBestItems[invSlot].info, ((invSlot == INVSLOT_MAINHAND and isMainHandSlotLocked) or (invSlot == INVSLOT_OFFHAND and isOffHandSlotLocked)), (isMainHandSlotLocked and INVSLOT_MAINHAND or INVSLOT_OFFHAND)), 1)
+						TyGearPrintItem(TyGearBestItems[invSlot].info)
+						TyGearPrintItem(equippedInfo)
+					end
 				end
 			end
 		elseif (TyGearBestItems[INVSLOT_TABARD].score > (TyGearBestItems[INVSLOT_MAINHAND].score + TyGearBestItems[INVSLOT_OFFHAND].score))
@@ -13279,10 +13580,12 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 				local mainScore = TyGearEquippedItems[mainSlot].score
 				local equippedOff = TyGearEquippedItems[INVSLOT_OFFHAND].info
 				local offScore = TyGearEquippedItems[INVSLOT_OFFHAND].score
-				TyGearPrint("TyGear: "..TyGearFormatItemWithScore(TyGearBestItems[INVSLOT_TABARD].info, TyGearBestItems[INVSLOT_TABARD].score).." was determined to be better than "..(showBothSlots and TyGearFormatPairingWithScores(equippedMain, mainScore, equippedOff, offScore) or TyGearFormatItemWithScore(equippedMain, mainScore))..".  "..TyGearDescribeAutoEquipDecision(TyGearBestItems[INVSLOT_TABARD].info, isMainHandSlotLocked or isOffHandSlotLocked, (isMainHandSlotLocked and INVSLOT_MAINHAND or INVSLOT_OFFHAND)), 1)
-				TyGearPrintItem(TyGearBestItems[INVSLOT_TABARD].info)
-				TyGearPrintItem(equippedMain)
-				if showBothSlots then TyGearPrintItem(equippedOff) end
+				if not TyGearUpgradeAnnouncementIsQuiet(TyGearBestItems[INVSLOT_TABARD].info) then
+					TyGearPrint("TyGear: "..TyGearFormatItemWithScore(TyGearBestItems[INVSLOT_TABARD].info, TyGearBestItems[INVSLOT_TABARD].score).." was determined to be better than "..(showBothSlots and TyGearFormatPairingWithScores(equippedMain, mainScore, equippedOff, offScore) or TyGearFormatItemWithScore(equippedMain, mainScore))..".  "..TyGearDescribeAutoEquipDecision(TyGearBestItems[INVSLOT_TABARD].info, isMainHandSlotLocked or isOffHandSlotLocked, (isMainHandSlotLocked and INVSLOT_MAINHAND or INVSLOT_OFFHAND)), 1)
+					TyGearPrintItem(TyGearBestItems[INVSLOT_TABARD].info)
+					TyGearPrintItem(equippedMain)
+					if showBothSlots then TyGearPrintItem(equippedOff) end
+				end
 				if (not isMainHandSlotLocked) and (not isOffHandSlotLocked)
 				and TyGearShouldAutoEquipItem(TyGearBestItems[INVSLOT_TABARD].info) then
 					batch.weapon = {
@@ -13291,7 +13594,18 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 						replaceSlot = INVSLOT_MAINHAND,
 						info = TyGearBestItems[INVSLOT_TABARD].info,
 						score = TyGearBestItems[INVSLOT_TABARD].score,
+						isWeapon = true,
 					}
+				elseif (not isMainHandSlotLocked) and (not isOffHandSlotLocked)
+				and TyGearShouldPromptForCraftedGear(TyGearBestItems[INVSLOT_TABARD].info) then
+					TyGearPromptForCraftedGear({
+						container = TyGearBestItems[INVSLOT_TABARD].bag,
+						slot = TyGearBestItems[INVSLOT_TABARD].slot,
+						replaceSlot = INVSLOT_MAINHAND,
+						info = TyGearBestItems[INVSLOT_TABARD].info,
+						score = TyGearBestItems[INVSLOT_TABARD].score,
+						isWeapon = true,
+					})
 				end
 				end
 			end
@@ -15082,6 +15396,7 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 			else
 			textLeftText = TyGearStripTooltipMarkup(textLeftText)
 			TyGearNoteOwnedBindLine(info, textLeftText, false)
+			TyGearNoteMadeByLine(info, textLeftText)
 			-- Read rightText early so split stat lines ("Armor" | "189") still score.
 			local textRight, textRightText
 			if tooltipData and tooltipData.lines then
@@ -17207,6 +17522,7 @@ function TyGearMain()
 							if TyGearEquipBatchAllWorn(curAction) then
 								TyGearUpdateEquippedItems()
 								TyGearPlayUpgradeEquippedChime()
+								TyGearClearConfirmedCraftedEquip(curAction)
 								curAction.t = nil
 								queueQueueRebuild = 1
 							else
@@ -17214,6 +17530,7 @@ function TyGearMain()
 								if curAction.ensureTicks >= 40 then
 									TyGearPrint("TyGear: Could not finish equipping every upgrade in one pass.", 0)
 									TyGearUpdateEquippedItems()
+									TyGearClearConfirmedCraftedEquip(curAction)
 									curAction.t = nil
 									queueQueueRebuild = 1
 								end

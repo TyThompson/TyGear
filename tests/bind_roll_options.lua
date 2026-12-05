@@ -291,4 +291,58 @@ eq(env.TyGearShouldAutoEquipItem(readable, off), true, "IsBound epic with a read
 env.BIND_TRADE_TIME_REMAINING = "You may trade this item for the next %1$s."
 eq(env.TyGearTextIsTradeableBind("You may trade this item for the next 2 hours."), true, "positional format prefix still matches")
 
+env.ITEM_CREATED_BY = "|cff00ff00<Made by %s>|r"
+eq(env.TyGearMadeByNameFromText("|cff00ff00<Made by First Last>|r"), "First Last", "maker name keeps both words")
+eq(env.TyGearMadeByNameFromText("<Made by Ty>"), "Ty", "plain maker line")
+eq(env.TyGearMadeByNameFromText("Binds when equipped"), nil, "bind line is not a maker")
+env.ITEM_CREATED_BY = "<Hergestellt von %1$s>"
+eq(env.TyGearMadeByNameFromText("<Hergestellt von First Last>"), "First Last", "localized positional maker line")
+env.ITEM_CREATED_BY = "<Made by %s>"
+
+local function resetCraftedSession()
+	env.TyGearCraftedGearLeftInBags = {}
+	env.TyGearCraftedGearEquipAllowed = {}
+	env.TyGearCraftedGearAnnounced = {}
+end
+resetCraftedSession()
+
+local craftedOff = {
+	AutoConfirmBindingBoEGreens = true,
+	AutoConfirmBindingCraftedGreens = false,
+	AutoConfirmBindingCraftedBlues = false,
+	AutoConfirmBindingCraftedEpics = false,
+}
+local craftedGreen = { id = 4242, rarity = 2, boe = 1, madeBy = "First Last" }
+eq(env.TyGearItemIsUnboundCraftedGear(craftedGreen), true, "unbound BoE with a maker is crafted gear")
+eq(env.TyGearItemIsUnboundCraftedGear({ id = 1, rarity = 2, boe = 1 }), false, "BoE without a maker is not crafted")
+eq(env.TyGearItemIsUnboundCraftedGear({ id = 1, rarity = 2, boe = 1, madeBy = "First Last", soulbound = 1 }), false, "soulbound crafted gear is not the crafted column")
+eq(env.TyGearShouldAutoEquipItem(craftedGreen, craftedOff), false, "unchecked crafted green does not auto-equip")
+eq(env.TyGearShouldPromptForCraftedGear(craftedGreen, craftedOff), true, "unchecked crafted green asks first")
+eq(env.TyGearShouldAutoEquipItem({ id = 7, rarity = 2, boe = 1 }, craftedOff), true, "a normal BoE green still follows the BoE cell")
+eq(env.TyGearShouldAutoEquipItem({ id = 8, rarity = 1, boe = 1, madeBy = "First Last" }, craftedOff), true, "crafted whites still auto-equip")
+eq(env.TyGearShouldAutoEquipItem(craftedGreen, { AutoConfirmBindingBoEGreens = false, AutoConfirmBindingCraftedGreens = true }), true, "checked crafted cell equips even when the BoE cell is off")
+eq(env.TyGearDescribeAutoEquipDecision(craftedGreen, false, 5, craftedOff), "Asking before equipping this crafted bind-on-equip item.", "unchecked crafted cell asks")
+eq(env.TyGearShouldAutoEquipItem({ id = 9, rarity = 3, soulbound = 1, bop = 1, boe = 1, madeBy = "First Last" }, craftedOff), true, "soulbound crafted blue still equips")
+
+env.TyGearRememberCraftedGearLeftInBags(craftedGreen)
+eq(env.TyGearCraftedGearWasLeftInBags(craftedGreen), true, "leave in bags is remembered by item id")
+eq(env.TyGearCraftedGearWasLeftInBags({ id = 4242, rarity = 2, boe = 1, madeBy = "First Last" }), true, "another copy of that item id stays remembered")
+eq(env.TyGearShouldPromptForCraftedGear({ id = 4242, rarity = 2, boe = 1, madeBy = "First Last" }, craftedOff), false, "remembered item id is not asked again")
+eq(env.TyGearShouldAutoEquipItem({ id = 4242, rarity = 2, boe = 1, madeBy = "First Last" }, craftedOff), false, "remembered item id stays in bags")
+eq(env.TyGearDescribeAutoEquipDecision({ id = 4242, rarity = 2, boe = 1, madeBy = "First Last" }, false, 5, craftedOff), "Staying in your bags for this login.", "remembered item explains the skip")
+eq(env.TyGearShouldPromptForCraftedGear({ id = 99, rarity = 2, boe = 1, madeBy = "First Last" }, craftedOff), true, "a different item id still asks")
+
+resetCraftedSession()
+env.TyGearAllowCraftedGearEquip(craftedGreen)
+eq(env.TyGearShouldAutoEquipItem(craftedGreen, craftedOff), true, "Equip confirms this item id")
+eq(env.TyGearShouldPromptForCraftedGear(craftedGreen, craftedOff), false, "a confirmed equip does not ask again")
+env.TyGearClearCraftedGearEquipAllow(craftedGreen)
+eq(env.TyGearShouldAutoEquipItem(craftedGreen, craftedOff), false, "clearing the confirm returns to asking")
+
+local noted = { rarity = 4, boe = 1 }
+env.TyGearNoteMadeByLine(noted, "<Made by First Last>")
+eq(noted.madeBy, "First Last", "tooltip maker line is stored")
+env.TyGearNoteMadeByLine(noted, "<Made by Someone Else>")
+eq(noted.madeBy, "First Last", "the first maker line wins")
+
 print("bind roll options: ok")
