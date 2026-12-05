@@ -8615,7 +8615,7 @@ local function TyGearAddonVersionLabel()
 		version = getMetadata("TyGear", "Version")
 		updated = getMetadata("TyGear", "X-TyGear-Updated")
 	end
-	return TyGearVersionHeader(version, updated, date, "2026-12-02") -- tygear-source-updated
+	return TyGearVersionHeader(version, updated, date, "2026-12-05") -- tygear-source-updated
 end
 
 local function optionsSetup(optionsMenu)
@@ -12324,6 +12324,7 @@ function TyGearVendorShiftSkipMessage()
 	return "TyGear: Not selling greys this time because Shift was held while opening the vendor."
 end
 
+-- tygear-vendor-sale-summary:begin
 --one complete chat line per sold item, e.g. TyGear: Sold [Well-stitched Robe] for 55c.
 function TyGearFormatVendorSaleSummary(soldItems)
 	if (not soldItems) or (#soldItems == 0) then return end
@@ -12333,6 +12334,19 @@ function TyGearFormatVendorSaleSummary(soldItems)
 	end
 	return table.concat(lines, "\n")
 end
+
+--last chat line after a vendor pass: how many things sold and what they paid
+function TyGearFormatVendorSaleTotal(soldCount, soldValue)
+	soldCount = tonumber(soldCount) or 0
+	if soldCount <= 0 then return end
+	local cash = TyGearCashToString(soldValue)
+	if not cash or cash == "" then
+		cash = "|cffeeeeee0|r|cffeda55fc|r"
+	end
+	local noun = (soldCount == 1) and "item" or "items"
+	return "TyGear: Total sold: "..soldCount.." "..noun.." for "..cash.."."
+end
+-- tygear-vendor-sale-summary:end
 
 function TyGearStartSellingGreys()
 	if greySelling then TyGearStopSellingGreys() end
@@ -12362,7 +12376,10 @@ function TyGearStopSellingGreys(reason)
 	TyGearSettleGreySales()
 	TyGearFrame:UnregisterEvent("UI_ERROR_MESSAGE")
 	if greySelling.soldCount > 0 then
-		TyGearPrint(TyGearFormatVendorSaleSummary(greySelling.soldItems), 1)
+		local summary = TyGearFormatVendorSaleSummary(greySelling.soldItems)
+		if summary then
+			TyGearPrint(summary, 1)
+		end
 	end
 	if reason then
 		local what = "greys"
@@ -12372,6 +12389,13 @@ function TyGearStopSellingGreys(reason)
 			what = "common gear"
 		end
 		TyGearPrint("TyGear: Stopped selling "..what.." because "..reason..".", 1)
+	end
+	--total is its own message so it stays last, including when selling stops early
+	if greySelling.soldCount > 0 then
+		local total = TyGearFormatVendorSaleTotal(greySelling.soldCount, greySelling.soldValue)
+		if total then
+			TyGearPrint(total, 1)
+		end
 	end
 	greySelling = nil
 end
