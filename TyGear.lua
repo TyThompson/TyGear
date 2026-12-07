@@ -8761,7 +8761,7 @@ local function TyGearAddonVersionLabel()
 		version = getMetadata("TyGear", "Version")
 		updated = getMetadata("TyGear", "X-TyGear-Updated")
 	end
-	return TyGearVersionHeader(version, updated, date, "2026-12-05") -- tygear-source-updated
+	return TyGearVersionHeader(version, updated, date, "2026-12-07") -- tygear-source-updated
 end
 
 local function optionsSetup(optionsMenu)
@@ -17130,9 +17130,10 @@ function TyGearDetectHoveredItemGUID()
 end
 
 function TyGearGetEquippedSlotFromItemGUID(guid)
-	if not guid then return end
+	-- Quest-log item tooltips run before the first gear scan, when this table is still nil.
+	if (not guid) or (not TyGearEquippedItems) then return end
 	for slot,item in pairs(TyGearEquippedItems) do
-		if (item.info.guid == guid) and item.equipped then return slot end
+		if item.info and (item.info.guid == guid) and item.equipped then return slot end
 	end
 end
 
