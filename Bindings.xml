@@ -2,16 +2,17 @@
 	Key Bindings → TyGear
 	Assign keys, then hover an item tooltip and press the binding.
 	This file is loaded automatically; do not list it in the TOC.
+	Forever titles the section from _G[category]. category on every
+	binding keeps these out of Other. header= would add a HEADER_TYGEAR row.
 -->
 <Bindings>
-	<!-- header only on the first binding; repeating it loads TYGEAR twice -->
-	<Binding name="TYGEAR_TOGGLE_IGNORE" header="TYGEAR">
+	<Binding name="TYGEAR_TOGGLE_IGNORE" category="BINDING_HEADER_TYGEAR">
 		TyGearBindingToggleIgnore();
 	</Binding>
-	<Binding name="TYGEAR_TOGGLE_NEED">
+	<Binding name="TYGEAR_TOGGLE_NEED" category="BINDING_HEADER_TYGEAR">
 		TyGearBindingToggleNeed();
 	</Binding>
-	<Binding name="TYGEAR_TOGGLE_GREED">
+	<Binding name="TYGEAR_TOGGLE_GREED" category="BINDING_HEADER_TYGEAR">
 		TyGearBindingToggleGreed();
 	</Binding>
 </Bindings>

@@ -20,6 +20,10 @@
 ---@type TyGearAddon
 local _, T = ...
 
+-- Key Bindings section title. Forever reads category="BINDING_HEADER_TYGEAR"
+-- as _G[category] when it builds the list, which is after this file loads.
+_G["BINDING_HEADER_TYGEAR"] = "TyGear"
+
 ---Current TOC version
 ---you should know how this versions works to compare.
 ---Example WoW Version to TOC Version:
@@ -237,8 +241,7 @@ local maxPlayerLevel = (GetMaxPlayerLevel and GetMaxPlayerLevel())
 	or (GetMaxLevelForExpansionLevel and GetExpansionLevel and GetMaxLevelForExpansionLevel(GetExpansionLevel()))
 	or 60
 local L = T.Localization
---Key Bindings UI labels (Bindings.xml); assign keys under Key Bindings → TyGear
-_G["BINDING_HEADER_TYGEAR"] = "TyGear"
+--Key Bindings action labels (Bindings.xml). The section title is set above.
 _G["BINDING_NAME_TYGEAR_TOGGLE_NEED"] = L["Toggle hovered item on need list"]
 _G["BINDING_NAME_TYGEAR_TOGGLE_GREED"] = L["Toggle hovered item on greed list"]
 _G["BINDING_NAME_TYGEAR_TOGGLE_IGNORE"] = L["Toggle hovered item on ignore list"]
