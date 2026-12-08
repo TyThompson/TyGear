@@ -12363,222 +12363,238 @@ function TyGearHandleLootRollCallback(link, lootRollID)
 		end
 end
 
-function TyGearCloseFakeLootRoll(rollID, reason)
-	rollID = tonumber(rollID)
-	if rollID then
-		if TyGearPendingOffspecRolls then
-			TyGearPendingOffspecRolls[rollID] = nil
-		end
-		TyGearUnregisterFakeLootRoll(rollID)
-	else
-		TyGearClearAllFakeLootRolls()
-		if TyGearPendingOffspecRolls then
-			for pendingID in pairs(TyGearPendingOffspecRolls) do
-				if TyGearIsFakeLootRollID(pendingID) then
-					TyGearPendingOffspecRolls[pendingID] = nil
-				end
-			end
+-- Drive Forever's real GroupLootFrame / gamepad loot UI for fake rolls.
+function TyGearFindGamepadGroupLootFrame()
+	for _, name in ipairs({ "GamepadGroupLootFrame", "GroupLootFrame", "GamepadGroupLootRollFrame" }) do
+		local frame = _G[name]
+		if type(frame) == "table"
+		and type(frame.AddRoll) == "function"
+		and type(frame.RemoveRoll) == "function" then
+			return frame
 		end
 	end
+end
+
+function TyGearFindGroupLootFrameByRollID(rollID)
+	rollID = tonumber(rollID)
+	if not rollID then return end
+	for i = 1, (NUM_GROUP_LOOT_FRAMES or 4) do
+		local frame = _G["GroupLootFrame"..i]
+		if type(frame) == "table" and frame.rollID == rollID then
+			return frame
+		end
+	end
+end
+
+function TyGearRemoveFakeLootRollFromUI(rollID)
+	rollID = tonumber(rollID)
+	if not rollID then return end
+	local gamepadFrame = TyGearFindGamepadGroupLootFrame()
+	if gamepadFrame then
+		pcall(gamepadFrame.RemoveRoll, gamepadFrame, rollID)
+	end
+	local keyboardFrame = TyGearFindGroupLootFrameByRollID(rollID)
+	if keyboardFrame then
+		if GroupLootFrame_Remove then
+			pcall(GroupLootFrame_Remove, keyboardFrame)
+		elseif GroupLootContainer_RemoveFrame and GroupLootContainer then
+			pcall(GroupLootContainer_RemoveFrame, GroupLootContainer, keyboardFrame)
+		else
+			keyboardFrame.rollID = nil
+			keyboardFrame:Hide()
+		end
+	end
+end
+
+function TyGearInstallFakeLootRollHooks()
+	if TyGearFakeLootHooksInstalled then return end
+	TyGearFakeLootHooksInstalled = true
+
+	local originalGetLootRollItemInfo = GetLootRollItemInfo
+	GetLootRollItemInfo = function(rollID, ...)
+		if TyGearGetFakeLootRoll(rollID) then
+			return TyGearGetLootRollItemInfoSafe(rollID)
+		end
+		if originalGetLootRollItemInfo then
+			return originalGetLootRollItemInfo(rollID, ...)
+		end
+	end
+
+	local originalGetLootRollItemLink = GetLootRollItemLink
+	GetLootRollItemLink = function(rollID, ...)
+		if TyGearGetFakeLootRoll(rollID) then
+			return TyGearGetLootRollItemLinkSafe(rollID)
+		end
+		if originalGetLootRollItemLink then
+			return originalGetLootRollItemLink(rollID, ...)
+		end
+	end
+
+	local originalGetLootRollTimeLeft = GetLootRollTimeLeft
+	GetLootRollTimeLeft = function(rollID, ...)
+		if TyGearGetFakeLootRoll(rollID) then
+			return TyGearGetLootRollTimeLeftSafe(rollID)
+		end
+		if originalGetLootRollTimeLeft then
+			return originalGetLootRollTimeLeft(rollID, ...)
+		end
+	end
+
+	if C_Loot and C_Loot.GetLootRollDuration then
+		local originalDuration = C_Loot.GetLootRollDuration
+		C_Loot.GetLootRollDuration = function(rollID, ...)
+			local fake = TyGearGetFakeLootRoll(rollID)
+			if fake then
+				return (fake.duration or TyGearFakeLootRollDuration or 60) * 1000
+			end
+			return originalDuration(rollID, ...)
+		end
+	end
+
+	local originalRollOnLoot = RollOnLoot
+	RollOnLoot = function(rollID, rollType, ...)
+		if TyGearIsFakeLootRollID(rollID) then
+			local fake = TyGearGetFakeLootRoll(rollID)
+			local display = (fake and (fake.link or fake.name)) or ("fake roll "..tostring(rollID))
+			if rollType == 1 then
+				TyGearPrint("TyGear: Fake drop — you clicked "..GREEN_FONT_COLOR_CODE.."NEED"..FONT_COLOR_CODE_CLOSE.." on "..display..".", 1)
+			elseif rollType == 2 then
+				TyGearPrint("TyGear: Fake drop — you clicked "..RED_FONT_COLOR_CODE.."GREED"..FONT_COLOR_CODE_CLOSE.." on "..display..".", 1)
+			elseif rollType == 0 then
+				TyGearPrint("TyGear: Fake drop — you clicked PASS on "..display..".", 1)
+			else
+				TyGearPrint("TyGear: Fake drop — roll type "..tostring(rollType).." on "..display..".", 1)
+			end
+			TyGearCloseFakeLootRoll(rollID, "manual roll")
+			return
+		end
+		if originalRollOnLoot then
+			return originalRollOnLoot(rollID, rollType, ...)
+		end
+	end
+
+	if GameTooltip and GameTooltip.SetLootRollItem then
+		local originalSetLootRollItem = GameTooltip.SetLootRollItem
+		GameTooltip.SetLootRollItem = function(self, rollID, ...)
+			local fake = TyGearGetFakeLootRoll(rollID)
+			if fake and fake.link then
+				return self:SetHyperlink(fake.link)
+			end
+			return originalSetLootRollItem(self, rollID, ...)
+		end
+	end
+
+	if C_TooltipInfo and C_TooltipInfo.GetLootRollItem then
+		local originalGetLootRollItem = C_TooltipInfo.GetLootRollItem
+		C_TooltipInfo.GetLootRollItem = function(rollID, ...)
+			local fake = TyGearGetFakeLootRoll(rollID)
+			if fake and fake.link and C_TooltipInfo.GetHyperlink then
+				return C_TooltipInfo.GetHyperlink(fake.link)
+			end
+			return originalGetLootRollItem(rollID, ...)
+		end
+	end
+end
+
+function TyGearCloseFakeLootRoll(rollID, reason)
+	local closing = {}
+	if rollID then
+		rollID = tonumber(rollID)
+		if rollID then closing[rollID] = true end
+	else
+		for id in pairs(TyGearFakeLootRolls or {}) do
+			closing[id] = true
+		end
+	end
+
+	for id in pairs(closing) do
+		TyGearRemoveFakeLootRollFromUI(id)
+		if TyGearPendingOffspecRolls then
+			TyGearPendingOffspecRolls[id] = nil
+		end
+		TyGearUnregisterFakeLootRoll(id)
+	end
+
 	if TyGearActionQueue then
 		for _, action in ipairs(TyGearActionQueue) do
 			if action.t and (action.action == "roll" or action.action == "offspecroll")
-			and (not rollID or action.rollID == rollID)
-			and (action.fake or TyGearIsFakeLootRollID(action.rollID)) then
+			and (action.fake or TyGearIsFakeLootRollID(action.rollID))
+			and ((not rollID) or action.rollID == rollID) then
 				action.t = nil
 			end
 		end
 	end
-	local frame = TyGearFakeLootFrame
-	if frame then
-		if (not rollID) or frame.rollID == rollID then
-			frame.rollID = nil
-			frame.tyGearItemID = nil
-			frame.tyGearLink = nil
-			frame.tyGearItemName = nil
-			if frame.IconButton then
-				frame.IconButton.rollID = nil
-				frame.IconButton.tyGearItemID = nil
-				frame.IconButton.tyGearLink = nil
-			end
-			frame:Hide()
-		end
-	end
+
 	if reason then
 		TyGearPrint("TyGear: Fake drop closed ("..reason..").", 2)
 	end
 end
 
-function TyGearEnsureFakeLootRollFrame()
-	if TyGearFakeLootFrame then return TyGearFakeLootFrame end
+function TyGearShowFakeLootRoll(rollID, fake)
+	TyGearInstallFakeLootRollHooks()
+	local duration = fake.duration or TyGearFakeLootRollDuration or 60
+	local durationMs = duration * 1000
+	local gamepadUI = TyGearGamepadUIEnabled and TyGearGamepadUIEnabled()
+	local gamepadFrame = TyGearFindGamepadGroupLootFrame()
 
-	local frame = CreateFrame("Frame", "TyGearFakeLootFrame", UIParent, "BackdropTemplate")
-	frame:SetSize(300, 92)
-	frame:SetPoint("TOP", UIParent, "TOP", 0, -140)
-	frame:SetFrameStrata("DIALOG")
-	frame:SetMovable(true)
-	frame:EnableMouse(true)
-	frame:RegisterForDrag("LeftButton")
-	frame:SetScript("OnDragStart", frame.StartMoving)
-	frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
-	frame:SetBackdrop({
-		bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
-		edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
-		tile = true, tileSize = 32, edgeSize = 16,
-		insets = { left = 4, right = 4, top = 4, bottom = 4 },
-	})
-	frame:SetBackdropColor(0, 0, 0, 0.85)
-	frame:Hide()
-
-	local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-	title:SetPoint("TOPLEFT", 12, -8)
-	title:SetText("TyGear fake drop")
-	frame.Title = title
-
-	local iconButton = CreateFrame("Button", nil, frame)
-	iconButton:SetSize(40, 40)
-	iconButton:SetPoint("TOPLEFT", 14, -28)
-	local icon = iconButton:CreateTexture(nil, "ARTWORK")
-	icon:SetAllPoints()
-	icon:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
-	iconButton.Icon = icon
-	iconButton:SetScript("OnEnter", function(self)
-		local link = self.tyGearLink or (frame.tyGearLink)
-		if not link then return end
-		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		GameTooltip:SetHyperlink(link)
-		GameTooltip:Show()
-		TyGearRememberGamepadItemButton(self)
-	end)
-	iconButton:SetScript("OnLeave", function()
-		GameTooltip:Hide()
-	end)
-	frame.IconButton = iconButton
-
-	local name = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	name:SetPoint("TOPLEFT", iconButton, "TOPRIGHT", 10, -2)
-	name:SetPoint("RIGHT", frame, "RIGHT", -12, 0)
-	name:SetJustifyH("LEFT")
-	name:SetText("item")
-	frame.Name = name
-
-	local hint = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-	hint:SetPoint("TOPLEFT", name, "BOTTOMLEFT", 0, -4)
-	hint:SetPoint("RIGHT", frame, "RIGHT", -12, 0)
-	hint:SetJustifyH("LEFT")
-	hint:SetText("Need / Greed / Pass dismiss. Gamepad More actions work here.")
-	frame.Hint = hint
-
-	local timer = CreateFrame("StatusBar", nil, frame)
-	timer:SetPoint("BOTTOMLEFT", 12, 28)
-	timer:SetPoint("BOTTOMRIGHT", -12, 28)
-	timer:SetHeight(10)
-	timer:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
-	timer:SetStatusBarColor(0.25, 0.75, 0.25)
-	timer:SetMinMaxValues(0, TyGearFakeLootRollDuration or 60)
-	timer:SetValue(TyGearFakeLootRollDuration or 60)
-	local timerBG = timer:CreateTexture(nil, "BACKGROUND")
-	timerBG:SetAllPoints()
-	if timerBG.SetColorTexture then
-		timerBG:SetColorTexture(0.1, 0.1, 0.1, 0.8)
+	if gamepadUI and gamepadFrame then
+		gamepadFrame:AddRoll(rollID, durationMs)
+		if not gamepadFrame:IsShown() then
+			gamepadFrame:Show()
+		elseif gamepadFrame.DoFullRefresh then
+			if gamepadFrame.UnfocusGamepad then pcall(gamepadFrame.UnfocusGamepad, gamepadFrame) end
+			pcall(gamepadFrame.DoFullRefresh, gamepadFrame)
+			if gamepadFrame.FocusGamepad then pcall(gamepadFrame.FocusGamepad, gamepadFrame) end
+		end
+	elseif GroupLootContainer_AddRoll then
+		GroupLootContainer_AddRoll(rollID, durationMs)
 	else
-		timerBG:SetTexture(0.1, 0.1, 0.1, 0.8)
-	end
-	frame.Timer = timer
-
-	local function makeRollButton(label, rollType, x)
-		local button = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-		button:SetSize(70, 20)
-		button:SetPoint("BOTTOMLEFT", x, 6)
-		button:SetText(label)
-		button:SetScript("OnClick", function()
-			local rollID = frame.rollID
-			local display = frame.tyGearLink or frame.tyGearItemName or "item"
-			if rollType == 1 then
-				TyGearPrint("TyGear: Fake drop — you clicked "..GREEN_FONT_COLOR_CODE.."NEED"..FONT_COLOR_CODE_CLOSE.." on "..display..".", 1)
-			elseif rollType == 2 then
-				TyGearPrint("TyGear: Fake drop — you clicked "..RED_FONT_COLOR_CODE.."GREED"..FONT_COLOR_CODE_CLOSE.." on "..display..".", 1)
-			else
-				TyGearPrint("TyGear: Fake drop — you clicked PASS on "..display..".", 1)
+		-- Last resort: borrow an unused GroupLootFrameN and set it up like OpenNewFrame.
+		local frame
+		for i = 1, (NUM_GROUP_LOOT_FRAMES or 4) do
+			local candidate = _G["GroupLootFrame"..i]
+			if type(candidate) == "table" and not candidate:IsShown() then
+				frame = candidate
+				break
 			end
-			TyGearCloseFakeLootRoll(rollID, "manual roll")
-		end)
-		return button
-	end
-	frame.NeedButton = makeRollButton(NEED or "Need", 1, 12)
-	frame.GreedButton = makeRollButton(GREED or "Greed", 2, 90)
-	frame.PassButton = makeRollButton(PASS or "Pass", 0, 168)
-
-	frame:SetScript("OnUpdate", function(self, elapsed)
-		local rollID = self.rollID
-		local fake = rollID and TyGearGetFakeLootRoll(rollID)
-		if not fake then
-			self:Hide()
+		end
+		if not frame then
+			TyGearPrint("TyGear: Could not open a GroupLootFrame for the fake drop.", 0)
 			return
 		end
-		local leftMs = TyGearGetLootRollTimeLeftSafe(rollID) or 0
-		local left = leftMs / 1000
-		self.Timer:SetMinMaxValues(0, fake.duration or TyGearFakeLootRollDuration or 60)
-		self.Timer:SetValue(left)
-		if left <= 0 then
-			TyGearCloseFakeLootRoll(rollID, "timer expired")
+		frame.rollID = rollID
+		frame.rollTime = durationMs
+		if frame.Timer and frame.Timer.SetMinMaxValues then
+			frame.Timer:SetMinMaxValues(0, durationMs)
 		end
-	end)
-
-	if SmartNavigation_MarkFrameFocusable then
-		pcall(SmartNavigation_MarkFrameFocusable, frame)
-		pcall(SmartNavigation_MarkFrameFocusable, iconButton)
-	end
-	if GamepadSharedUtility and GamepadSharedUtility.CreatePromptedBindingFooter then
-		local footer = GamepadSharedUtility.CreatePromptedBindingFooter(frame, "TyGearFakeLootFooter")
-		if type(footer) == "table" then
-			frame.gamepadFooter = footer
-			if footer.SetAnchorOffsets then
-				footer:SetAnchorOffsets(3, 0)
-			end
-			if TyGearInstallLootRollGamepad then
-				TyGearInstallLootRollGamepad(frame)
-			end
-			if footer.Finalize then
-				footer:Finalize()
-			end
+		if GroupLootContainer_AddFrame and GroupLootContainer then
+			GroupLootContainer_AddFrame(GroupLootContainer, frame)
+		else
+			frame:Show()
+		end
+		if GroupLootFrame_SetupItemDisplay then
+			GroupLootFrame_SetupItemDisplay(frame)
 		end
 	end
 
-	TyGearFakeLootFrame = frame
-	return frame
-end
+	if C_Timer and C_Timer.After then
+		C_Timer.After(duration, function()
+			if TyGearGetFakeLootRoll(rollID) then
+				TyGearCloseFakeLootRoll(rollID, "timer expired")
+			end
+		end)
+	end
 
-function TyGearShowFakeLootRoll(rollID, fake)
-	local frame = TyGearEnsureFakeLootRollFrame()
-	frame.rollID = rollID
-	frame.tyGearItemID = fake.itemID
-	frame.tyGearLink = fake.link
-	frame.tyGearItemName = fake.name
-	frame.IconButton.rollID = rollID
-	frame.IconButton.tyGearItemID = fake.itemID
-	frame.IconButton.tyGearLink = fake.link
-	frame.IconButton.Icon:SetTexture(fake.texture or "Interface\\Icons\\INV_Misc_QuestionMark")
-	local displayName = fake.name or ("item "..tostring(fake.itemID))
-	if fake.link and type(fake.link) == "string" and string.find(fake.link, "|h", 1, true) then
-		frame.Name:SetText(fake.link)
-	else
-		frame.Name:SetText(displayName)
+	-- Remember the focused card for gamepad More actions when the cursor lands on it.
+	local keyboardFrame = TyGearFindGroupLootFrameByRollID(rollID)
+	if keyboardFrame then
+		if TyGearInstallLootRollGamepad then
+			TyGearInstallLootRollGamepad(keyboardFrame)
+		end
+		if keyboardFrame.IconFrame then
+			TyGearRememberGamepadItemButton(keyboardFrame.IconFrame)
+		end
 	end
-	local color = ITEM_QUALITY_COLORS and fake.quality and ITEM_QUALITY_COLORS[fake.quality]
-	if color then
-		frame.Name:SetTextColor(color.r, color.g, color.b)
-	else
-		frame.Name:SetTextColor(1, 0.82, 0)
-	end
-	frame.Timer:SetMinMaxValues(0, fake.duration or TyGearFakeLootRollDuration or 60)
-	frame.Timer:SetValue(fake.duration or TyGearFakeLootRollDuration or 60)
-	frame:Show()
-	TyGearRememberGamepadItemButton(frame.IconButton)
-	if TyGearInstallLootRollGamepad then
-		TyGearInstallLootRollGamepad(frame)
-	end
-	return frame
 end
 
 function TyGearStartFakeDrop(itemID)
@@ -12589,8 +12605,15 @@ function TyGearStartFakeDrop(itemID)
 	end
 
 	local function beginWithInfo(name, link, quality, texture, bindOnPickUp)
-		if TyGearFakeLootFrame and TyGearFakeLootFrame:IsShown() and TyGearFakeLootFrame.rollID then
-			TyGearCloseFakeLootRoll(TyGearFakeLootFrame.rollID, "replaced")
+		-- Replace any open fake drops so only one simulated roll is on screen.
+		if TyGearFakeLootRolls then
+			local open = {}
+			for id in pairs(TyGearFakeLootRolls) do
+				open[#open + 1] = id
+			end
+			for _, id in ipairs(open) do
+				TyGearCloseFakeLootRoll(id, "replaced")
+			end
 		end
 		link = link or ("item:"..tostring(itemID))
 		name = name or ("item "..tostring(itemID))
@@ -12608,13 +12631,13 @@ function TyGearStartFakeDrop(itemID)
 			endsAt = GetTime() + duration,
 		})
 		TyGearShowFakeLootRoll(rollID, fake)
-		TyGearPrint("TyGear: Simulating group drop of "..(link or name).." (fake roll "..tostring(rollID).."). UI stays open for controller testing; TyGear will not call RollOnLoot.", 1)
+		TyGearPrint("TyGear: Simulating group drop of "..(link or name).." (fake roll "..tostring(rollID).."). Uses the real loot frame; TyGear will not call RollOnLoot.", 1)
 		TyGearHandleLootRoll(link, rollID)
 	end
 
 	local name, link, quality, _, _, _, _, _, _, texture = GetItemInfo(itemID)
 	if name and link then
-		-- Bind-on-pickup is unknown without a tooltip; treat as BoP for roll-option paths that care.
+		-- Bind-on-pickup is unknown without a tooltip; DecideRoll still reads bind from the item link.
 		beginWithInfo(name, link, quality, texture, true)
 		return
 	end
@@ -18931,7 +18954,7 @@ function TyGearSetupGamepad()
 	TyGearHookGamepadMethod(CharacterFrame, "SetupGamepad", function(self)
 		TyGearInstallGamepadListActions(self.gamepadFooter)
 	end)
-	for _, name in ipairs({ "GroupLootFrame", "GroupLootFrame1", "GroupLootFrame2", "GroupLootFrame3", "GroupLootFrame4", "TyGearFakeLootFrame" }) do
+	for _, name in ipairs({ "GroupLootFrame", "GroupLootFrame1", "GroupLootFrame2", "GroupLootFrame3", "GroupLootFrame4" }) do
 		local rollFrame = _G[name]
 		if type(rollFrame) == "table" and rollFrame.gamepadFooter then
 			TyGearInstallLootRollGamepad(rollFrame)
