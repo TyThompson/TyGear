@@ -8966,7 +8966,7 @@ local function TyGearAddonVersionLabel()
 		version = getMetadata("TyGear", "Version")
 		updated = getMetadata("TyGear", "X-TyGear-Updated")
 	end
-	return TyGearVersionHeader(version, updated, date, "2026-12-07") -- tygear-source-updated
+	return TyGearVersionHeader(version, updated, date, "2026-12-08") -- tygear-source-updated
 end
 
 local function optionsSetup(optionsMenu)
@@ -13508,9 +13508,30 @@ function TyGearUpdateBestItems(skipBagScan)
 	if TyGearQueueUpgradeRefresh then TyGearQueueUpgradeRefresh() end
 end
 
--- Old StaticPopup id. Forever's gamepad UI runs SetPreferredGamepadInteractTarget
--- while closing addon StaticPopups, which raises ADDON_ACTION_FORBIDDEN on TyGear.
+-- Forever's gamepad popup handler only drives StaticPopups. A plain frame never
+-- receives A / B. OnAccept and OnCancel are omitted on purpose: they run inside
+-- the face-button click, and the close that follows calls
+-- SetPreferredGamepadInteractTarget, which addons are not allowed to taint.
 TyGearCraftedPopup = "TYGEAR_CRAFTED_GEAR"
+
+-- tygear-crafted-prompt:begin
+function TyGearCraftedGearPromptDialogInfo(equipText, leaveText)
+	return {
+		text = "%s",
+		button1 = equipText,
+		button2 = leaveText,
+		timeout = 0,
+		whileDead = true,
+		hideOnEscape = true,
+		preferredIndex = 3,
+	}
+end
+
+function TyGearCraftedGearPromptChoiceFromButton(buttonIndex)
+	if buttonIndex == 1 then return "equip" end
+	if buttonIndex == 2 then return "leave" end
+end
+-- tygear-crafted-prompt:end
 
 function TyGearClearConfirmedCraftedEquip(batch)
 	if type(batch) ~= "table" then return end
@@ -13570,69 +13591,75 @@ function TyGearCancelCraftedGearPrompt()
 end
 
 function TyGearCraftedGearPromptIsShown()
-	return TyGearCraftedPromptFrame and TyGearCraftedPromptFrame:IsShown() and true or false
+	return StaticPopup_Visible and StaticPopup_Visible(TyGearCraftedPopup) and true or false
 end
 
-function TyGearEnsureCraftedGearPromptFrame()
-	if TyGearCraftedPromptFrame then return TyGearCraftedPromptFrame end
-
-	local frame = CreateFrame("Frame", "TyGearCraftedPromptFrame", UIParent, "BackdropTemplate")
-	frame:SetSize(420, 140)
-	frame:SetPoint("CENTER")
-	frame:SetFrameStrata("DIALOG")
-	frame:SetToplevel(true)
-	frame:SetBackdrop({
-		bgFile = "Interface/DialogFrame/UI-DialogBox-Background",
-		edgeFile = "Interface/DialogFrame/UI-DialogBox-Border",
-		tile = true, tileSize = 32, edgeSize = 32,
-		insets = { left = 11, right = 12, top = 12, bottom = 11 },
-	})
-	frame:Hide()
-	frame.choiceHandled = false
-
-	local text = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-	text:SetPoint("TOPLEFT", 24, -28)
-	text:SetPoint("TOPRIGHT", -24, -28)
-	text:SetJustifyH("CENTER")
-	text:SetJustifyV("TOP")
-	text:SetHeight(52)
-	frame.text = text
-
-	local equip = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-	equip:SetSize(120, 24)
-	equip:SetPoint("BOTTOMRIGHT", frame, "BOTTOM", -8, 20)
-	equip:SetText(L["Equip"])
-	equip:SetScript("OnClick", function()
-		frame.choiceHandled = true
-		frame:Hide()
+-- tygear-crafted-prompt-bind:begin
+function TyGearFinishCraftedGearPrompt(choice)
+	if choice == "equip" then
 		TyGearAcceptCraftedGearPrompt()
-	end)
-	frame.equipButton = equip
-
-	local leave = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-	leave:SetSize(140, 24)
-	leave:SetPoint("BOTTOMLEFT", frame, "BOTTOM", 8, 20)
-	leave:SetText(L["Leave in bags"])
-	leave:SetScript("OnClick", function()
-		frame.choiceHandled = true
-		frame:Hide()
+	else
 		TyGearCancelCraftedGearPrompt()
-	end)
-	frame.leaveButton = leave
-
-	frame:SetScript("OnHide", function(self)
-		if self.choiceHandled then
-			self.choiceHandled = false
-			return
-		end
-		TyGearCancelCraftedGearPrompt()
-	end)
-
-	if UISpecialFrames then
-		table.insert(UISpecialFrames, "TyGearCraftedPromptFrame")
 	end
-	return frame
 end
+
+function TyGearCraftedGearPromptButton(dialog, index)
+	if type(dialog) ~= "table" then return end
+	local getterName = "GetButton"..tostring(index)
+	local getter = dialog[getterName]
+	if type(getter) == "function" then
+		local button = getter(dialog)
+		if button then return button end
+	end
+	local button = dialog["button"..tostring(index)]
+	if button then return button end
+	if dialog.GetName then
+		local name = dialog:GetName()
+		if name and _G then return _G[name.."Button"..tostring(index)] end
+	end
+end
+
+-- The button hook runs after StaticPopup_OnHide. That hide already called
+-- SetPreferredGamepadInteractTarget, so the choice is applied here.
+-- Escape never clicks a button; OnHide applies leave on the next frame.
+function TyGearBindCraftedGearPromptButtons(dialog)
+	if type(dialog) ~= "table" or not dialog.HookScript then return end
+	dialog.tyGearCraftedChoice = nil
+	if dialog.tyGearCraftedButtonsBound then return end
+	dialog.tyGearCraftedButtonsBound = true
+	local function hookButton(button, choice)
+		if type(button) ~= "table" or not button.HookScript then return end
+		button:HookScript("OnClick", function()
+			if dialog.which ~= TyGearCraftedPopup then return end
+			-- OnHide already ran, so the gamepad close finished while this
+			-- click was still secure. Apply the choice now, and bump the
+			-- generation so OnHide's next-frame fallback does not run it again.
+			dialog.tyGearCraftedChoice = choice
+			TyGearFinishCraftedGearPrompt(choice)
+			dialog.tyGearCraftedChoice = nil
+			TyGearCraftedGearPromptGeneration = (TyGearCraftedGearPromptGeneration or 0) + 1
+		end)
+	end
+	hookButton(TyGearCraftedGearPromptButton(dialog, 1), "equip")
+	hookButton(TyGearCraftedGearPromptButton(dialog, 2), "leave")
+	dialog:HookScript("OnHide", function(self)
+		if self.which ~= TyGearCraftedPopup then return end
+		local generation = TyGearCraftedGearPromptGeneration
+		local function apply()
+			if TyGearCraftedGearPromptGeneration ~= generation then return end
+			local choice = self.tyGearCraftedChoice
+			self.tyGearCraftedChoice = nil
+			TyGearFinishCraftedGearPrompt(choice)
+		end
+		-- Next frame, after the button post-hook has recorded A or B.
+		-- Applying inside this hook would run before that post-hook and
+		-- treat every face-button press as escape.
+		if C_Timer and C_Timer.After then
+			C_Timer.After(0, apply)
+		end
+	end)
+end
+-- tygear-crafted-prompt-bind:end
 
 function TyGearPromptForCraftedGear(piece)
 	if not piece or not piece.info then return end
@@ -13641,9 +13668,7 @@ function TyGearPromptForCraftedGear(piece)
 	local itemID = TyGearCraftedGearItemID(info)
 	if not itemID then return end
 	if TyGearCraftedGearPromptIsShown() then return end
-	-- Drop a leftover StaticPopup from older TyGear builds so gamepad close
-	-- cannot blame this accept path for SetPreferredGamepadInteractTarget.
-	if StaticPopup_Hide then StaticPopup_Hide(TyGearCraftedPopup) end
+	if not StaticPopupDialogs or not StaticPopup_Show then return end
 	TyGearCraftedGearAnnounced[itemID] = true
 	TyGearCraftedGearPromptItemID = itemID
 	TyGearCraftedGearPromptPiece = piece
@@ -13653,11 +13678,16 @@ function TyGearPromptForCraftedGear(piece)
 		return string.gsub(tostring(value), "%%", "%%%%")
 	end
 	local text = L["%s was made by %s and binds when equipped. Equip it?"]:format(keepPercent(link), keepPercent(maker))
-	local frame = TyGearEnsureCraftedGearPromptFrame()
-	frame.choiceHandled = false
-	frame.text:SetText(text)
-	frame:Show()
-	frame:Raise()
+	StaticPopupDialogs[TyGearCraftedPopup] = TyGearCraftedGearPromptDialogInfo(L["Equip"], L["Leave in bags"])
+	TyGearCraftedGearPromptGeneration = (TyGearCraftedGearPromptGeneration or 0) + 1
+	local dialog = StaticPopup_Show(TyGearCraftedPopup, text)
+	if not dialog then
+		TyGearCraftedGearPromptPiece = nil
+		TyGearCraftedGearPromptItemID = nil
+		TyGearCraftedGearAnnounced[itemID] = nil
+		return
+	end
+	TyGearBindCraftedGearPromptButtons(dialog)
 end
 
 function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
