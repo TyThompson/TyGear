@@ -19130,17 +19130,12 @@ function TyGearBindOptionsScrollToGamepad(scrollFrame)
 	if type(scrollFrame) ~= "table" or not scrollFrame.HookScript then return end
 	if scrollFrame.tyGearGamepadScroll then return end
 	scrollFrame.tyGearGamepadScroll = true
+	-- Mark buttons focusable only. Pointing the gamepad cursor's scroll target at
+	-- this frame writes the smart-navigation object from addon code. Bag close
+	-- then reads that object while deactivating bindings and calls
+	-- SetPreferredGamepadInteractTarget.
 	local function bind()
 		if not TyGearGamepadUIEnabled() then return end
-		if not (SmartNavigation and SmartNavigation.SetScrollFrameForFrame) then return end
-		local panel = SettingsPanel or InterfaceOptionsFrame
-		local manager = GamepadMode and GamepadMode.FrameControlsManager
-		if manager and manager.focusedFrame then
-			panel = manager.focusedFrame
-		end
-		if panel and panel.IsShown and panel:IsShown() then
-			SmartNavigation:SetScrollFrameForFrame(panel, scrollFrame)
-		end
 		local child = scrollFrame.GetScrollChild and scrollFrame:GetScrollChild()
 		TyGearMarkOptionsGamepadFocus(child or scrollFrame, 0)
 	end
