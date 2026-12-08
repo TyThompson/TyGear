@@ -12391,6 +12391,24 @@ function TyGearGetLootRollTimeLeftSafe(rollID)
 		return GetLootRollTimeLeft(rollID)
 	end
 end
+
+-- Blizzard group-loot code can still call frame:Hide() (RemoveFrame always
+-- hides its argument). Only TyGearCloseFakeLootRoll may dismiss this toast.
+function TyGearGuardFakeLootFrameHide(frame)
+	if type(frame) ~= "table" or frame.tyGearHideGuarded or type(frame.Hide) ~= "function" then
+		return frame
+	end
+	frame.tyGearHideGuarded = true
+	frame.tyGearAllowHide = false
+	local rawHide = frame.Hide
+	frame.tyGearRawHide = rawHide
+	frame.Hide = function(self, ...)
+		if self.tyGearAllowHide then
+			return rawHide(self, ...)
+		end
+	end
+	return frame
+end
 -- tygear-fakedrop:end
 
 function TyGearHandleLootRoll(link, lootRollID)
@@ -12434,10 +12452,11 @@ function TyGearHandleLootRollCallback(link, lootRollID)
 		end
 end
 
--- Use Forever's MKBGroupLootFrameTemplate (same toast GroupLootFrame1-4 use).
--- Do not show GamepadGroupLootRollFrame from a slash command: its OnShow runs
--- FrameControlsManager:FrameShown in addon code and taints that list, so the
--- next chat focus hits SetPreferredGamepadInteractTarget and the client blocks it.
+-- Fake loot toast: hand-built copy of Forever's MKBGroupLootFrameTemplate art.
+-- Do not CreateFrame from Blizzard group-loot templates. Their OnShow calls
+-- GetLootRollItemInfo(fakeID), fails, and GroupLootContainer_RemoveFrame:Hide()s
+-- the frame even when our OnShow script was replaced. Do not show
+-- GamepadGroupLootRollFrame from a slash command either (FrameControlsManager taint).
 function TyGearFakeLootRollButtonClicked(rollType)
 	local frame = TyGearFakeLootFrame
 	local rollID = frame and frame.rollID
@@ -12610,39 +12629,45 @@ function TyGearBuildFakeLootRollFrame()
 	return frame
 end
 
-function TyGearTryCreateFakeLootRollTemplate()
-	if not CreateFrame then return end
-	-- Forever's keyboard toast. BaseTemplate alone has no Need/Greed/Pass row.
-	local templates = {
-		"MKBGroupLootFrameTemplate",
-		"GroupLootFrameTemplate",
-		"GroupLootFrameBaseTemplate",
-	}
-	for _, template in ipairs(templates) do
-		local ok, frame = pcall(CreateFrame, "Frame", "TyGearFakeLootFrame", UIParent, template)
-		if ok and type(frame) == "table" then
-			return frame, template
-		end
-	end
-end
-
 function TyGearFakeLootRollHasBlizzardButtons(frame)
 	return TyGearFakeLootRollFindButton(frame, "NeedButton")
 		and TyGearFakeLootRollFindButton(frame, "GreedButton")
 		and TyGearFakeLootRollFindButton(frame, "PassButton")
 end
 
+-- Forever MKBGroupLootFrameTemplate button row (exact anchors + atlases).
+function TyGearAttachMKBLootButtons(frame)
+	if type(frame) ~= "table" or not frame.Name or not frame.Background then return end
+	if TyGearFakeLootRollHasBlizzardButtons(frame) then return end
+	local container = CreateFrame("Frame", nil, frame)
+	container:SetPoint("LEFT", frame.Name, "RIGHT", 3, 0)
+	container:SetPoint("TOP", frame, "TOP")
+	container:SetPoint("BOTTOMRIGHT", frame.Background, "BOTTOMRIGHT")
+	frame.LootButtonContainer = container
+	local need = TyGearCreateFakeLootRollButton(container, "NeedButton", 1, "lootroll-toast-icon-need", NEED or "Need")
+	need:ClearAllPoints()
+	need:SetPoint("TOPLEFT", container, "TOPLEFT", 14, -7)
+	local pass = TyGearCreateFakeLootRollButton(container, "PassButton", 0, "lootroll-toast-icon-pass", PASS or "Pass")
+	pass:ClearAllPoints()
+	pass:SetPoint("LEFT", need, "RIGHT", 6, 2)
+	local greed = TyGearCreateFakeLootRollButton(container, "GreedButton", 2, "lootroll-toast-icon-greed", GREED or "Greed")
+	greed:ClearAllPoints()
+	greed:SetPoint("TOP", need, "BOTTOM", 0, 5)
+	local transmog = TyGearCreateFakeLootRollButton(container, "TransmogButton", 4, "lootroll-toast-icon-transmog", TRANSMOGRIFICATION or "Transmog")
+	transmog:ClearAllPoints()
+	transmog:SetPoint("CENTER", greed, "CENTER")
+	transmog:Hide()
+end
+
 function TyGearPrepareFakeLootRollFrame(frame)
 	if frame.UnregisterAllEvents then
 		frame:UnregisterAllEvents()
 	end
-	-- Blizzard's GroupLootFrame_OnShow calls GetLootRollItemInfo(rollID). Fake
-	-- (negative) IDs return no name, so SetupItemDisplay fails and
-	-- GroupLootContainer_RemoveFrame hides the toast immediately. Keep our own
-	-- scripts and never re-enter that path.
-	-- OnHide must also stay clear: it calls FrameControlsManager:FrameHidden.
-	frame:SetScript("OnShow", function() end)
-	frame:SetScript("OnHide", function() end)
+	frame.OnShow = nil
+	frame.OnHide = nil
+	frame.OnEvent = nil
+	frame:SetScript("OnShow", nil)
+	frame:SetScript("OnHide", nil)
 	frame:SetScript("OnEvent", nil)
 	frame:SetScript("OnUpdate", function(self)
 		local rollID = self.rollID
@@ -12654,11 +12679,11 @@ function TyGearPrepareFakeLootRollFrame(frame)
 		if self.Timer and self.Timer.SetValue then
 			local maxValue = fake.duration and (fake.duration * 1000) or ((TyGearFakeLootRollDuration or 60) * 1000)
 			self.Timer:SetMinMaxValues(0, maxValue)
-			-- Keep the toast up for inspection even after the bar empties.
 			self.Timer:SetValue(left)
 		end
 	end)
 	frame.skipGamepadAutoFocus = true
+	TyGearGuardFakeLootFrameHide(frame)
 	local icon = frame.IconFrame
 	if icon and icon.SetScript then
 		icon.hasItem = 1
@@ -12686,7 +12711,6 @@ function TyGearPrepareFakeLootRollFrame(frame)
 		end)
 	end
 	if not TyGearFakeLootRollHasBlizzardButtons(frame) then
-		-- BaseTemplate has the toast art; add Forever's MKB Need/Greed/Pass row.
 		TyGearAttachMKBLootButtons(frame)
 	end
 	TyGearBindFakeLootRollButton(TyGearFakeLootRollFindButton(frame, "NeedButton"), 1, NEED or "Need")
@@ -12696,67 +12720,41 @@ function TyGearPrepareFakeLootRollFrame(frame)
 	if transmog and transmog.Hide then transmog:Hide() end
 	local greed = TyGearFakeLootRollFindButton(frame, "GreedButton")
 	if greed and greed.Show then greed:Show() end
-	if GroupLootFrame_EnableLootButton then
-		local need = TyGearFakeLootRollFindButton(frame, "NeedButton")
-		if need then pcall(GroupLootFrame_EnableLootButton, need) end
-		if greed then pcall(GroupLootFrame_EnableLootButton, greed) end
-	end
 	frame:SetFrameStrata("DIALOG")
 	if frame.SetToplevel then frame:SetToplevel(true) end
+	frame.tyGearAllowHide = true
 	frame:Hide()
+	frame.tyGearAllowHide = false
 	return frame
-end
-
--- Forever MKBGroupLootFrameTemplate button row (exact anchors + atlases).
-function TyGearAttachMKBLootButtons(frame)
-	if type(frame) ~= "table" or not frame.Name or not frame.Background then return end
-	if TyGearFakeLootRollHasBlizzardButtons(frame) then return end
-	local container = CreateFrame("Frame", nil, frame)
-	container:SetPoint("LEFT", frame.Name, "RIGHT", 3, 0)
-	container:SetPoint("TOP", frame, "TOP")
-	container:SetPoint("BOTTOMRIGHT", frame.Background, "BOTTOMRIGHT")
-	frame.LootButtonContainer = container
-	local need = TyGearCreateFakeLootRollButton(container, "NeedButton", 1, "lootroll-toast-icon-need", NEED or "Need")
-	need:ClearAllPoints()
-	need:SetPoint("TOPLEFT", container, "TOPLEFT", 14, -7)
-	local pass = TyGearCreateFakeLootRollButton(container, "PassButton", 0, "lootroll-toast-icon-pass", PASS or "Pass")
-	pass:ClearAllPoints()
-	pass:SetPoint("LEFT", need, "RIGHT", 6, 2)
-	local greed = TyGearCreateFakeLootRollButton(container, "GreedButton", 2, "lootroll-toast-icon-greed", GREED or "Greed")
-	greed:ClearAllPoints()
-	greed:SetPoint("TOP", need, "BOTTOM", 0, 5)
-	local transmog = TyGearCreateFakeLootRollButton(container, "TransmogButton", 4, "lootroll-toast-icon-transmog", TRANSMOGRIFICATION or "Transmog")
-	transmog:ClearAllPoints()
-	transmog:SetPoint("CENTER", greed, "CENTER")
-	transmog:Hide()
 end
 
 function TyGearEnsureFakeLootRollFrame()
 	if TyGearFakeLootFrame then return TyGearFakeLootFrame end
-	local frame = TyGearTryCreateFakeLootRollTemplate()
-	frame = TyGearPrepareFakeLootRollFrame(frame or TyGearBuildFakeLootRollFrame())
+	-- Always hand-build. Blizzard templates re-enter GroupLootFrame_OnShow /
+	-- RemoveFrame:Hide for fake roll IDs no matter how we rewrite scripts.
+	local frame = TyGearPrepareFakeLootRollFrame(TyGearBuildFakeLootRollFrame())
 	TyGearFakeLootFrame = frame
 	return frame
 end
 
 function TyGearPlaceFakeLootRollFrame(frame)
 	if not frame then return end
-	-- Do not call GroupLootContainer_AddFrame. Blizzard's OnShow path removes any
-	-- frame whose rollID fails GetLootRollItemInfo, which every fake id does.
 	frame:ClearAllPoints()
-	if GroupLootContainer then
-		local reserved = GroupLootContainer.reservedSize or 100
-		frame:SetPoint("CENTER", GroupLootContainer, "BOTTOM", 0, reserved * 0.5)
-	else
-		frame:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 160)
-	end
+	-- Parent to UIParent only. Anchoring through GroupLootContainer while it is
+	-- hidden under gamepad UI can leave the toast off-screen.
+	frame:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 220)
 	if frame.SetFrameStrata then frame:SetFrameStrata("DIALOG") end
+	if frame.SetFrameLevel then frame:SetFrameLevel(200) end
 	if frame.SetToplevel then frame:SetToplevel(true) end
+	if frame.SetAlpha then frame:SetAlpha(1) end
+	if frame.EnableMouse then frame:EnableMouse(true) end
 end
 
 function TyGearUnplaceFakeLootRollFrame(frame)
 	if not frame then return end
+	frame.tyGearAllowHide = true
 	frame:Hide()
+	frame.tyGearAllowHide = false
 end
 
 function TyGearCloseFakeLootRoll(rollID, reason)
@@ -12840,9 +12838,8 @@ function TyGearShowFakeLootRoll(rollID, fake)
 	local greed = TyGearFakeLootRollFindButton(frame, "GreedButton")
 	if greed and greed.Show then greed:Show() end
 	TyGearPlaceFakeLootRollFrame(frame)
-	if not frame:IsShown() then
-		frame:Show()
-	end
+	frame.tyGearAllowHide = false
+	frame:Show()
 end
 
 function TyGearStartFakeDrop(itemID)
