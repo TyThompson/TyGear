@@ -2614,6 +2614,52 @@ function TyGearVendorSkipKind(shiftDown, bumperDown, gamepadUI)
 	if gamepadUI and bumperDown then return "bumper" end
 	return nil
 end
+
+-- Frames are userdata. Plain tables are the prompted-binding objects.
+function TyGearIsUIObject(value)
+	local kind = type(value)
+	return kind == "table" or kind == "userdata"
+end
+
+function TyGearIsSecret(value)
+	if not issecretvalue then return false end
+	local ok, secret = pcall(issecretvalue, value)
+	return ok and secret and true or false
+end
+
+-- Numbers and numeric strings only. Secret values are not item ids.
+function TyGearReadableItemID(value)
+	if TyGearIsSecret(value) then return nil end
+	if type(value) == "number" then return value end
+	if type(value) == "string" then return tonumber(value) end
+	return nil
+end
+
+-- Item APIs can throw or return a secret. Callers get nil instead.
+function TyGearCallItemAPI(func, ...)
+	if type(func) ~= "function" then return nil end
+	local ok, value = pcall(func, ...)
+	if not ok or TyGearIsSecret(value) then return nil end
+	return value
+end
+
+-- CreateMoreActionsPromptedBinding names the binding this. Select and Back use another name.
+function TyGearIsMoreActionsBinding(binding)
+	return type(binding) == "table"
+		and binding.debugName == "MoreActionsPromptedBinding"
+		and type(binding.AddMoreActionsEntry) == "function"
+end
+
+-- True when Finalize has already put this binding on its key. A miss means Y is not bound yet.
+function TyGearFooterIncludesBinding(byKey, key, binding)
+	if type(byKey) ~= "table" or key == nil then return false end
+	local list = byKey[key]
+	if type(list) ~= "table" then return false end
+	for index = 1, #list do
+		if list[index] == binding then return true end
+	end
+	return false
+end
 -- tygear-gamepad:end
 
 function TyGearFormatBindingKey(key)
@@ -2656,14 +2702,17 @@ end
 -- Bag, paperdoll, and loot-roll buttons the gamepad cursor can focus.
 -- Returns a plain snapshot, or nil when the button is not holding an item.
 function TyGearSnapshotFocusedButton(button)
-	if type(button) ~= "table" then return nil end
+	-- Item buttons and the loot-roll frame are userdata, not tables.
+	if not TyGearIsUIObject(button) then return nil end
 	local snapshot = {}
 
 	-- Fake drop frames (and children) carry the item directly so gamepad More actions work.
 	local function snapshotFromFakeFields(owner)
-		if type(owner) ~= "table" then return nil end
-		local itemID = tonumber(owner.tyGearItemID)
+		-- The fake roll frame is a frame, not a plain table.
+		if not TyGearIsUIObject(owner) then return nil end
+		local itemID = TyGearReadableItemID(owner.tyGearItemID)
 		local link = owner.tyGearLink
+		if TyGearIsSecret(link) then link = nil end
 		if (not itemID) and type(link) == "string" then
 			itemID = TyGearItemIDFromLink(link)
 		end
@@ -2687,14 +2736,12 @@ function TyGearSnapshotFocusedButton(button)
 		local bagOk, bag = pcall(button.GetBagID, button)
 		local slotOk, slot = pcall(button.GetID, button)
 		if bagOk and slotOk and type(bag) == "number" and type(slot) == "number" then
-			local itemID = GetContainerItemID and GetContainerItemID(bag, slot)
-			local link
-			if C_Container and C_Container.GetContainerItemLink then
-				link = C_Container.GetContainerItemLink(bag, slot)
-			elseif GetContainerItemLink then
-				link = GetContainerItemLink(bag, slot)
+			local itemID = TyGearReadableItemID(TyGearCallItemAPI(GetContainerItemID, bag, slot))
+			local link = TyGearCallItemAPI(C_Container and C_Container.GetContainerItemLink, bag, slot)
+			if type(link) ~= "string" then
+				link = TyGearCallItemAPI(GetContainerItemLink, bag, slot)
 			end
-			if issecretvalue and issecretvalue(link) then link = nil end
+			if type(link) ~= "string" then link = nil end
 			if (not itemID) and link then
 				itemID = TyGearItemIDFromLink(link)
 			end
@@ -2707,21 +2754,17 @@ function TyGearSnapshotFocusedButton(button)
 	end
 
 	local rollID = button.rollID
+	if TyGearIsSecret(rollID) then rollID = nil end
 	if (not rollID) and button.GetParent then
 		local parentOk, parent = pcall(button.GetParent, button)
-		if parentOk and type(parent) == "table" then
+		if parentOk and TyGearIsUIObject(parent) and not TyGearIsSecret(parent.rollID) then
 			rollID = parent.rollID
 		end
 	end
 	if rollID then
-		local link
-		if TyGearGetLootRollItemLinkSafe then
-			link = TyGearGetLootRollItemLinkSafe(rollID)
-		elseif GetLootRollItemLink then
-			local linkOk, resolved = pcall(GetLootRollItemLink, rollID)
-			if linkOk then link = resolved end
-		end
-		if type(link) == "string" and not (issecretvalue and issecretvalue(link)) then
+		local link = TyGearGetLootRollItemLinkSafe and TyGearGetLootRollItemLinkSafe(rollID) or TyGearCallItemAPI(GetLootRollItemLink, rollID)
+		if TyGearIsSecret(link) then link = nil end
+		if type(link) == "string" then
 			local itemID = TyGearItemIDFromLink(link)
 			if itemID then
 				snapshot.itemID = itemID
@@ -2734,28 +2777,41 @@ function TyGearSnapshotFocusedButton(button)
 	local slot
 	if button.GetID then
 		local slotOk, slotID = pcall(button.GetID, button)
-		if slotOk then slot = slotID end
+		if slotOk then slot = TyGearReadableItemID(slotID) end
 	end
 	local name
 	if button.GetName then
 		local nameOk, buttonName = pcall(button.GetName, button)
-		if nameOk then name = buttonName end
+		if nameOk and type(buttonName) == "string" then name = buttonName end
 	end
 	local parentName
 	if button.GetParent then
 		local parentOk, parent = pcall(button.GetParent, button)
-		if parentOk and type(parent) == "table" and parent.GetName then
+		if parentOk and TyGearIsUIObject(parent) and parent.GetName then
 			local parentNameOk, resolved = pcall(parent.GetName, parent)
-			if parentNameOk then parentName = resolved end
+			if parentNameOk and type(resolved) == "string" then parentName = resolved end
 		end
 	end
+	if type(name) == "string" and string.find(name, "MerchantItem", 1, true) and type(slot) == "number" then
+		local link = TyGearCallItemAPI(GetMerchantItemLink, slot)
+		if type(link) == "string" then
+			local itemID = TyGearItemIDFromLink(link)
+			if itemID then
+				snapshot.itemID = itemID
+				snapshot.link = link
+				return snapshot
+			end
+		end
+	end
+
 	local equippedName = (type(name) == "string" and string.find(name, "Slot", 1, true) and (string.find(name, "Character", 1, true) or string.find(name, "PaperDoll", 1, true)))
 		or (type(parentName) == "string" and string.find(parentName, "PaperDoll", 1, true))
-	if equippedName and type(slot) == "number" and GetInventoryItemID then
-		local itemID = GetInventoryItemID("player", slot)
+	if equippedName and type(slot) == "number" then
+		local itemID = TyGearReadableItemID(TyGearCallItemAPI(GetInventoryItemID, "player", slot))
 		if itemID then
+			local link = TyGearCallItemAPI(GetInventoryItemLink, "player", slot)
 			snapshot.itemID = itemID
-			snapshot.link = GetInventoryItemLink and GetInventoryItemLink("player", slot) or nil
+			snapshot.link = type(link) == "string" and link or nil
 			return snapshot
 		end
 	end
@@ -2791,28 +2847,41 @@ end
 --item ID and link from the item tooltip under the mouse, a pinned ItemRefTooltip,
 --or the item the gamepad cursor is focusing
 function TyGearGetHoveredItem()
+	-- Set while a More actions row runs, so the toggle still sees the item after the cursor moves onto the menu.
+	if TyGearGamepadMenuItem then
+		local itemID, link, name = TyGearItemFromFocusedSnapshot(TyGearGamepadMenuItem)
+		if itemID then return itemID, link, name end
+	end
+
+	local function plain(value)
+		if TyGearIsSecret(value) then return nil end
+		return value
+	end
 	local function fromTooltip(tooltip)
 		if not tooltip or not tooltip.IsShown or not tooltip:IsShown() then return end
 		local name, link
 		if tooltip.GetItem then
-			name, link = tooltip:GetItem()
+			local ok, gotName, gotLink = pcall(tooltip.GetItem, tooltip)
+			if ok then
+				name, link = plain(gotName), plain(gotLink)
+			end
 		end
-		if (not link or (issecretvalue and issecretvalue(link))) and (tooltip.GetPrimaryTooltipData or tooltip.GetTooltipData) then
-			local tooltipData = tooltip.GetPrimaryTooltipData and tooltip:GetPrimaryTooltipData() or tooltip:GetTooltipData()
-			if tooltipData then
-				link = tooltipData.hyperlink
+		if (not link) and (tooltip.GetPrimaryTooltipData or tooltip.GetTooltipData) then
+			local dataOk, tooltipData = pcall(tooltip.GetPrimaryTooltipData or tooltip.GetTooltipData, tooltip)
+			if dataOk and type(tooltipData) == "table" then
+				link = plain(tooltipData.hyperlink)
 				if (not link) and tooltipData.guid and C_Item and C_Item.GetItemLinkByGUID then
-					link = C_Item.GetItemLinkByGUID(tooltipData.guid)
+					link = plain(TyGearCallItemAPI(C_Item.GetItemLinkByGUID, tooltipData.guid))
 				end
-				if (not link) and tooltipData.id then
+				if (not link) and tooltipData.id and not TyGearIsSecret(tooltipData.id) then
 					link = "item:"..tostring(tooltipData.id)
 				end
 				if (not name) and tooltipData.lines and tooltipData.lines[1] then
-					name = tooltipData.lines[1].leftText
+					name = plain(tooltipData.lines[1].leftText)
 				end
 			end
 		end
-		if not link or (issecretvalue and issecretvalue(link)) then return end
+		if type(link) ~= "string" or link == "" then return end
 		local itemID = TyGearItemIDFromLink(link)
 		if not itemID then return end
 		return itemID, link, name
@@ -10746,6 +10815,8 @@ end
 pcall(optionsMenu.RegisterEvent,optionsMenu,"PLAYER_ENTERING_WORLD")
 optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 	if event == "PLAYER_ENTERING_WORLD" then
+		-- Character sheet footers are created after the UI addon finishes loading.
+		if TyGearSetupGamepad then TyGearSetupGamepad() end
 		TyGearRefreshReagentBagSlot()
 
 		--default values for variables saved between sessions
@@ -18968,98 +19039,109 @@ function TyGearMain()
 end
 
 -- Gamepad More actions entries and options-page scrolling.
--- Face buttons on the bag footer are already Select, Use, and Back, so the
--- list toggles live on the existing More actions menu (Y).
+-- Bags and the character sheet already bind Y to More actions. A loot roll and
+-- a merchant leave Y free, so a More actions binding is added there. The
+-- character sheet stores that footer on leftFooter and rightFooter.
 function TyGearFocusedItemID()
-	local itemID = TyGearGetHoveredItem and TyGearGetHoveredItem()
-	return itemID
+	local ok, itemID = pcall(TyGearGetHoveredItem)
+	if ok then return itemID end
 end
 
 function TyGearAddListMoreActions(binding)
-	if type(binding) ~= "table" or binding.tyGearListActions then return end
-	if type(binding.AddMoreActionsEntry) ~= "function" then return end
+	if not TyGearIsMoreActionsBinding(binding) or binding.tyGearListActions then return end
 	binding.tyGearListActions = true
-	local function itemID()
-		return TyGearFocusedItemID()
-	end
-	binding:AddMoreActionsEntry("TyGear: "..L["need list"], TyGearBindingToggleNeed, itemID, function()
-		local id = itemID()
-		return id and TyGearIsOnNeedList(id) and true or false
-	end)
-	binding:AddMoreActionsEntry("TyGear: "..L["greed list"], TyGearBindingToggleGreed, itemID, function()
-		local id = itemID()
-		return id and TyGearIsOnGreedList(id) and true or false
-	end)
-	binding:AddMoreActionsEntry("TyGear: "..L["keep and ignore"], TyGearBindingToggleIgnore, itemID, function()
-		local id = itemID()
-		return id and TyGearIsItemIgnored(id) and true or false
-	end)
-end
-
-function TyGearFindMoreActionsBindings(root)
-	local found = {}
-	if type(root) ~= "table" then return found end
-	local seen = {}
-	local function consider(node)
-		if type(node) ~= "table" or seen[node] then return end
-		seen[node] = true
-		local entries = node.moreActionsMenuEntries
-		if type(node.footerBinding) == "table" then
-			entries = entries or node.footerBinding.moreActionsMenuEntries
-		end
-		if type(node.AddMoreActionsEntry) == "function" and type(entries) == "table" then
-			table.insert(found, node)
-		end
-	end
-	-- Assigned keys only. Child frames have GetObjectType and are skipped.
-	-- Named fields are read even when pairs cannot walk a frame.
-	local function walkKeys(node, depth)
-		if depth > 5 or type(node) ~= "table" or seen[node] then return end
-		consider(node)
-		for _, field in ipairs({ "promptedBindings", "bindings", "registeredBindings", "footerBindings", "footerBinding" }) do
-			local ok, value = pcall(function() return node[field] end)
-			if ok and type(value) == "table" and type(value.GetObjectType) ~= "function" then
-				walkKeys(value, depth + 1)
-			end
-		end
-		pcall(function()
-			for key, value in pairs(node) do
-				if type(value) == "table" and type(value.GetObjectType) ~= "function" and key ~= "parent" then
-					walkKeys(value, depth + 1)
+	local function onList(predicate)
+		return function(button)
+			local ok, listed = pcall(function()
+				local itemID = select(1, TyGearItemFromFocusedSnapshot(TyGearSnapshotFocusedButton(button)))
+				if not itemID then
+					itemID = TyGearFocusedItemID()
 				end
-			end
-		end)
+				return itemID and predicate(itemID) and true or false
+			end)
+			return ok and listed and true or false
+		end
 	end
-	walkKeys(root, 0)
-	return found
+	local function onChoose(toggle)
+		return function(button)
+			local previous = TyGearGamepadMenuItem
+			local ok, snapshot = pcall(TyGearSnapshotFocusedButton, button)
+			if ok and snapshot then
+				TyGearGamepadMenuItem = snapshot
+			end
+			local ran, err = pcall(toggle)
+			TyGearGamepadMenuItem = previous
+			if (not ran) and geterrorhandler then
+				geterrorhandler()(err)
+			end
+		end
+	end
+	-- No entry condition. A condition that throws, or that misses a frame
+	-- button, keeps the whole More actions menu from opening. The menu itself
+	-- already only opens on an item.
+	binding:AddMoreActionsEntry("TyGear: "..L["need list"], onChoose(TyGearBindingToggleNeed), nil, onList(TyGearIsOnNeedList))
+	binding:AddMoreActionsEntry("TyGear: "..L["greed list"], onChoose(TyGearBindingToggleGreed), nil, onList(TyGearIsOnGreedList))
+	binding:AddMoreActionsEntry("TyGear: "..L["keep and ignore"], onChoose(TyGearBindingToggleIgnore), nil, onList(TyGearIsItemIgnored))
 end
 
 function TyGearInstallGamepadListActions(footer)
-	if type(footer) ~= "table" then return end
-	local bindings = TyGearFindMoreActionsBindings(footer)
-	for _, binding in ipairs(bindings) do
-		TyGearAddListMoreActions(binding)
+	if type(footer) ~= "table" or type(footer.promptedBindings) ~= "table" then return end
+	for _, binding in ipairs(footer.promptedBindings) do
+		if TyGearIsMoreActionsBinding(binding) then
+			TyGearAddListMoreActions(binding)
+		end
+	end
+	if type(footer.Finalize) ~= "function" or footer.tyGearMoreActionsFinalized then return end
+	-- Finalize records which keys open a menu. A binding added after that, or a
+	-- footer finalized while its More actions list was still empty, never binds Y.
+	local needsRebuild = false
+	for _, binding in ipairs(footer.promptedBindings) do
+		if binding.tyGearListActions and type(binding.GetKeyForIndex) == "function" then
+			local ok, key = pcall(binding.GetKeyForIndex, binding, 1)
+			if ok and not TyGearFooterIncludesBinding(footer.promptedBindingsByKey, key, binding) then
+				needsRebuild = true
+				break
+			end
+		end
+	end
+	if needsRebuild then
+		footer.tyGearMoreActionsFinalized = true
+		footer:Finalize()
 	end
 end
 
+function TyGearFooterHasMoreActions(footer)
+	if type(footer) ~= "table" or type(footer.promptedBindings) ~= "table" then return false end
+	for _, binding in ipairs(footer.promptedBindings) do
+		if TyGearIsMoreActionsBinding(binding) then return true end
+	end
+	return false
+end
+
+-- Bags already have a Y menu. Loot rolls and merchants do not, so Y did nothing there.
+function TyGearEnsureGamepadMoreActions(footer)
+	if type(footer) ~= "table" then return end
+	if (not TyGearFooterHasMoreActions(footer)) and (not footer.tyGearMoreActionsOwned) and type(footer.AddPromptedBinding) == "function" then
+		if not (GamepadSharedUtility and GamepadSharedUtility.CreateMoreActionsPromptedBinding) then return end
+		local more = GamepadSharedUtility.CreateMoreActionsPromptedBinding(GAMEPAD_FACE_TOP or "PAD4")
+		if not TyGearIsMoreActionsBinding(more) then return end
+		footer.tyGearMoreActionsOwned = true
+		if more.SetVisibilityType and PromptedBindingMixin and PromptedBindingMixin.VISIBILITY_TYPE then
+			more:SetVisibilityType(PromptedBindingMixin.VISIBILITY_TYPE.ONLY_IF_USABLE)
+		end
+		if more.AddCondition then
+			more:AddCondition(function()
+				return TyGearFocusedItemID() ~= nil
+			end)
+		end
+		footer:AddPromptedBinding(more)
+	end
+	TyGearInstallGamepadListActions(footer)
+end
+
 function TyGearInstallLootRollGamepad(rollFrame)
-	if type(rollFrame) ~= "table" or rollFrame.tyGearLootGamepad then return end
-	if not (GamepadSharedUtility and GamepadSharedUtility.CreateMoreActionsPromptedBinding) then return end
-	local footer = rollFrame.gamepadFooter
-	if type(footer) ~= "table" or type(footer.AddPromptedBinding) ~= "function" then return end
-	local more = GamepadSharedUtility.CreateMoreActionsPromptedBinding(GAMEPAD_FACE_TOP or "PAD4")
-	if type(more) ~= "table" then return end
-	rollFrame.tyGearLootGamepad = true
-	if more.SetVisibilityType and PromptedBindingMixin and PromptedBindingMixin.VISIBILITY_TYPE then
-		more:SetVisibilityType(PromptedBindingMixin.VISIBILITY_TYPE.ONLY_IF_USABLE)
-	end
-	if more.AddCondition then
-		more:AddCondition(function()
-			return TyGearFocusedItemID() ~= nil
-		end)
-	end
-	TyGearAddListMoreActions(more)
-	footer:AddPromptedBinding(more)
+	if not TyGearIsUIObject(rollFrame) then return end
+	TyGearEnsureGamepadMoreActions(rollFrame.gamepadFooter)
 end
 
 function TyGearMarkOptionsGamepadFocus(frame, depth, seen)
@@ -19119,17 +19201,28 @@ end
 function TyGearSetupGamepad()
 	if not IS_WOW_FOREVER then return end
 	local footers = {}
-	if ContainerFrameCombinedBags and ContainerFrameCombinedBags.gamepadFooter then
-		table.insert(footers, ContainerFrameCombinedBags.gamepadFooter)
+	local function addFooter(footer)
+		if type(footer) == "table" then
+			table.insert(footers, footer)
+		end
 	end
-	if CharacterFrame and CharacterFrame.gamepadFooter then
-		table.insert(footers, CharacterFrame.gamepadFooter)
+	if ContainerFrameCombinedBags then
+		addFooter(ContainerFrameCombinedBags.gamepadFooter)
 	end
-	if BankFrame and BankFrame.gamepadFooter then
-		table.insert(footers, BankFrame.gamepadFooter)
+	if CharacterFrame then
+		addFooter(CharacterFrame.gamepadFooter)
+		addFooter(CharacterFrame.leftFooter)
+		addFooter(CharacterFrame.rightFooter)
+	end
+	if BankFrame then
+		addFooter(BankFrame.gamepadFooter)
 	end
 	for _, footer in ipairs(footers) do
 		TyGearInstallGamepadListActions(footer)
+	end
+	-- Y is unused here. Bags and the character sheet already have a More actions binding.
+	if MerchantFrame then
+		TyGearEnsureGamepadMoreActions(MerchantFrame.footer)
 	end
 
 	TyGearHookGamepadMethod(ContainerFrameCombinedBagsMixin, "SetupGamepad", function(self)
@@ -19138,15 +19231,30 @@ function TyGearSetupGamepad()
 	TyGearHookGamepadMethod(ContainerFrameCombinedBags, "SetupGamepad", function(self)
 		TyGearInstallGamepadListActions(self.gamepadFooter)
 	end)
-	TyGearHookGamepadMethod(CharacterFrameMixin, "SetupGamepad", function(self)
-		TyGearInstallGamepadListActions(self.gamepadFooter)
-	end)
-	TyGearHookGamepadMethod(CharacterFrame, "SetupGamepad", function(self)
-		TyGearInstallGamepadListActions(self.gamepadFooter)
-	end)
+	local function installCharacterFooters(self)
+		local function install()
+			if not TyGearIsUIObject(self) then return end
+			TyGearInstallGamepadListActions(self.gamepadFooter)
+			TyGearInstallGamepadListActions(self.leftFooter)
+			TyGearInstallGamepadListActions(self.rightFooter)
+		end
+		install()
+		-- leftFooter and rightFooter are created when the UI panel addon finishes loading.
+		if C_Timer and C_Timer.After then
+			C_Timer.After(0, install)
+		end
+	end
+	TyGearHookGamepadMethod(CharacterFrameMixin, "SetupGamepad", installCharacterFooters)
+	TyGearHookGamepadMethod(CharacterFrame, "SetupGamepad", installCharacterFooters)
+	if type(MerchantFrame_SetupGamepad) == "function" and hooksecurefunc and not TyGearGamepadHookedMerchant then
+		TyGearGamepadHookedMerchant = true
+		hooksecurefunc("MerchantFrame_SetupGamepad", function(self)
+			TyGearEnsureGamepadMoreActions(self.footer)
+		end)
+	end
 	for _, name in ipairs({ "GroupLootFrame", "GroupLootFrame1", "GroupLootFrame2", "GroupLootFrame3", "GroupLootFrame4" }) do
 		local rollFrame = _G[name]
-		if type(rollFrame) == "table" and rollFrame.gamepadFooter then
+		if TyGearIsUIObject(rollFrame) and type(rollFrame.gamepadFooter) == "table" then
 			TyGearInstallLootRollGamepad(rollFrame)
 		end
 	end
@@ -19160,11 +19268,14 @@ function TyGearSetupGamepad()
 	if EventRegistry and EventRegistry.RegisterCallback and not TyGearGamepadItemButtonCallback then
 		TyGearGamepadItemButtonCallback = true
 		EventRegistry:RegisterCallback("ContainerFrameItemButton.EnterButton", function(first, second)
-			local button = first
-			if type(first) ~= "table" and type(second) == "table" then
+			-- The focused bag button is a frame. The callback may pass it first or second.
+			local button = TyGearSnapshotFocusedButton(first) and first or nil
+			if (not button) and TyGearSnapshotFocusedButton(second) then
 				button = second
 			end
-			TyGearRememberGamepadItemButton(button)
+			if button then
+				TyGearRememberGamepadItemButton(button)
+			end
 		end)
 	end
 

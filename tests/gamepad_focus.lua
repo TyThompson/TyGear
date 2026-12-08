@@ -54,4 +54,33 @@ eq(env.TyGearVendorSkipKind(false, true, true), "bumper", "left bumper skips whi
 eq(env.TyGearVendorSkipKind(false, true, false), nil, "a held bumper does not skip keyboard play")
 eq(env.TyGearVendorSkipKind(false, false, true), nil, "gamepad ui alone does not skip")
 
+eq(env.TyGearIsUIObject({}), true, "a prompted binding is a ui object")
+eq(env.TyGearIsUIObject("PAD4"), false, "a key name is not a ui object")
+eq(env.TyGearIsUIObject(nil), false, "nothing is not a ui object")
+if newproxy then
+	eq(env.TyGearIsUIObject(newproxy(false)), true, "a frame is a ui object")
+end
+
+eq(env.TyGearIsSecret("secret"), false, "no secret checker means nothing is secret")
+env.issecretvalue = function(value) return value == "secret" end
+eq(env.TyGearIsSecret("secret"), true, "the client secret checker is honored")
+eq(env.TyGearReadableItemID("secret"), nil, "a secret value is not an item id")
+eq(env.TyGearReadableItemID(19019), 19019, "a numeric item id stays numeric")
+eq(env.TyGearReadableItemID("19019"), 19019, "a string item id becomes a number")
+eq(env.TyGearCallItemAPI(nil), nil, "a missing item api returns nil")
+eq(env.TyGearCallItemAPI(function() error("nope") end), nil, "a failing item api returns nil")
+eq(env.TyGearCallItemAPI(function() return "secret" end), nil, "a secret item api result is dropped")
+eq(env.TyGearCallItemAPI(function(bag, slot) return bag + slot end, 2, 3), 5, "an item api returns its value")
+env.issecretvalue = nil
+
+local moreActions = { debugName = "MoreActionsPromptedBinding", AddMoreActionsEntry = function() end }
+eq(env.TyGearIsMoreActionsBinding(moreActions), true, "the more actions binding is recognized")
+eq(env.TyGearIsMoreActionsBinding({ debugName = "PromptedBinding", AddMoreActionsEntry = function() end }), false, "select and back are not more actions")
+eq(env.TyGearIsMoreActionsBinding(nil), false, "a missing binding is not more actions")
+
+local binding = {}
+eq(env.TyGearFooterIncludesBinding({ PAD4 = { binding } }, "PAD4", binding), true, "a finalized footer already contains the binding")
+eq(env.TyGearFooterIncludesBinding({ PAD4 = { binding } }, "PAD4", {}), false, "a binding added later is not in the footer yet")
+eq(env.TyGearFooterIncludesBinding(nil, "PAD4", binding), false, "a footer that has not finalized has no key map")
+
 print("gamepad focus tests passed")
