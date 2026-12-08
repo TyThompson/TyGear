@@ -12684,6 +12684,23 @@ function TyGearPrepareFakeLootRollFrame(frame)
 	end)
 	frame.skipGamepadAutoFocus = true
 	TyGearGuardFakeLootFrameHide(frame)
+	if frame.SetMovable then frame:SetMovable(true) end
+	if frame.SetClampedToScreen then frame:SetClampedToScreen(true) end
+	if frame.EnableMouse then frame:EnableMouse(true) end
+	if frame.RegisterForDrag then frame:RegisterForDrag("LeftButton") end
+	frame:SetScript("OnDragStart", function(self)
+		if self.StartMoving then
+			self:StartMoving()
+			self.tyGearDragging = true
+		end
+	end)
+	frame:SetScript("OnDragStop", function(self)
+		if self.StopMovingOrSizing then
+			self:StopMovingOrSizing()
+		end
+		self.tyGearDragging = nil
+		self.tyGearUserMoved = true
+	end)
 	local icon = frame.IconFrame
 	if icon and icon.SetScript then
 		icon.hasItem = 1
@@ -12739,15 +12756,18 @@ end
 
 function TyGearPlaceFakeLootRollFrame(frame)
 	if not frame then return end
-	frame:ClearAllPoints()
-	-- Parent to UIParent only. Anchoring through GroupLootContainer while it is
-	-- hidden under gamepad UI can leave the toast off-screen.
-	frame:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 220)
+	-- Keep a user-dragged position for the session; only reset when unset.
+	if not frame.tyGearUserMoved then
+		frame:ClearAllPoints()
+		frame:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 220)
+	end
 	if frame.SetFrameStrata then frame:SetFrameStrata("DIALOG") end
 	if frame.SetFrameLevel then frame:SetFrameLevel(200) end
 	if frame.SetToplevel then frame:SetToplevel(true) end
 	if frame.SetAlpha then frame:SetAlpha(1) end
 	if frame.EnableMouse then frame:EnableMouse(true) end
+	if frame.SetMovable then frame:SetMovable(true) end
+	if frame.SetClampedToScreen then frame:SetClampedToScreen(true) end
 end
 
 function TyGearUnplaceFakeLootRollFrame(frame)
