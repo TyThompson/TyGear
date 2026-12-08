@@ -83,4 +83,12 @@ eq(env.TyGearFooterIncludesBinding({ PAD4 = { binding } }, "PAD4", binding), tru
 eq(env.TyGearFooterIncludesBinding({ PAD4 = { binding } }, "PAD4", {}), false, "a binding added later is not in the footer yet")
 eq(env.TyGearFooterIncludesBinding(nil, "PAD4", binding), false, "a footer that has not finalized has no key map")
 
+local listActions = source:match("function TyGearInstallGamepadListActions%(footer%)(.-)\nfunction TyGear")
+assert(listActions, "list action installer missing")
+assert(not listActions:find(":Finalize%("), "list actions must not rebuild a gamepad footer")
+assert(not listActions:find("AddPromptedBinding"), "list actions must not register a new binding")
+assert(not source:find("CreateMoreActionsPromptedBinding%("), "a new More actions binding taints the shared binding set")
+assert(not source:find(":Finalize%("), "addon code must not rebuild a prompted footer")
+assert(not source:find("AddPromptedBinding%("), "addon code must not register a prompted binding")
+
 print("gamepad focus tests passed")
