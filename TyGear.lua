@@ -12363,11 +12363,10 @@ function TyGearHandleLootRollCallback(link, lootRollID)
 		end
 end
 
--- The toast is Forever's GroupLootFrame template, parented to UIParent.
--- Showing the live gamepad loot frame from a slash command runs
--- FrameControlsManager:FrameShown in addon code and taints its frame list.
--- The next time chat takes gamepad focus, that tainted list reaches
--- SetPreferredGamepadInteractTarget and the client blocks it.
+-- Use Forever's MKBGroupLootFrameTemplate (same toast GroupLootFrame1-4 use).
+-- Do not show GamepadGroupLootRollFrame from a slash command: its OnShow runs
+-- FrameControlsManager:FrameShown in addon code and taints that list, so the
+-- next chat focus hits SetPreferredGamepadInteractTarget and the client blocks it.
 function TyGearFakeLootRollButtonClicked(rollType)
 	local frame = TyGearFakeLootFrame
 	local rollID = frame and frame.rollID
@@ -12413,20 +12412,38 @@ function TyGearFakeLootRollFindButton(frame, key)
 	end
 end
 
-function TyGearCreateFakeLootRollButton(parent, key, rollType, textureName, x, tooltipText)
-	local button = CreateFrame("Button", nil, parent)
-	button:SetSize(32, 32)
-	button:SetPoint("TOPRIGHT", parent, "TOPRIGHT", x, -10)
-	local normal = "Interface\\Buttons\\"..textureName.."-Up"
-	local pushed = "Interface\\Buttons\\"..textureName.."-Down"
-	local highlight = "Interface\\Buttons\\"..textureName.."-Highlight"
+function TyGearSetFakeLootRollButtonAtlas(button, atlasBase)
+	if type(button) ~= "table" or not atlasBase or not button.SetNormalTexture then return end
+	local function atlasTexture(layer)
+		local texture = button:CreateTexture(nil, layer or "ARTWORK")
+		texture:SetAllPoints()
+		return texture
+	end
+	local normal = atlasTexture("ARTWORK")
+	normal:SetAtlas(atlasBase.."-up")
 	button:SetNormalTexture(normal)
+	local pushed = atlasTexture("ARTWORK")
+	pushed:SetAtlas(atlasBase.."-down")
 	button:SetPushedTexture(pushed)
-	local highlightTex = button:CreateTexture(nil, "HIGHLIGHT")
-	highlightTex:SetAllPoints()
-	highlightTex:SetTexture(highlight)
-	highlightTex:SetBlendMode("ADD")
+	local highlight = atlasTexture("HIGHLIGHT")
+	highlight:SetAtlas(atlasBase.."-highlight")
+	highlight:SetBlendMode("ADD")
+	button:SetHighlightTexture(highlight)
+end
+
+function TyGearCreateFakeLootRollButton(parent, key, rollType, atlasBase, tooltipText)
+	local button
+	if CreateFrame then
+		local ok, created = pcall(CreateFrame, "Button", nil, parent, "LootRollButtonTemplate")
+		if ok then button = created end
+	end
+	if not button then
+		button = CreateFrame("Button", nil, parent)
+		button:SetSize(32, 32)
+	end
+	if button.SetID then button:SetID(rollType) end
 	button.tooltipText = tooltipText
+	TyGearSetFakeLootRollButtonAtlas(button, atlasBase)
 	parent[key] = button
 	TyGearBindFakeLootRollButton(button, rollType, tooltipText)
 	return button
@@ -12442,7 +12459,9 @@ function TyGearApplyFakeLootRollQuality(frame, quality)
 		color = ITEM_QUALITY_COLORS[quality]
 	end
 	if color then
-		if frame.Name and frame.Name.SetTextColor then
+		if frame.Name and frame.Name.SetVertexColor then
+			frame.Name:SetVertexColor(color.r, color.g, color.b)
+		elseif frame.Name and frame.Name.SetTextColor then
 			frame.Name:SetTextColor(color.r, color.g, color.b)
 		end
 		if frame.Border and frame.Border.SetVertexColor then
@@ -12460,6 +12479,7 @@ function TyGearApplyFakeLootRollQuality(frame, quality)
 	end
 end
 
+-- Matches Forever's MKBGroupLootFrameTemplate when that template is unavailable.
 function TyGearBuildFakeLootRollFrame()
 	local frame = CreateFrame("Frame", "TyGearFakeLootFrame", UIParent)
 	frame:SetSize(277, 67)
@@ -12479,6 +12499,7 @@ function TyGearBuildFakeLootRollFrame()
 	name:SetPoint("TOPLEFT", background, "TOPLEFT", 60, -15)
 	name:SetJustifyH("LEFT")
 	name:SetJustifyV("MIDDLE")
+	name:SetText("Item Name")
 	frame.Name = name
 	local iconButton = CreateFrame("Button", nil, frame)
 	iconButton:SetSize(34, 34)
@@ -12502,7 +12523,7 @@ function TyGearBuildFakeLootRollFrame()
 	frame.IconFrame = iconButton
 	local timer = CreateFrame("StatusBar", nil, frame)
 	timer:SetSize(190, 8)
-	timer:SetPoint("BOTTOMLEFT", 3, 2)
+	timer:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 3, 2)
 	timer:SetStatusBarTexture("Interface\\PaperDollInfoFrame\\UI-Character-Skills-Bar")
 	timer:SetStatusBarColor(1, 1, 0)
 	timer:SetMinMaxValues(0, 60000)
@@ -12514,25 +12535,30 @@ function TyGearBuildFakeLootRollFrame()
 		timerBG:SetTexture(0, 0, 0, 1)
 	end
 	frame.Timer = timer
-	frame.LootButtonContainer = frame
-	TyGearCreateFakeLootRollButton(frame, "PassButton", 0, "UI-GroupLoot-Pass", -8, PASS or "Pass")
-	TyGearCreateFakeLootRollButton(frame, "GreedButton", 2, "UI-GroupLoot-Coin", -42, GREED or "Greed")
-	TyGearCreateFakeLootRollButton(frame, "NeedButton", 1, "UI-GroupLoot-Dice", -76, NEED or "Need")
+	TyGearAttachMKBLootButtons(frame)
 	return frame
 end
 
 function TyGearTryCreateFakeLootRollTemplate()
 	if not CreateFrame then return end
-	local templates = { "GroupLootFrameTemplate", "GroupLootFrameBaseTemplate" }
-	local kinds = { "Frame", "Button" }
+	-- Forever's keyboard toast. BaseTemplate alone has no Need/Greed/Pass row.
+	local templates = {
+		"MKBGroupLootFrameTemplate",
+		"GroupLootFrameTemplate",
+		"GroupLootFrameBaseTemplate",
+	}
 	for _, template in ipairs(templates) do
-		for _, kind in ipairs(kinds) do
-			local ok, frame = pcall(CreateFrame, kind, nil, UIParent, template)
-			if ok and type(frame) == "table" then
-				return frame
-			end
+		local ok, frame = pcall(CreateFrame, "Frame", "TyGearFakeLootFrame", UIParent, template)
+		if ok and type(frame) == "table" then
+			return frame, template
 		end
 	end
+end
+
+function TyGearFakeLootRollHasBlizzardButtons(frame)
+	return TyGearFakeLootRollFindButton(frame, "NeedButton")
+		and TyGearFakeLootRollFindButton(frame, "GreedButton")
+		and TyGearFakeLootRollFindButton(frame, "PassButton")
 end
 
 function TyGearPrepareFakeLootRollFrame(frame)
@@ -12553,7 +12579,8 @@ function TyGearPrepareFakeLootRollFrame(frame)
 		end
 		local left = TyGearGetLootRollTimeLeftSafe(rollID) or 0
 		if self.Timer and self.Timer.SetValue then
-			self.Timer:SetMinMaxValues(0, fake.duration and (fake.duration * 1000) or (TyGearFakeLootRollDuration or 60) * 1000)
+			local maxValue = fake.duration and (fake.duration * 1000) or ((TyGearFakeLootRollDuration or 60) * 1000)
+			self.Timer:SetMinMaxValues(0, maxValue)
 			self.Timer:SetValue(left)
 		end
 		if left <= 0 then
@@ -12563,11 +12590,13 @@ function TyGearPrepareFakeLootRollFrame(frame)
 	frame.skipGamepadAutoFocus = true
 	local icon = frame.IconFrame
 	if icon and icon.SetScript then
+		icon.hasItem = 1
 		icon:SetScript("OnUpdate", function(self)
 			if not (GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self)) then return end
 			if not frame.tyGearLink then return end
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 			GameTooltip:SetHyperlink(frame.tyGearLink)
+			if CursorOnUpdate then CursorOnUpdate(self) end
 		end)
 		icon:SetScript("OnEnter", function(self)
 			if not frame.tyGearLink or not GameTooltip then return end
@@ -12585,39 +12614,91 @@ function TyGearPrepareFakeLootRollFrame(frame)
 			end
 		end)
 	end
-	if not TyGearFakeLootRollFindButton(frame, "NeedButton") then
-		frame.LootButtonContainer = frame.LootButtonContainer or frame
-		TyGearCreateFakeLootRollButton(frame, "PassButton", 0, "UI-GroupLoot-Pass", -8, PASS or "Pass")
-		TyGearCreateFakeLootRollButton(frame, "GreedButton", 2, "UI-GroupLoot-Coin", -42, GREED or "Greed")
-		TyGearCreateFakeLootRollButton(frame, "NeedButton", 1, "UI-GroupLoot-Dice", -76, NEED or "Need")
-	else
-		TyGearBindFakeLootRollButton(TyGearFakeLootRollFindButton(frame, "NeedButton"), 1, NEED or "Need")
-		TyGearBindFakeLootRollButton(TyGearFakeLootRollFindButton(frame, "GreedButton"), 2, GREED or "Greed")
-		TyGearBindFakeLootRollButton(TyGearFakeLootRollFindButton(frame, "PassButton"), 0, PASS or "Pass")
-		local disenchant = TyGearFakeLootRollFindButton(frame, "DisenchantButton")
-		if disenchant and disenchant.Hide then disenchant:Hide() end
-		local transmog = TyGearFakeLootRollFindButton(frame, "TransmogButton")
-		if transmog and transmog.Hide then transmog:Hide() end
-		local greed = TyGearFakeLootRollFindButton(frame, "GreedButton")
-		if greed and greed.Show then greed:Show() end
-		if GroupLootFrame_EnableLootButton then
-			local need = TyGearFakeLootRollFindButton(frame, "NeedButton")
-			if need then pcall(GroupLootFrame_EnableLootButton, need) end
-			if greed then pcall(GroupLootFrame_EnableLootButton, greed) end
-		end
+	if not TyGearFakeLootRollHasBlizzardButtons(frame) then
+		-- BaseTemplate has the toast art; add Forever's MKB Need/Greed/Pass row.
+		TyGearAttachMKBLootButtons(frame)
+	end
+	TyGearBindFakeLootRollButton(TyGearFakeLootRollFindButton(frame, "NeedButton"), 1, NEED or "Need")
+	TyGearBindFakeLootRollButton(TyGearFakeLootRollFindButton(frame, "GreedButton"), 2, GREED or "Greed")
+	TyGearBindFakeLootRollButton(TyGearFakeLootRollFindButton(frame, "PassButton"), 0, PASS or "Pass")
+	local transmog = TyGearFakeLootRollFindButton(frame, "TransmogButton")
+	if transmog and transmog.Hide then transmog:Hide() end
+	local greed = TyGearFakeLootRollFindButton(frame, "GreedButton")
+	if greed and greed.Show then greed:Show() end
+	if GroupLootFrame_EnableLootButton then
+		local need = TyGearFakeLootRollFindButton(frame, "NeedButton")
+		if need then pcall(GroupLootFrame_EnableLootButton, need) end
+		if greed then pcall(GroupLootFrame_EnableLootButton, greed) end
 	end
 	frame:SetFrameStrata("DIALOG")
-	frame:ClearAllPoints()
-	frame:SetPoint("TOP", UIParent, "TOP", 0, -140)
+	if frame.SetToplevel then frame:SetToplevel(true) end
 	frame:Hide()
 	return frame
 end
 
+-- Forever MKBGroupLootFrameTemplate button row (exact anchors + atlases).
+function TyGearAttachMKBLootButtons(frame)
+	if type(frame) ~= "table" or not frame.Name or not frame.Background then return end
+	if TyGearFakeLootRollHasBlizzardButtons(frame) then return end
+	local container = CreateFrame("Frame", nil, frame)
+	container:SetPoint("LEFT", frame.Name, "RIGHT", 3, 0)
+	container:SetPoint("TOP", frame, "TOP")
+	container:SetPoint("BOTTOMRIGHT", frame.Background, "BOTTOMRIGHT")
+	frame.LootButtonContainer = container
+	local need = TyGearCreateFakeLootRollButton(container, "NeedButton", 1, "lootroll-toast-icon-need", NEED or "Need")
+	need:ClearAllPoints()
+	need:SetPoint("TOPLEFT", container, "TOPLEFT", 14, -7)
+	local pass = TyGearCreateFakeLootRollButton(container, "PassButton", 0, "lootroll-toast-icon-pass", PASS or "Pass")
+	pass:ClearAllPoints()
+	pass:SetPoint("LEFT", need, "RIGHT", 6, 2)
+	local greed = TyGearCreateFakeLootRollButton(container, "GreedButton", 2, "lootroll-toast-icon-greed", GREED or "Greed")
+	greed:ClearAllPoints()
+	greed:SetPoint("TOP", need, "BOTTOM", 0, 5)
+	local transmog = TyGearCreateFakeLootRollButton(container, "TransmogButton", 4, "lootroll-toast-icon-transmog", TRANSMOGRIFICATION or "Transmog")
+	transmog:ClearAllPoints()
+	transmog:SetPoint("CENTER", greed, "CENTER")
+	transmog:Hide()
+end
+
 function TyGearEnsureFakeLootRollFrame()
 	if TyGearFakeLootFrame then return TyGearFakeLootFrame end
-	local frame = TyGearTryCreateFakeLootRollTemplate() or TyGearBuildFakeLootRollFrame()
-	TyGearFakeLootFrame = TyGearPrepareFakeLootRollFrame(frame)
-	return TyGearFakeLootFrame
+	local frame = TyGearTryCreateFakeLootRollTemplate()
+	frame = TyGearPrepareFakeLootRollFrame(frame or TyGearBuildFakeLootRollFrame())
+	TyGearFakeLootFrame = frame
+	return frame
+end
+
+function TyGearPlaceFakeLootRollFrame(frame)
+	if not frame then return end
+	frame.tyGearInLootContainer = nil
+	-- Same stack as real keyboard group-loot toasts when the container is free.
+	local gamepadUI = TyGearGamepadUIEnabled and TyGearGamepadUIEnabled()
+	if (not gamepadUI)
+	and GroupLootContainer
+	and GroupLootContainer_AddFrame
+	and GroupLootContainer_RemoveFrame then
+		frame:ClearAllPoints()
+		GroupLootContainer_AddFrame(GroupLootContainer, frame)
+		frame.tyGearInLootContainer = true
+		return
+	end
+	frame:ClearAllPoints()
+	if GroupLootContainer then
+		local reserved = GroupLootContainer.reservedSize or 100
+		frame:SetPoint("CENTER", GroupLootContainer, "BOTTOM", 0, reserved * 0.5)
+	else
+		frame:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 160)
+	end
+end
+
+function TyGearUnplaceFakeLootRollFrame(frame)
+	if not frame then return end
+	if frame.tyGearInLootContainer and GroupLootContainer_RemoveFrame and GroupLootContainer then
+		pcall(GroupLootContainer_RemoveFrame, GroupLootContainer, frame)
+		frame.tyGearInLootContainer = nil
+		return
+	end
+	frame:Hide()
 end
 
 function TyGearCloseFakeLootRoll(rollID, reason)
@@ -12645,7 +12726,7 @@ function TyGearCloseFakeLootRoll(rollID, reason)
 			frame.tyGearLink = nil
 			frame.tyGearItemID = nil
 			frame.tyGearItemName = nil
-			frame:Hide()
+			TyGearUnplaceFakeLootRollFrame(frame)
 		end
 	end
 
@@ -12689,12 +12770,21 @@ function TyGearShowFakeLootRoll(rollID, fake)
 	end
 	TyGearApplyFakeLootRollQuality(frame, fake.quality)
 	if frame.Timer then
+		frame.Timer:SetFrameLevel(math.max(1, (frame:GetFrameLevel() or 1) - 1))
 		frame.Timer:SetMinMaxValues(0, duration * 1000)
 		frame.Timer:SetValue(duration * 1000)
 	end
 	frame.canNeed = true
 	frame.canGreed = true
-	frame:Show()
+	frame.canTransmog = nil
+	local transmog = TyGearFakeLootRollFindButton(frame, "TransmogButton")
+	if transmog and transmog.Hide then transmog:Hide() end
+	local greed = TyGearFakeLootRollFindButton(frame, "GreedButton")
+	if greed and greed.Show then greed:Show() end
+	TyGearPlaceFakeLootRollFrame(frame)
+	if not frame:IsShown() then
+		frame:Show()
+	end
 end
 
 function TyGearStartFakeDrop(itemID)
