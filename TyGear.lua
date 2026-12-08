@@ -2650,7 +2650,7 @@ function TyGearIsMoreActionsBinding(binding)
 		and type(binding.AddMoreActionsEntry) == "function"
 end
 
--- True when Finalize has already put this binding on its key. A miss means Y is not bound yet.
+-- True when this binding is already listed for the key.
 function TyGearFooterIncludesBinding(byKey, key, binding)
 	if type(byKey) ~= "table" or key == nil then return false end
 	local list = byKey[key]
@@ -19043,9 +19043,10 @@ function TyGearMain()
 end
 
 -- Gamepad More actions entries and options-page scrolling.
--- Bags and the character sheet already bind Y to More actions. A loot roll and
--- a merchant leave Y free, so a More actions binding is added there. The
--- character sheet stores that footer on leftFooter and rightFooter.
+-- Bags and the character sheet already bind Y to More actions. Entries are
+-- added to that menu only. The character sheet stores the footer on leftFooter
+-- and rightFooter. Do not rebuild a footer from here: that uncaches the shared
+-- gamepad binding set, and the next chat focus calls SetPreferredGamepadInteractTarget.
 function TyGearFocusedItemID()
 	local ok, itemID = pcall(TyGearGetHoveredItem)
 	if ok then return itemID end
@@ -19095,57 +19096,13 @@ function TyGearInstallGamepadListActions(footer)
 			TyGearAddListMoreActions(binding)
 		end
 	end
-	if type(footer.Finalize) ~= "function" or footer.tyGearMoreActionsFinalized then return end
-	-- Finalize records which keys open a menu. A binding added after that, or a
-	-- footer finalized while its More actions list was still empty, never binds Y.
-	local needsRebuild = false
-	for _, binding in ipairs(footer.promptedBindings) do
-		if binding.tyGearListActions and type(binding.GetKeyForIndex) == "function" then
-			local ok, key = pcall(binding.GetKeyForIndex, binding, 1)
-			if ok and not TyGearFooterIncludesBinding(footer.promptedBindingsByKey, key, binding) then
-				needsRebuild = true
-				break
-			end
-		end
-	end
-	if needsRebuild then
-		footer.tyGearMoreActionsFinalized = true
-		footer:Finalize()
-	end
-end
-
-function TyGearFooterHasMoreActions(footer)
-	if type(footer) ~= "table" or type(footer.promptedBindings) ~= "table" then return false end
-	for _, binding in ipairs(footer.promptedBindings) do
-		if TyGearIsMoreActionsBinding(binding) then return true end
-	end
-	return false
-end
-
--- Bags already have a Y menu. Loot rolls and merchants do not, so Y did nothing there.
-function TyGearEnsureGamepadMoreActions(footer)
-	if type(footer) ~= "table" then return end
-	if (not TyGearFooterHasMoreActions(footer)) and (not footer.tyGearMoreActionsOwned) and type(footer.AddPromptedBinding) == "function" then
-		if not (GamepadSharedUtility and GamepadSharedUtility.CreateMoreActionsPromptedBinding) then return end
-		local more = GamepadSharedUtility.CreateMoreActionsPromptedBinding(GAMEPAD_FACE_TOP or "PAD4")
-		if not TyGearIsMoreActionsBinding(more) then return end
-		footer.tyGearMoreActionsOwned = true
-		if more.SetVisibilityType and PromptedBindingMixin and PromptedBindingMixin.VISIBILITY_TYPE then
-			more:SetVisibilityType(PromptedBindingMixin.VISIBILITY_TYPE.ONLY_IF_USABLE)
-		end
-		if more.AddCondition then
-			more:AddCondition(function()
-				return TyGearFocusedItemID() ~= nil
-			end)
-		end
-		footer:AddPromptedBinding(more)
-	end
-	TyGearInstallGamepadListActions(footer)
 end
 
 function TyGearInstallLootRollGamepad(rollFrame)
 	if not TyGearIsUIObject(rollFrame) then return end
-	TyGearEnsureGamepadMoreActions(rollFrame.gamepadFooter)
+	-- A loot roll has no More actions binding. Adding one and rebuilding the
+	-- footer writes the shared binding set from addon code.
+	TyGearInstallGamepadListActions(rollFrame.gamepadFooter)
 end
 
 function TyGearMarkOptionsGamepadFocus(frame, depth, seen)
@@ -19224,9 +19181,9 @@ function TyGearSetupGamepad()
 	for _, footer in ipairs(footers) do
 		TyGearInstallGamepadListActions(footer)
 	end
-	-- Y is unused here. Bags and the character sheet already have a More actions binding.
+	-- A merchant has no More actions binding. Only extend one the game already made.
 	if MerchantFrame then
-		TyGearEnsureGamepadMoreActions(MerchantFrame.footer)
+		TyGearInstallGamepadListActions(MerchantFrame.footer)
 	end
 
 	TyGearHookGamepadMethod(ContainerFrameCombinedBagsMixin, "SetupGamepad", function(self)
@@ -19253,7 +19210,7 @@ function TyGearSetupGamepad()
 	if type(MerchantFrame_SetupGamepad) == "function" and hooksecurefunc and not TyGearGamepadHookedMerchant then
 		TyGearGamepadHookedMerchant = true
 		hooksecurefunc("MerchantFrame_SetupGamepad", function(self)
-			TyGearEnsureGamepadMoreActions(self.footer)
+			TyGearInstallGamepadListActions(self.footer)
 		end)
 	end
 	for _, name in ipairs({ "GroupLootFrame", "GroupLootFrame1", "GroupLootFrame2", "GroupLootFrame3", "GroupLootFrame4" }) do
