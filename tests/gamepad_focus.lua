@@ -93,5 +93,6 @@ assert(not source:find("AddPromptedBinding%("), "addon code must not register a 
 assert(not source:find("SetupGamepad\""), "hooking SetupGamepad taints the interface transition registry")
 assert(not source:find("MerchantFrame_SetupGamepad"), "hooking merchant setup taints the interface transition registry")
 assert(not source:find("GamepadGroupLootFrame_SetupGamepad"), "hooking loot setup taints the interface transition registry")
+assert(not source:find("SetScrollFrameForFrame"), "setting the smart-nav scroll frame taints bag close")
 
 print("gamepad focus tests passed")
