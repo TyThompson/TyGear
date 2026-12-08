@@ -10815,8 +10815,8 @@ end
 pcall(optionsMenu.RegisterEvent,optionsMenu,"PLAYER_ENTERING_WORLD")
 optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 	if event == "PLAYER_ENTERING_WORLD" then
-		-- Character sheet footers are created after the UI addon finishes loading.
-		if TyGearSetupGamepad then TyGearSetupGamepad() end
+		-- After this event's settings callback. Setup on the event itself taints chat focus.
+		if TyGearScheduleGamepadSetup then TyGearScheduleGamepadSetup() end
 		TyGearRefreshReagentBagSlot()
 
 		--default values for variables saved between sessions
@@ -11829,7 +11829,6 @@ TyGearFrame:SetScript("OnEvent", function (this, event, arg1, arg2, arg3, arg4, 
 			TyGearStartSellingGreys()
 		end
 	elseif event == "ADDON_LOADED" then
-		if TyGearSetupGamepad then TyGearSetupGamepad() end
 		if ((arg1 == "Baganator") or (arg1 == "Bagnon")) and TyGearDB then
 			TyGearSetupVendorJunkIntegrations()
 		end
@@ -19045,8 +19044,9 @@ end
 -- Gamepad More actions entries and options-page scrolling.
 -- Bags and the character sheet already bind Y to More actions. Entries are
 -- added to that menu only. The character sheet stores the footer on leftFooter
--- and rightFooter. Do not rebuild a footer from here: that uncaches the shared
--- gamepad binding set, and the next chat focus calls SetPreferredGamepadInteractTarget.
+-- and rightFooter. Do not rebuild a footer, and do not hook SetupGamepad:
+-- either one taints the gamepad binding tables, and the next chat focus calls
+-- SetPreferredGamepadInteractTarget.
 function TyGearFocusedItemID()
 	local ok, itemID = pcall(TyGearGetHoveredItem)
 	if ok then return itemID end
@@ -19150,15 +19150,6 @@ function TyGearBindOptionsScrollToGamepad(scrollFrame)
 	end
 end
 
-function TyGearHookGamepadMethod(owner, methodName, callback)
-	if type(owner) ~= "table" or type(owner[methodName]) ~= "function" or not hooksecurefunc then return end
-	if not TyGearGamepadHooked then TyGearGamepadHooked = {} end
-	local key = tostring(owner)..":"..methodName
-	if TyGearGamepadHooked[key] then return end
-	TyGearGamepadHooked[key] = true
-	hooksecurefunc(owner, methodName, callback)
-end
-
 function TyGearSetupGamepad()
 	if not IS_WOW_FOREVER then return end
 	local footers = {}
@@ -19186,44 +19177,11 @@ function TyGearSetupGamepad()
 		TyGearInstallGamepadListActions(MerchantFrame.footer)
 	end
 
-	TyGearHookGamepadMethod(ContainerFrameCombinedBagsMixin, "SetupGamepad", function(self)
-		TyGearInstallGamepadListActions(self.gamepadFooter)
-	end)
-	TyGearHookGamepadMethod(ContainerFrameCombinedBags, "SetupGamepad", function(self)
-		TyGearInstallGamepadListActions(self.gamepadFooter)
-	end)
-	local function installCharacterFooters(self)
-		local function install()
-			if not TyGearIsUIObject(self) then return end
-			TyGearInstallGamepadListActions(self.gamepadFooter)
-			TyGearInstallGamepadListActions(self.leftFooter)
-			TyGearInstallGamepadListActions(self.rightFooter)
-		end
-		install()
-		-- leftFooter and rightFooter are created when the UI panel addon finishes loading.
-		if C_Timer and C_Timer.After then
-			C_Timer.After(0, install)
-		end
-	end
-	TyGearHookGamepadMethod(CharacterFrameMixin, "SetupGamepad", installCharacterFooters)
-	TyGearHookGamepadMethod(CharacterFrame, "SetupGamepad", installCharacterFooters)
-	if type(MerchantFrame_SetupGamepad) == "function" and hooksecurefunc and not TyGearGamepadHookedMerchant then
-		TyGearGamepadHookedMerchant = true
-		hooksecurefunc("MerchantFrame_SetupGamepad", function(self)
-			TyGearInstallGamepadListActions(self.footer)
-		end)
-	end
 	for _, name in ipairs({ "GroupLootFrame", "GroupLootFrame1", "GroupLootFrame2", "GroupLootFrame3", "GroupLootFrame4" }) do
 		local rollFrame = _G[name]
 		if TyGearIsUIObject(rollFrame) and type(rollFrame.gamepadFooter) == "table" then
 			TyGearInstallLootRollGamepad(rollFrame)
 		end
-	end
-	if type(GamepadGroupLootFrame_SetupGamepad) == "function" and hooksecurefunc and not TyGearGamepadHookedLoot then
-		TyGearGamepadHookedLoot = true
-		hooksecurefunc("GamepadGroupLootFrame_SetupGamepad", function(self)
-			TyGearInstallLootRollGamepad(self)
-		end)
 	end
 
 	if EventRegistry and EventRegistry.RegisterCallback and not TyGearGamepadItemButtonCallback then
@@ -19252,4 +19210,13 @@ function TyGearSetupGamepad()
 	end
 end
 
-TyGearSetupGamepad()
+-- Retries cover footers created when the UI panel addon finishes loading.
+-- The calls stay off PLAYER_ENTERING_WORLD so they are not inside settings load.
+function TyGearScheduleGamepadSetup()
+	if not IS_WOW_FOREVER or TyGearGamepadSetupScheduled then return end
+	TyGearGamepadSetupScheduled = true
+	if not (C_Timer and C_Timer.After) then return end
+	C_Timer.After(0, TyGearSetupGamepad)
+	C_Timer.After(1, TyGearSetupGamepad)
+	C_Timer.After(5, TyGearSetupGamepad)
+end

@@ -90,5 +90,8 @@ assert(not listActions:find("AddPromptedBinding"), "list actions must not regist
 assert(not source:find("CreateMoreActionsPromptedBinding%("), "a new More actions binding taints the shared binding set")
 assert(not source:find(":Finalize%("), "addon code must not rebuild a prompted footer")
 assert(not source:find("AddPromptedBinding%("), "addon code must not register a prompted binding")
+assert(not source:find("SetupGamepad\""), "hooking SetupGamepad taints the interface transition registry")
+assert(not source:find("MerchantFrame_SetupGamepad"), "hooking merchant setup taints the interface transition registry")
+assert(not source:find("GamepadGroupLootFrame_SetupGamepad"), "hooking loot setup taints the interface transition registry")
 
 print("gamepad focus tests passed")
