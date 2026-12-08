@@ -12636,26 +12636,26 @@ function TyGearPrepareFakeLootRollFrame(frame)
 	if frame.UnregisterAllEvents then
 		frame:UnregisterAllEvents()
 	end
-	-- Replace the template scripts. The Blizzard OnHide calls
-	-- FrameControlsManager:FrameHidden while gamepad UI is on.
-	frame:SetScript("OnShow", nil)
-	frame:SetScript("OnHide", nil)
+	-- Blizzard's GroupLootFrame_OnShow calls GetLootRollItemInfo(rollID). Fake
+	-- (negative) IDs return no name, so SetupItemDisplay fails and
+	-- GroupLootContainer_RemoveFrame hides the toast immediately. Keep our own
+	-- scripts and never re-enter that path.
+	-- OnHide must also stay clear: it calls FrameControlsManager:FrameHidden.
+	frame:SetScript("OnShow", function() end)
+	frame:SetScript("OnHide", function() end)
 	frame:SetScript("OnEvent", nil)
 	frame:SetScript("OnUpdate", function(self)
 		local rollID = self.rollID
 		local fake = rollID and TyGearGetFakeLootRoll(rollID)
 		if not fake then
-			self:Hide()
 			return
 		end
 		local left = TyGearGetLootRollTimeLeftSafe(rollID) or 0
 		if self.Timer and self.Timer.SetValue then
 			local maxValue = fake.duration and (fake.duration * 1000) or ((TyGearFakeLootRollDuration or 60) * 1000)
 			self.Timer:SetMinMaxValues(0, maxValue)
+			-- Keep the toast up for inspection even after the bar empties.
 			self.Timer:SetValue(left)
-		end
-		if left <= 0 then
-			TyGearCloseFakeLootRoll(rollID, "timer expired")
 		end
 	end)
 	frame.skipGamepadAutoFocus = true
@@ -12741,18 +12741,8 @@ end
 
 function TyGearPlaceFakeLootRollFrame(frame)
 	if not frame then return end
-	frame.tyGearInLootContainer = nil
-	-- Same stack as real keyboard group-loot toasts when the container is free.
-	local gamepadUI = TyGearGamepadUIEnabled and TyGearGamepadUIEnabled()
-	if (not gamepadUI)
-	and GroupLootContainer
-	and GroupLootContainer_AddFrame
-	and GroupLootContainer_RemoveFrame then
-		frame:ClearAllPoints()
-		GroupLootContainer_AddFrame(GroupLootContainer, frame)
-		frame.tyGearInLootContainer = true
-		return
-	end
+	-- Do not call GroupLootContainer_AddFrame. Blizzard's OnShow path removes any
+	-- frame whose rollID fails GetLootRollItemInfo, which every fake id does.
 	frame:ClearAllPoints()
 	if GroupLootContainer then
 		local reserved = GroupLootContainer.reservedSize or 100
@@ -12760,15 +12750,12 @@ function TyGearPlaceFakeLootRollFrame(frame)
 	else
 		frame:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 160)
 	end
+	if frame.SetFrameStrata then frame:SetFrameStrata("DIALOG") end
+	if frame.SetToplevel then frame:SetToplevel(true) end
 end
 
 function TyGearUnplaceFakeLootRollFrame(frame)
 	if not frame then return end
-	if frame.tyGearInLootContainer and GroupLootContainer_RemoveFrame and GroupLootContainer then
-		pcall(GroupLootContainer_RemoveFrame, GroupLootContainer, frame)
-		frame.tyGearInLootContainer = nil
-		return
-	end
 	frame:Hide()
 end
 
@@ -12812,7 +12799,7 @@ function TyGearCloseFakeLootRoll(rollID, reason)
 	end
 
 	if reason then
-		TyGearPrint("TyGear: Fake drop closed ("..reason..").", 2)
+		TyGearPrint("TyGear: Fake drop closed ("..reason..").", 1)
 	end
 end
 
@@ -12892,7 +12879,7 @@ function TyGearStartFakeDrop(itemID)
 			endsAt = GetTime() + duration,
 		})
 		TyGearShowFakeLootRoll(rollID, fake)
-		TyGearPrint("TyGear: Simulating group drop of "..(link or name).." (fake roll "..tostring(rollID).."). TyGear will not call RollOnLoot.", 1)
+		TyGearPrint("TyGear: Simulating group drop of "..(link or name).." (fake roll "..tostring(rollID).."). Toast stays open until you Need/Greed/Pass or /tg fakedrop clear.", 1)
 		TyGearHandleLootRoll(link, rollID)
 	end
 
@@ -12927,7 +12914,7 @@ function TyGearHandleFakeDropCommand(param2, param3)
 	arg = string.gsub(arg, "^%s*(.-)%s*$", "%1")
 	local lower = string.lower(arg)
 	if lower == "" or lower == "help" then
-		TyGearPrint("TyGear: Usage: /tg fakedrop <itemID> — simulate a group loot roll for that item. /tg fakedrop clear — dismiss the fake roll UI.", 0)
+		TyGearPrint("TyGear: Usage: /tg fakedrop <itemID> — simulate a group loot roll (stays open to inspect). /tg fakedrop clear — dismiss it.", 0)
 		return
 	end
 	if lower == "clear" or lower == "close" or lower == "cancel" or lower == "stop" then
