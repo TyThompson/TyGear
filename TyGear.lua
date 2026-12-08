@@ -13296,6 +13296,8 @@ function TyGearUpdateBestItems(skipBagScan)
 	if TyGearQueueUpgradeRefresh then TyGearQueueUpgradeRefresh() end
 end
 
+-- Old StaticPopup id. Forever's gamepad UI runs SetPreferredGamepadInteractTarget
+-- while closing addon StaticPopups, which raises ADDON_ACTION_FORBIDDEN on TyGear.
 TyGearCraftedPopup = "TYGEAR_CRAFTED_GEAR"
 
 function TyGearClearConfirmedCraftedEquip(batch)
@@ -13333,16 +13335,103 @@ function TyGearUpgradeAnnouncementIsQuiet(info, other)
 	return one(info)
 end
 
+function TyGearAcceptCraftedGearPrompt()
+	local pending = TyGearCraftedGearPromptPiece
+	TyGearCraftedGearPromptPiece = nil
+	TyGearCraftedGearPromptItemID = nil
+	if not pending or not pending.info then return end
+	local pendingID = TyGearCraftedGearItemID(pending.info)
+	if pendingID then TyGearCraftedGearAnnounced[pendingID] = nil end
+	TyGearAllowCraftedGearEquip(pending.info)
+	if TyGearQueueScan then TyGearQueueScan() end
+end
+
+function TyGearCancelCraftedGearPrompt()
+	local pending = TyGearCraftedGearPromptPiece
+	if not pending or not pending.info then return end
+	TyGearCraftedGearPromptPiece = nil
+	TyGearCraftedGearPromptItemID = nil
+	TyGearRememberCraftedGearLeftInBags(pending.info)
+	local pendingLink = pending.info.link or pending.info.name or "That item"
+	local safeLink = string.gsub(pendingLink, "%%", "%%%%")
+	TyGearPrint("TyGear: "..L["%s will stay in your bags until you log in again."]:format(safeLink), 1)
+end
+
+function TyGearCraftedGearPromptIsShown()
+	return TyGearCraftedPromptFrame and TyGearCraftedPromptFrame:IsShown() and true or false
+end
+
+function TyGearEnsureCraftedGearPromptFrame()
+	if TyGearCraftedPromptFrame then return TyGearCraftedPromptFrame end
+
+	local frame = CreateFrame("Frame", "TyGearCraftedPromptFrame", UIParent, "BackdropTemplate")
+	frame:SetSize(420, 140)
+	frame:SetPoint("CENTER")
+	frame:SetFrameStrata("DIALOG")
+	frame:SetToplevel(true)
+	frame:SetBackdrop({
+		bgFile = "Interface/DialogFrame/UI-DialogBox-Background",
+		edgeFile = "Interface/DialogFrame/UI-DialogBox-Border",
+		tile = true, tileSize = 32, edgeSize = 32,
+		insets = { left = 11, right = 12, top = 12, bottom = 11 },
+	})
+	frame:Hide()
+	frame.choiceHandled = false
+
+	local text = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+	text:SetPoint("TOPLEFT", 24, -28)
+	text:SetPoint("TOPRIGHT", -24, -28)
+	text:SetJustifyH("CENTER")
+	text:SetJustifyV("TOP")
+	text:SetHeight(52)
+	frame.text = text
+
+	local equip = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+	equip:SetSize(120, 24)
+	equip:SetPoint("BOTTOMRIGHT", frame, "BOTTOM", -8, 20)
+	equip:SetText(L["Equip"])
+	equip:SetScript("OnClick", function()
+		frame.choiceHandled = true
+		frame:Hide()
+		TyGearAcceptCraftedGearPrompt()
+	end)
+	frame.equipButton = equip
+
+	local leave = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+	leave:SetSize(140, 24)
+	leave:SetPoint("BOTTOMLEFT", frame, "BOTTOM", 8, 20)
+	leave:SetText(L["Leave in bags"])
+	leave:SetScript("OnClick", function()
+		frame.choiceHandled = true
+		frame:Hide()
+		TyGearCancelCraftedGearPrompt()
+	end)
+	frame.leaveButton = leave
+
+	frame:SetScript("OnHide", function(self)
+		if self.choiceHandled then
+			self.choiceHandled = false
+			return
+		end
+		TyGearCancelCraftedGearPrompt()
+	end)
+
+	if UISpecialFrames then
+		table.insert(UISpecialFrames, "TyGearCraftedPromptFrame")
+	end
+	return frame
+end
+
 function TyGearPromptForCraftedGear(piece)
 	if not piece or not piece.info then return end
 	if not TyGearShouldPromptForCraftedGear(piece.info) then return end
 	local info = piece.info
 	local itemID = TyGearCraftedGearItemID(info)
 	if not itemID then return end
-	if not StaticPopupDialogs or not StaticPopup_Show then return end
-	if TyGearCraftedGearPromptItemID and StaticPopup_Visible and StaticPopup_Visible(TyGearCraftedPopup) then
-		return
-	end
+	if TyGearCraftedGearPromptIsShown() then return end
+	-- Drop a leftover StaticPopup from older TyGear builds so gamepad close
+	-- cannot blame this accept path for SetPreferredGamepadInteractTarget.
+	if StaticPopup_Hide then StaticPopup_Hide(TyGearCraftedPopup) end
 	TyGearCraftedGearAnnounced[itemID] = true
 	TyGearCraftedGearPromptItemID = itemID
 	TyGearCraftedGearPromptPiece = piece
@@ -13352,39 +13441,11 @@ function TyGearPromptForCraftedGear(piece)
 		return string.gsub(tostring(value), "%%", "%%%%")
 	end
 	local text = L["%s was made by %s and binds when equipped. Equip it?"]:format(keepPercent(link), keepPercent(maker))
-	if not StaticPopupDialogs[TyGearCraftedPopup] then
-		StaticPopupDialogs[TyGearCraftedPopup] = {
-			text = "%s",
-			button1 = L["Equip"],
-			button2 = L["Leave in bags"],
-			OnAccept = function()
-				local pending = TyGearCraftedGearPromptPiece
-				TyGearCraftedGearPromptPiece = nil
-				TyGearCraftedGearPromptItemID = nil
-				if not pending or not pending.info then return end
-				local pendingID = TyGearCraftedGearItemID(pending.info)
-				if pendingID then TyGearCraftedGearAnnounced[pendingID] = nil end
-				TyGearAllowCraftedGearEquip(pending.info)
-				if TyGearQueueScan then TyGearQueueScan() end
-			end,
-			OnCancel = function()
-				local pending = TyGearCraftedGearPromptPiece
-				if not pending or not pending.info then return end
-				TyGearCraftedGearPromptPiece = nil
-				TyGearCraftedGearPromptItemID = nil
-				TyGearRememberCraftedGearLeftInBags(pending.info)
-				local pendingLink = pending.info.link or pending.info.name or "That item"
-				local safeLink = string.gsub(pendingLink, "%%", "%%%%")
-				TyGearPrint("TyGear: "..L["%s will stay in your bags until you log in again."]:format(safeLink), 1)
-			end,
-			timeout = 0,
-			whileDead = true,
-			hideOnEscape = true,
-			preferredIndex = 3,
-		}
-	end
-	StaticPopupDialogs[TyGearCraftedPopup].text = "%s"
-	StaticPopup_Show(TyGearCraftedPopup, text)
+	local frame = TyGearEnsureCraftedGearPromptFrame()
+	frame.choiceHandled = false
+	frame.text:SetText(text)
+	frame:Show()
+	frame:Raise()
 end
 
 function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
