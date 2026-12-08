@@ -37,7 +37,7 @@ Install as `Interface/AddOns/TyGear`. Disable AutoGear while using TyGear — bo
 /tg scan         scan bags once for better gear
 /tg spec         show current specialization
 /tg toggle       turn automatic gearing on or off
-/tg fakedrop <itemID>   simulate a group loot roll (also /tg fake); use clear to dismiss
+/tg fakedrop <itemID>   simulate a group loot roll (also /tg fake); stays open until Need/Greed/Pass or clear
 ```
 
 ## Key bindings
