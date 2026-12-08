@@ -91,4 +91,17 @@ env.TyGearClearAllFakeLootRolls()
 eq(env.TyGearGetFakeLootRoll(-10), nil, "clear removes first fake roll")
 eq(env.TyGearGetFakeLootRoll(-11), nil, "clear removes second fake roll")
 
+local hidden = false
+local toast = {
+	Hide = function()
+		hidden = true
+	end,
+}
+env.TyGearGuardFakeLootFrameHide(toast)
+toast:Hide()
+eq(hidden, false, "unguarded hide from Blizzard RemoveFrame is blocked")
+toast.tyGearAllowHide = true
+toast:Hide()
+eq(hidden, true, "explicit close is still allowed")
+
 print("fakedrop tests passed")
