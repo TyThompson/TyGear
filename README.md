@@ -44,7 +44,7 @@ Install as `Interface/AddOns/TyGear`. Disable AutoGear while using TyGear — bo
 
 Esc → Key Bindings → TyGear: the **ignore list** key keeps the hovered item and skips evaluation. The **need list** key forces NEED. The **greed list** key forces GREED. Those keys also work while the gamepad cursor is on the item.
 
-With the gamepad interface on, focus an item in your bags or on the character sheet and open **More actions** (Y). That menu adds or removes the focused item on the need list, the greed list, or the keep/ignore list. The choices show as a tooltip hint. Hold the left bumper while opening a vendor to skip selling that time, the same way Shift does on a keyboard.
+With the gamepad interface on, focus an item in your bags or on the character sheet and open **More actions** (Y). That menu adds or removes the focused item on the need list, the greed list, the keep list, or the ignore list. Keep stops the item from being sold, including when white gear is sold. Ignore leaves it out of evaluation. The tooltip hint reads TyGear (Y). Hold the left bumper while opening a vendor to skip selling that time, the same way Shift does on a keyboard.
 
 ## Note
 

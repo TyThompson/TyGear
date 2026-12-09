@@ -3123,7 +3123,24 @@ function TyGearBindingToggleGreed()
 	end
 end
 
---one binding: the ignore list keeps the item and leaves it out of evaluation
+--keep list: the item is not sold, including when white gear is sold. It is still evaluated.
+function TyGearBindingToggleKeep()
+	local itemID, link, name = TyGearGetHoveredItem()
+	if not itemID then
+		TyGearPrint("TyGear: "..L["Hover an item, then press this key to toggle it on the keep list."], 0)
+		return
+	end
+	local wasKept = TyGearIsOnVendorKeepList(itemID)
+	TyGearSetVendorKeepListItem(itemID, not wasKept)
+	local display = TyGearItemDisplay(link, itemID, name)
+	if TyGearIsOnVendorKeepList(itemID) then
+		TyGearPrint("TyGear: "..string.format(L["Added %s to the keep list."], display), 0)
+	else
+		TyGearPrint("TyGear: "..string.format(L["Removed %s from the keep list."], display), 0)
+	end
+end
+
+--one binding: the ignore list leaves the item out of evaluation. It is also not sold.
 function TyGearBindingToggleIgnore()
 	local itemID, link, name = TyGearGetHoveredItem()
 	if not itemID then
@@ -3173,11 +3190,19 @@ function TyGearAddListBindingHintsToTooltip(tooltip)
 	if greedKey then
 		table.insert(parts, TyGearFormatBindingKey(greedKey)..": "..L["greed list"])
 	end
+	-- White, and the gamepad word is the text "TyGear (Y)" rather than a gray icon.
+	local line
 	if gamepadHint then
-		local moreKey = TyGearFormatBindingKey(GAMEPAD_FACE_TOP or "PAD4")
-		table.insert(parts, moreKey..": "..L["need list"].." · "..L["greed list"].." · "..L["keep and ignore"])
+		line = "TyGear (Y): "..L["need list"].." · "..L["greed list"].." · "..L["keep list"].." · "..L["ignore list"]
+		if #parts > 0 then
+			line = line.."  "..table.concat(parts, "  ")
+		end
+	elseif #parts > 0 then
+		line = "TyGear  "..table.concat(parts, "  ")
 	end
-	tooltip:AddLine("TyGear  "..table.concat(parts, "  "), 0.5, 0.5, 0.5, true)
+	if line then
+		tooltip:AddLine(line, 1, 1, 1, true)
+	end
 end
 
 function TyGearAllValidGearSlotsProtected(info)
@@ -19041,39 +19066,32 @@ function TyGearMain()
 	end
 end
 
--- Gamepad More actions entries and options-page scrolling.
--- Bags and the character sheet already bind Y to More actions. Entries are
--- added to that menu only. The character sheet stores the footer on leftFooter
--- and rightFooter. Do not rebuild a footer, and do not hook SetupGamepad:
--- either one taints the gamepad binding tables, and the next chat focus calls
--- SetPreferredGamepadInteractTarget.
+-- Gamepad More actions entries and options-page focus.
+-- Y already opens Blizzard's More actions menu. Rows are added through that
+-- menu's tag, which runs inside the menu system's secure call. Do not write
+-- the prompted binding or its entry list: that taints the Y press, the menu
+-- cannot move or close, and unfocusing calls SetPreferredGamepadInteractTarget.
 function TyGearFocusedItemID()
 	local ok, itemID = pcall(TyGearGetHoveredItem)
 	if ok then return itemID end
 end
 
-function TyGearAddListMoreActions(binding)
-	if not TyGearIsMoreActionsBinding(binding) or binding.tyGearListActions then return end
-	binding.tyGearListActions = true
-	local function onList(predicate)
-		return function(button)
-			local ok, listed = pcall(function()
-				local itemID = select(1, TyGearItemFromFocusedSnapshot(TyGearSnapshotFocusedButton(button)))
-				if not itemID then
-					itemID = TyGearFocusedItemID()
-				end
-				return itemID and predicate(itemID) and true or false
-			end)
-			return ok and listed and true or false
-		end
-	end
-	local function onChoose(toggle)
-		return function(button)
+function TyGearMoreActionsSnapshot()
+	local snapshot = TyGearSnapshotFocusedButton(TyGearGamepadFocusedButton())
+	if snapshot then return snapshot end
+	local itemID, link, name = TyGearGetHoveredItem()
+	if not itemID then return nil end
+	return { itemID = itemID, link = link, name = name }
+end
+
+function TyGearModifyMoreActionsMenu(owner, rootDescription)
+	if type(rootDescription) ~= "table" or not rootDescription.CreateCheckbox then return end
+	local snapshot = TyGearMoreActionsSnapshot()
+	if not snapshot then return end
+	local function withItem(toggle)
+		return function()
 			local previous = TyGearGamepadMenuItem
-			local ok, snapshot = pcall(TyGearSnapshotFocusedButton, button)
-			if ok and snapshot then
-				TyGearGamepadMenuItem = snapshot
-			end
+			TyGearGamepadMenuItem = snapshot
 			local ran, err = pcall(toggle)
 			TyGearGamepadMenuItem = previous
 			if (not ran) and geterrorhandler then
@@ -19081,28 +19099,135 @@ function TyGearAddListMoreActions(binding)
 			end
 		end
 	end
-	-- No entry condition. A condition that throws, or that misses a frame
-	-- button, keeps the whole More actions menu from opening. The menu itself
-	-- already only opens on an item.
-	binding:AddMoreActionsEntry("TyGear: "..L["need list"], onChoose(TyGearBindingToggleNeed), nil, onList(TyGearIsOnNeedList))
-	binding:AddMoreActionsEntry("TyGear: "..L["greed list"], onChoose(TyGearBindingToggleGreed), nil, onList(TyGearIsOnGreedList))
-	binding:AddMoreActionsEntry("TyGear: "..L["keep and ignore"], onChoose(TyGearBindingToggleIgnore), nil, onList(TyGearIsItemIgnored))
-end
-
-function TyGearInstallGamepadListActions(footer)
-	if type(footer) ~= "table" or type(footer.promptedBindings) ~= "table" then return end
-	for _, binding in ipairs(footer.promptedBindings) do
-		if TyGearIsMoreActionsBinding(binding) then
-			TyGearAddListMoreActions(binding)
+	local function listed(predicate)
+		return function()
+			local itemID = select(1, TyGearItemFromFocusedSnapshot(snapshot))
+			return itemID and predicate(itemID) and true or false
 		end
 	end
+	local function addRow(label, predicate, toggle)
+		local row = rootDescription:CreateCheckbox("TyGear: "..label, listed(predicate), withItem(toggle))
+		if row and row.SetResponse and MenuResponse and MenuResponse.Close then
+			row:SetResponse(MenuResponse.Close)
+		end
+	end
+	-- Keep is the vendor keep list: the item is not sold. Ignore skips evaluation.
+	addRow(L["need list"], TyGearIsOnNeedList, TyGearBindingToggleNeed)
+	addRow(L["greed list"], TyGearIsOnGreedList, TyGearBindingToggleGreed)
+	addRow(L["keep list"], TyGearIsOnVendorKeepList, TyGearBindingToggleKeep)
+	addRow(L["ignore list"], TyGearIsItemIgnored, TyGearBindingToggleIgnore)
 end
 
-function TyGearInstallLootRollGamepad(rollFrame)
-	if not TyGearIsUIObject(rollFrame) then return end
-	-- A loot roll has no More actions binding. Adding one and rebuilding the
-	-- footer writes the shared binding set from addon code.
-	TyGearInstallGamepadListActions(rollFrame.gamepadFooter)
+function TyGearRegisterMoreActionsMenu()
+	if TyGearMoreActionsMenuRegistered then return end
+	if not (Menu and Menu.ModifyMenu) then return end
+	TyGearMoreActionsMenuRegistered = true
+	Menu.ModifyMenu("MORE_CONTEXT_ACTIONS", TyGearModifyMoreActionsMenu)
+end
+
+function TyGearCollectMenuButtons(frame, depth, seen, out)
+	if not TyGearIsUIObject(frame) or (depth or 0) > 4 then return out end
+	seen = seen or {}
+	out = out or {}
+	if seen[frame] then return out end
+	seen[frame] = true
+	local shown = true
+	if frame.IsShown then
+		local ok, isShown = pcall(frame.IsShown, frame)
+		shown = ok and isShown and true or false
+	end
+	if shown and depth > 0 and frame.Click and frame.GetObjectType then
+		local ok, kind = pcall(frame.GetObjectType, frame)
+		if ok and (kind == "Button" or kind == "CheckButton") then
+			table.insert(out, frame)
+		end
+	end
+	if frame.GetChildren then
+		local childrenOk, children = pcall(function() return { frame:GetChildren() } end)
+		if childrenOk and type(children) == "table" then
+			for _, child in ipairs(children) do
+				TyGearCollectMenuButtons(child, (depth or 0) + 1, seen, out)
+			end
+		end
+	end
+	return out
+end
+
+function TyGearOpenMoreActionsMenuFrame()
+	if not (Menu and Menu.GetManager) then return nil end
+	local ok, manager = pcall(Menu.GetManager)
+	if not ok or not TyGearIsUIObject(manager) or not manager.GetOpenMenu then return nil end
+	local menuOk, menu = pcall(manager.GetOpenMenu, manager)
+	if not menuOk or not TyGearIsUIObject(menu) then return nil end
+	if menu.IsShown then
+		local shownOk, shown = pcall(menu.IsShown, menu)
+		if not shownOk or not shown then return nil end
+	end
+	return menu
+end
+
+function TyGearGamepadNavigationAlive()
+	if not (SmartNavigation and SmartNavigation.IsShown) then return false end
+	local ok, shown = pcall(SmartNavigation.IsShown, SmartNavigation)
+	if not ok or not shown then return false end
+	if SmartNavigation.bindingActive == false then return false end
+	return true
+end
+
+TyGearMenuNavIndex = 1
+TyGearMenuNavWasDown = {}
+
+function TyGearGamepadEdge(name)
+	local down = TyGearGamepadButtonHeld(name) and true or false
+	local was = TyGearMenuNavWasDown[name] and true or false
+	TyGearMenuNavWasDown[name] = down
+	return down and not was
+end
+
+-- When the Y press tainted smart navigation, the menu is on screen but the
+-- d-pad and B no longer reach it. Drive the buttons directly in that case.
+function TyGearDriveMoreActionsMenu()
+	local up = GAMEPAD_DPAD_UP or "PADDUP"
+	local down = GAMEPAD_DPAD_DOWN or "PADDDOWN"
+	local accept = GAMEPAD_FACE_BOTTOM or "PAD1"
+	local back = GAMEPAD_FACE_RIGHT or "PAD2"
+	local upEdge = TyGearGamepadEdge(up)
+	local downEdge = TyGearGamepadEdge(down)
+	local acceptEdge = TyGearGamepadEdge(accept)
+	local backEdge = TyGearGamepadEdge(back)
+	if TyGearGamepadNavigationAlive() then return end
+	local menu = TyGearOpenMoreActionsMenuFrame()
+	if not menu then
+		TyGearMenuNavMenu = nil
+		TyGearMenuNavIndex = 1
+		return
+	end
+	local buttons = TyGearCollectMenuButtons(menu, 0) or {}
+	if #buttons == 0 then return end
+	if menu ~= TyGearMenuNavMenu then
+		TyGearMenuNavMenu = menu
+		TyGearMenuNavIndex = 1
+	end
+	if upEdge then
+		TyGearMenuNavIndex = TyGearMenuNavIndex - 1
+	elseif downEdge then
+		TyGearMenuNavIndex = TyGearMenuNavIndex + 1
+	end
+	if TyGearMenuNavIndex < 1 then TyGearMenuNavIndex = #buttons end
+	if TyGearMenuNavIndex > #buttons then TyGearMenuNavIndex = 1 end
+	for index, button in ipairs(buttons) do
+		if index == TyGearMenuNavIndex and button.LockHighlight then
+			pcall(button.LockHighlight, button)
+		elseif button.UnlockHighlight then
+			pcall(button.UnlockHighlight, button)
+		end
+	end
+	local selected = buttons[TyGearMenuNavIndex]
+	if acceptEdge and selected and selected.Click then
+		pcall(selected.Click, selected)
+	elseif backEdge and menu.Hide then
+		pcall(menu.Hide, menu)
+	end
 end
 
 function TyGearMarkOptionsGamepadFocus(frame, depth, seen)
@@ -19147,36 +19272,10 @@ end
 
 function TyGearSetupGamepad()
 	if not IS_WOW_FOREVER then return end
-	local footers = {}
-	local function addFooter(footer)
-		if type(footer) == "table" then
-			table.insert(footers, footer)
-		end
-	end
-	if ContainerFrameCombinedBags then
-		addFooter(ContainerFrameCombinedBags.gamepadFooter)
-	end
-	if CharacterFrame then
-		addFooter(CharacterFrame.gamepadFooter)
-		addFooter(CharacterFrame.leftFooter)
-		addFooter(CharacterFrame.rightFooter)
-	end
-	if BankFrame then
-		addFooter(BankFrame.gamepadFooter)
-	end
-	for _, footer in ipairs(footers) do
-		TyGearInstallGamepadListActions(footer)
-	end
-	-- A merchant has no More actions binding. Only extend one the game already made.
-	if MerchantFrame then
-		TyGearInstallGamepadListActions(MerchantFrame.footer)
-	end
-
-	for _, name in ipairs({ "GroupLootFrame", "GroupLootFrame1", "GroupLootFrame2", "GroupLootFrame3", "GroupLootFrame4" }) do
-		local rollFrame = _G[name]
-		if TyGearIsUIObject(rollFrame) and type(rollFrame.gamepadFooter) == "table" then
-			TyGearInstallLootRollGamepad(rollFrame)
-		end
+	TyGearRegisterMoreActionsMenu()
+	if CreateFrame and not TyGearMoreActionsDriver then
+		TyGearMoreActionsDriver = CreateFrame("Frame")
+		TyGearMoreActionsDriver:SetScript("OnUpdate", TyGearDriveMoreActionsMenu)
 	end
 
 	if EventRegistry and EventRegistry.RegisterCallback and not TyGearGamepadItemButtonCallback then
