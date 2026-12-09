@@ -16111,7 +16111,18 @@ function TyGearDropQueuedEquipsHeldForFishing()
 end
 
 function TyGearPrintItem(info)
-	TyGearPrint("TyGear:     "..(info.link or info.name)..":", 2)
+	-- Sparse equipped tables (e.g. { equipped = true }) have neither link nor name;
+	-- never concatenate nil (Lua 5.1 hard error). Match FormatItemWithScore's fallback.
+	if (not info) or info.empty then
+		TyGearPrint("TyGear:     nothing:", 2)
+		return
+	end
+	local label = info.link or info.name
+	if not label then
+		TyGearPrint("TyGear:     (incomplete item info):", 2)
+		return
+	end
+	TyGearPrint("TyGear:     "..label..":", 2)
 	if TyGearUsingPawn() then
 		local score = TyGearDetermineItemScore(info)
 		-- 3 decimal places max
