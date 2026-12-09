@@ -18409,6 +18409,43 @@ function TyGearGetEquippedSlotFromItemGUID(guid)
 	end
 end
 
+-- Tooltip is for the item already worn in that slot (character panel, or equivalent).
+-- Prefer an equipped-slot result; fall back to GameTooltip:IsEquippedItem and GUID match.
+function TyGearIsTooltipViewingEquippedItem(equippedSlot, guid, info, tooltip)
+	if equippedSlot then
+		return equippedSlot
+	end
+	if tooltip and tooltip.IsEquippedItem and tooltip:IsEquippedItem(tooltip) then
+		return true
+	end
+	local checkGuid = guid or (info and info.guid)
+	if checkGuid then
+		return TyGearGetEquippedSlotFromItemGUID(checkGuid)
+	end
+end
+
+-- Do not print the (equipped) comparison line when the tooltip target is that same item.
+function TyGearShouldShowEquippedTooltipScoreLine(viewingEquippedItem, shouldShowComparisonLine, shouldShowBestSet)
+	if viewingEquippedItem then
+		return false
+	end
+	return shouldShowComparisonLine or shouldShowBestSet
+end
+
+-- Self-equipped tooltips always use "(this)"; bag/loot comparisons keep today's labels.
+function TyGearGetTooltipScoreThisLabel(viewingEquippedItem, shouldShowComparisonLine, shouldShowBestSet, numValidGearSlots)
+	if viewingEquippedItem then
+		return " (this)"
+	end
+	if not shouldShowComparisonLine and not shouldShowBestSet then
+		return ""
+	end
+	if shouldShowBestSet then
+		return " (this and best "..((numValidGearSlots or 0) > 2 and "set" or "pairing")..")"
+	end
+	return " (this)"
+end
+
 function TyGearTooltipHook(tooltip, tooltipData)
 	if (not TyGearDB.ScoreInTooltips) then return end
 	local tooltipName = tooltip:GetName()
@@ -18432,7 +18469,8 @@ function TyGearTooltipHook(tooltip, tooltipData)
 		guid = tooltipData.guid or ((not isAComparisonTooltip) and TyGearDetectHoveredItemGUID())
 		name = tooltipData.lines[1].leftText
 		link = tooltipData.hyperlink or (guid and C_Item.GetItemLinkByGUID(guid))
-		equipped = guid and TyGearGetEquippedSlotFromItemGUID(guid)
+		-- Same equipped detection as the legacy GetItem path (GUID alone often misses paperdoll).
+		equipped = (tooltip.IsEquippedItem and tooltip:IsEquippedItem(tooltip)) or (guid and TyGearGetEquippedSlotFromItemGUID(guid))
 	elseif tooltip.GetItem then
 		name, link = tooltip:GetItem()
 		guid = (not isAComparisonTooltip) and TyGearDetectHoveredItemGUID()
@@ -18452,6 +18490,8 @@ function TyGearTooltipHook(tooltip, tooltipData)
 	if (not isAComparisonTooltip) and (not info.guid) then
 		info.guid = guid
 	end
+	-- Re-check after ReadItemInfo may have filled info.guid from the item object.
+	equipped = TyGearIsTooltipViewingEquippedItem(equipped, guid, info, tooltip)
 	local pawnScaleName
 	local pawnScaleLocalizedName
 	local pawnScaleColor
@@ -18473,7 +18513,7 @@ function TyGearTooltipHook(tooltip, tooltipData)
 		-- Shields into an empty off-hand compare as a single slot, not against the main-hand.
 		local pairedAgainstTwoHand = info.is1hWeaponOrOffHand and TyGearIsTwoHandEquipped()
 		local multiSlotNonWeapon = (not info.is1hWeaponOrOffHand) and info.numValidGearSlots and info.numValidGearSlots > 1
-		local shouldShowBestSet = (not isAComparisonTooltip) and (pairedAgainstTwoHand or multiSlotNonWeapon)
+		local shouldShowBestSet = (not isAComparisonTooltip) and (pairedAgainstTwoHand or multiSlotNonWeapon) and not equipped
 		lowestScoringEquippedItemInfo, lowestScoringEquippedItemScore, lowestScoringEquippedItemSlot, equippedSetScore = TyGearGetTooltipScoreComparisonInfo(info, equipped)
 		local scoreGearSlot = lowestScoringEquippedItemSlot
 			or (info.is2hWeapon and INVSLOT_MAINHAND)
@@ -18501,7 +18541,7 @@ function TyGearTooltipHook(tooltip, tooltipData)
 		local displayScore = usePairScore and scoreWithBestSet or score
 		local displayEquipped = usePairScore and equippedSetScore or lowestScoringEquippedItemScore
 		local scoreLinePrefix = TyGearGetTooltipScorePrefix()
-		if shouldShowComparisonLine or shouldShowBestSet then
+		if TyGearShouldShowEquippedTooltipScoreLine(equipped, shouldShowComparisonLine, shouldShowBestSet) then
 			local equippedLabel = "equipped"
 			if pairedAgainstTwoHand then
 				equippedLabel = "equipped (2h)"
@@ -18513,14 +18553,7 @@ function TyGearTooltipHook(tooltip, tooltipData)
 			HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b,
 			HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b)
 		end
-		local thisLabel = ""
-		if shouldShowComparisonLine or shouldShowBestSet then
-			if shouldShowBestSet then
-				thisLabel = " (this and best "..((info.numValidGearSlots or 0) > 2 and "set" or "pairing")..")"
-			else
-				thisLabel = " (this)"
-			end
-		end
+		local thisLabel = TyGearGetTooltipScoreThisLabel(equipped, shouldShowComparisonLine, shouldShowBestSet, info.numValidGearSlots)
 		tooltip:AddDoubleLine(scoreLinePrefix.." score"..thisLabel..":",
 		(((info.unusable == 1) and (RED_FONT_COLOR_CODE.."(won't equip) "..FONT_COLOR_CODE_CLOSE) or "")..displayScore) or "nil",
 		HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b,
