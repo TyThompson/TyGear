@@ -97,12 +97,94 @@ local TyGearColorizeClassNamesCache
 local TyGearLootPatterns
 local EMPTY_SLOT_INFO = { name = "nothing", empty = 1 }
 
+-- Prefer Blizzard wipe/table.wipe (no pairs iterator). Callers must pass a table.
 local function TyGearWipeTable(t)
-	if not t then return {} end
+	if type(t) ~= "table" then return t end
+	if wipe then
+		return wipe(t)
+	elseif table and table.wipe then
+		return table.wipe(t)
+	end
 	for k in pairs(t) do
 		t[k] = nil
 	end
 	return t
+end
+
+-- Globals avoid burning main-chunk locals (Lua 5.1 200-local limit).
+TyGearScratchItemInfo = {}
+WEAPON_HAND_SLOTS = { INVSLOT_MAINHAND, INVSLOT_OFFHAND }
+-- Shared immutable slot lists for GetValidGearSlots / GetSetSlots cache entries.
+TyGearStaticSlotLists = {
+	MAINHAND = { INVSLOT_MAINHAND },
+	OFFHAND = { INVSLOT_OFFHAND },
+	TABARD = { INVSLOT_TABARD },
+	HEAD = { INVSLOT_HEAD },
+	NECK = { INVSLOT_NECK },
+	SHOULDER = { INVSLOT_SHOULDER },
+	CHEST = { INVSLOT_CHEST },
+	WAIST = { INVSLOT_WAIST },
+	LEGS = { INVSLOT_LEGS },
+	FEET = { INVSLOT_FEET },
+	WRIST = { INVSLOT_WRIST },
+	HAND = { INVSLOT_HAND },
+	FINGER = { INVSLOT_FINGER1, INVSLOT_FINGER2 },
+	TRINKET = { INVSLOT_TRINKET1, INVSLOT_TRINKET2 },
+	BACK = { INVSLOT_BACK },
+	RANGED = { INVSLOT_RANGED },
+}
+SLOT_MAINHAND = TyGearStaticSlotLists.MAINHAND
+SLOT_OFFHAND = TyGearStaticSlotLists.OFFHAND
+SLOT_TABARD = TyGearStaticSlotLists.TABARD
+SLOT_HEAD = TyGearStaticSlotLists.HEAD
+SLOT_NECK = TyGearStaticSlotLists.NECK
+SLOT_SHOULDER = TyGearStaticSlotLists.SHOULDER
+SLOT_CHEST = TyGearStaticSlotLists.CHEST
+SLOT_WAIST = TyGearStaticSlotLists.WAIST
+SLOT_LEGS = TyGearStaticSlotLists.LEGS
+SLOT_FEET = TyGearStaticSlotLists.FEET
+SLOT_WRIST = TyGearStaticSlotLists.WRIST
+SLOT_HAND = TyGearStaticSlotLists.HAND
+SLOT_FINGER = TyGearStaticSlotLists.FINGER
+SLOT_TRINKET = TyGearStaticSlotLists.TRINKET
+SLOT_BACK = TyGearStaticSlotLists.BACK
+SLOT_RANGED = TyGearStaticSlotLists.RANGED
+TyGearVendorKeepListCacheText = nil
+TyGearVendorKeepListCacheIDs = {}
+TyGearBaganatorUpgradeRefreshReason = nil
+TyGearLastTooltipScoreLink = nil
+TyGearCraftedGearPromptDialogRegistered = nil
+TyGearFakeLootRollOnUpdateAccum = 0
+TyGearFakeLootRollTimerMax = nil
+-- Copy fields from src into dst (wiped first). Skips live Item/ItemLocation objects.
+function TyGearCopyItemInfoInto(dst, src)
+	if not dst or not src then return dst end
+	local reusedSlots = dst.validGearSlots
+	TyGearWipeTable(dst)
+	for k, v in pairs(src) do
+		if k == "item" or k == "itemLocation" then
+			-- location-specific; caller fills these in
+		elseif k == "validGearSlots" and type(v) == "table" then
+			local slots = reusedSlots
+			if type(slots) ~= "table" then
+				slots = {}
+			else
+				TyGearWipeTable(slots)
+			end
+			for i = 1, #v do
+				slots[i] = v[i]
+			end
+			for i, slot in pairs(v) do
+				if type(i) ~= "number" or i < 1 or i > #v then
+					slots[i] = slot
+				end
+			end
+			dst.validGearSlots = slots
+		else
+			dst[k] = v
+		end
+	end
+	return dst
 end
 
 function TyGearMarkBestItemsDirty()
@@ -119,21 +201,7 @@ end
 -- Shallow copy of parsed item info. Skips live Item/ItemLocation objects.
 function TyGearCloneItemInfo(src)
 	if not src then return end
-	local info = {}
-	for k, v in pairs(src) do
-		if k == "item" or k == "itemLocation" then
-			-- location-specific; caller fills these in
-		elseif k == "validGearSlots" and type(v) == "table" then
-			local slots = {}
-			for i, slot in pairs(v) do
-				slots[i] = slot
-			end
-			info.validGearSlots = slots
-		else
-			info[k] = v
-		end
-	end
-	return info
+	return TyGearCopyItemInfoInto({}, src)
 end
 
 function TyGearCacheStoreItemInfo(info)
@@ -146,10 +214,14 @@ function TyGearCacheStoreItemInfo(info)
 	TyGearItemInfoByLink[info.link] = copy
 end
 
-function TyGearCacheGetItemInfo(link)
+-- Returns a clone by default. Pass into (table) to copy into a caller-owned buffer
+-- without allocating. Pass peek=true to return the shared cache entry (read-only).
+function TyGearCacheGetItemInfo(link, into, peek)
 	if not link then return end
 	local cached = TyGearItemInfoByLink[link]
 	if not cached or TyGearItemInfoIsIncomplete(cached) then return end
+	if peek then return cached end
+	if into then return TyGearCopyItemInfoInto(into, cached) end
 	return TyGearCloneItemInfo(cached)
 end
 
@@ -249,6 +321,8 @@ local ContainerIDToInventoryID = ContainerIDToInventoryID or (C_Container and C_
 local GetContainerNumFreeSlots = GetContainerNumFreeSlots or (C_Container and C_Container.GetContainerNumFreeSlots)
 local GetContainerNumSlots = GetContainerNumSlots or (C_Container and C_Container.GetContainerNumSlots)
 local GetContainerItemID = GetContainerItemID or (C_Container and C_Container.GetContainerItemID)
+-- GetContainerItemLink stays global (main chunk is at the 200-local limit).
+GetContainerItemLink = GetContainerItemLink or (C_Container and C_Container.GetContainerItemLink)
 local GetDetailedItemLevelInfo = (C_Item and C_Item.GetDetailedItemLevelInfo) or GetDetailedItemLevelInfo
 local GetItemCount = (C_Item and function(info, includeBank, includeUses, includeReagentBank, includeAccountBank)
 	if info then
@@ -12660,7 +12734,12 @@ function TyGearPrepareFakeLootRollFrame(frame)
 	frame:SetScript("OnShow", nil)
 	frame:SetScript("OnHide", nil)
 	frame:SetScript("OnEvent", nil)
-	frame:SetScript("OnUpdate", function(self)
+	frame:SetScript("OnUpdate", function(self, elapsed)
+		TyGearFakeLootRollOnUpdateAccum = TyGearFakeLootRollOnUpdateAccum + (elapsed or 0)
+		if TyGearFakeLootRollOnUpdateAccum < 0.05 then
+			return
+		end
+		TyGearFakeLootRollOnUpdateAccum = 0
 		local rollID = self.rollID
 		local fake = rollID and TyGearGetFakeLootRoll(rollID)
 		if not fake then
@@ -12669,7 +12748,10 @@ function TyGearPrepareFakeLootRollFrame(frame)
 		local left = TyGearGetLootRollTimeLeftSafe(rollID) or 0
 		if self.Timer and self.Timer.SetValue then
 			local maxValue = fake.duration and (fake.duration * 1000) or ((TyGearFakeLootRollDuration or 60) * 1000)
-			self.Timer:SetMinMaxValues(0, maxValue)
+			if TyGearFakeLootRollTimerMax ~= maxValue then
+				TyGearFakeLootRollTimerMax = maxValue
+				self.Timer:SetMinMaxValues(0, maxValue)
+			end
 			self.Timer:SetValue(left)
 		end
 	end)
@@ -12695,11 +12777,8 @@ function TyGearPrepareFakeLootRollFrame(frame)
 	local icon = frame.IconFrame
 	if icon and icon.SetScript then
 		icon.hasItem = 1
+		-- Tooltip is filled on enter / link change; avoid SetHyperlink every frame.
 		icon:SetScript("OnUpdate", function(self)
-			if not (GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self)) then return end
-			if not frame.tyGearLink then return end
-			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-			GameTooltip:SetHyperlink(frame.tyGearLink)
 			if CursorOnUpdate then CursorOnUpdate(self) end
 		end)
 		icon:SetScript("OnEnter", function(self)
@@ -13202,7 +13281,15 @@ function TyGearBuildVendorSellContext(includeMerchantCosts, refreshUpgrades)
 		ignoreLocked = true,
 	}
 	if TyGearDB then
-		for _, itemID in ipairs(TyGearParseItemIDList(TyGearDB.VendorKeepList or "")) do
+		local keepText = TyGearDB.VendorKeepList or ""
+		if TyGearVendorKeepListCacheText ~= keepText then
+			TyGearVendorKeepListCacheText = keepText
+			TyGearWipeTable(TyGearVendorKeepListCacheIDs)
+			for _, itemID in ipairs(TyGearParseItemIDList(keepText)) do
+				TyGearVendorKeepListCacheIDs[itemID] = true
+			end
+		end
+		for itemID in pairs(TyGearVendorKeepListCacheIDs) do
 			context.keptItemIDs[itemID] = true
 		end
 	end
@@ -13221,10 +13308,18 @@ function TyGearBuildVendorSellContext(includeMerchantCosts, refreshUpgrades)
 			end
 		end
 	end
-	-- A scan that just finished already rebuilt BestItems; skip a second full tooltip pass.
-	-- BAG_UPDATE / equip changes set TyGearBestItemsDirty so this still rescans when needed.
-	if refreshUpgrades and TyGearBestItemsDirty and TyGearUpdateBestItems then
-		TyGearUpdateBestItems()
+	-- Skip BestItems rebuild when an upgrade action will do the shared bag walk, or when already fresh.
+	local upgradeQueued
+	if refreshUpgrades and TyGearBestItemsDirty then
+		for _, curAction in ipairs(TyGearActionQueue) do
+			if curAction.t and curAction.action == "upgrade" then
+				upgradeQueued = true
+				break
+			end
+		end
+	end
+	if refreshUpgrades and TyGearBestItemsDirty and (not upgradeQueued) and TyGearUpdateBestItems then
+		TyGearUpdateBestItems(false, true)
 	elseif (not TyGearEquippedItems) or (not next(TyGearEquippedItems)) then
 		if TyGearUpdateEquippedItems then TyGearUpdateEquippedItems() end
 	end
@@ -13671,17 +13766,23 @@ local function TyGearRegisterBagnonJunkMarks()
 		if not TyGearVendorSellOptionsEnabled() then return end
 		local bag, slot = self.GetBag and self:GetBag(), self.GetID and self:GetID()
 		if (type(bag) ~= "number") or (not slot) then return end
-		if self.JunkIcon then
-			self.JunkIcon:Hide()
-		end
-		if TyGearIsVendorJunk(bag, slot) then
-			if self.IconGlow then
-				self.IconGlow:SetVertexColor(r, g, b, 0.5)
-				self.IconGlow:Show()
-			end
+		local junk = TyGearIsVendorJunk(bag, slot) and true or false
+		if self.tyGearJunkShown ~= junk then
+			self.tyGearJunkShown = junk
 			if self.JunkIcon then
-				self.JunkIcon:Show()
+				self.JunkIcon:SetShown(junk)
 			end
+			if self.IconGlow then
+				if junk then
+					self.IconGlow:SetVertexColor(r, g, b, 0.5)
+					self.IconGlow:Show()
+				else
+					-- leave glow to Bagnon unless we had shown junk
+				end
+			end
+		elseif junk and self.JunkIcon and not self.JunkIcon:IsShown() then
+			-- Bagnon may have hidden the icon after our last mark
+			self.JunkIcon:Show()
 		end
 	end
 	TyGearAddVendorJunkListener(function()
@@ -13698,7 +13799,9 @@ local function TyGearRegisterBlizzardBagJunkMarks()
 	local coins = setmetatable({}, { __mode = "k" })
 	local function mark(button, bag, slot)
 		if (not button) or (type(bag) ~= "number") or (not slot) then return end
-		local junk = TyGearIsVendorJunk(bag, slot)
+		local junk = TyGearIsVendorJunk(bag, slot) and true or false
+		if button.tyGearJunkShown == junk then return end
+		button.tyGearJunkShown = junk
 		local coin = coins[button]
 		if not coin then
 			if not junk then return end
@@ -13866,32 +13969,25 @@ local function TyGearNotifyUpgradeListeners()
 end
 
 function TyGearRefreshUpgradeMarks()
-	wipe(upgradeLinks)
 	if not TyGearDB then
+		wipe(upgradeLinks)
 		TyGearSyncVendorJunkBagEvent()
 		TyGearNotifyUpgradeListeners()
 		return
 	end
-	if (not TyGearEquippedItems) or (not next(TyGearEquippedItems)) then
-		if TyGearUpdateEquippedItems then TyGearUpdateEquippedItems() end
-	end
-	for bag = 0, TyGearGetLastBagToScan() do
-		for slot = 1, (GetContainerNumSlots(bag) or 0) do
-			local itemID = GetContainerItemID and GetContainerItemID(bag, slot)
-			if itemID then
-				local invType = C_Item.GetItemInventoryTypeByID(itemID) or 0
-				local _, _, classID, subclassID, equipLoc = TyGearItemIdentity(itemID)
-				local isReagentBag = TyGearIsDedicatedReagentBag(classID, subclassID, equipLoc)
-				local isProfessionBag = TyGearIsProfessionOrSoulBag(classID, subclassID)
-				if (invType > 0) or isReagentBag or isProfessionBag then
-					local info = TyGearReadItemInfo(nil, nil, bag, slot)
-					if info and info.link then
-						local isUpgrade = TyGearWouldUpgradeEquipped(info) and true or false
-						upgradeLinks[info.link] = isUpgrade
-					end
-				end
-			end
+	-- When BestItems is dirty, rebuild BestItems and upgrade marks in one bag walk.
+	if TyGearBestItemsDirty then
+		TyGearUpdateBestItems(false, true)
+	else
+		wipe(upgradeLinks)
+		if (not TyGearEquippedItems) or (not next(TyGearEquippedItems)) then
+			if TyGearUpdateEquippedItems then TyGearUpdateEquippedItems() end
 		end
+		TyGearWalkBagGear(function(info)
+			if info and info.link then
+				upgradeLinks[info.link] = TyGearWouldUpgradeEquipped(info) and true or false
+			end
+		end)
 	end
 	TyGearSyncVendorJunkBagEvent()
 	TyGearNotifyUpgradeListeners()
@@ -13919,14 +14015,14 @@ function TyGearRegisterBaganatorUpgradePlugin()
 	end)
 	TyGearAddUpgradeListener(function()
 		if Baganator.API.RequestItemButtonsRefresh then
-			local reason
-			if Baganator.Constants and Baganator.Constants.RefreshReason then
-				reason = {
+			if (not TyGearBaganatorUpgradeRefreshReason)
+			and Baganator.Constants and Baganator.Constants.RefreshReason then
+				TyGearBaganatorUpgradeRefreshReason = {
 					Baganator.Constants.RefreshReason.ItemWidgets,
 					Baganator.Constants.RefreshReason.Searches,
 				}
 			end
-			Baganator.API.RequestItemButtonsRefresh(reason)
+			Baganator.API.RequestItemButtonsRefresh(TyGearBaganatorUpgradeRefreshReason)
 		end
 	end)
 	baganatorUpgradeRegistered = true
@@ -13977,23 +14073,33 @@ function TyGearUpdateEquippedItem(invSlot)
 	-- stick an empty parse on a filled slot.
 	if link and cached and cached.link == link and cached.info
 	and not cached.info.empty and not TyGearItemInfoIsIncomplete(cached.info) then
-		local info = TyGearCloneItemInfo(cached.info)
-		info.equipped = true
-		TyGearApplyIgnoreAndProtectedFlags(info)
-		local score = TyGearDetermineItemScore(info, invSlot)
 		local slotInfo = TyGearEquippedItems[invSlot]
 		if not slotInfo then
 			slotInfo = {}
 			TyGearEquippedItems[invSlot] = slotInfo
 		end
+		local info = slotInfo.info
+		if type(info) ~= "table" then
+			info = TyGearCloneItemInfo(cached.info)
+		else
+			TyGearCopyItemInfoInto(info, cached.info)
+		end
+		info.equipped = true
+		TyGearApplyIgnoreAndProtectedFlags(info)
 		slotInfo.info = info
-		slotInfo.score = score
+		slotInfo.score = TyGearDetermineItemScore(info, invSlot)
 		slotInfo.equipped = 1
 		slotInfo.bag = nil
 		slotInfo.slot = nil
 		return
 	end
-	local info = TyGearReadItemInfo(invSlot)
+	local info = TyGearReadItemInfo(invSlot, nil, nil, nil, nil, nil, false)
+	-- Durable equipped parse: clone off scratch if a future caller passes reuseScratch.
+	if info == TyGearScratchItemInfo then
+		info = TyGearCloneItemInfo(info)
+		info.item = TyGearScratchItemInfo.item
+		info.itemLocation = TyGearScratchItemInfo.itemLocation
+	end
 	TyGearEquippedParsedBySlot[invSlot] = {
 		link = (info and not info.empty and (info.link or link)) or nil,
 		info = info,
@@ -14142,21 +14248,6 @@ function TyGearUpdateEquippedItems()
 	TyGearSyncTwoHandTabardSlot()
 end
 
-function TyGearDeepCopy(object)
-	local object_type = type(object)
-	local newObject
-	if object_type == 'table' then
-		newObject = {}
-		for orig_key, orig_value in next, object, nil do
-			newObject[TyGearDeepCopy(orig_key)] = TyGearDeepCopy(orig_value)
-		end
-		setmetatable(newObject, TyGearDeepCopy(getmetatable(object)))
-	else -- number, string, boolean, etc
-		newObject = object
-	end
-	return newObject
-end
-
 function TyGearResetBestItemsFromEquipped()
 	if (not TyGearEquippedItems) or (not next(TyGearEquippedItems)) then
 		TyGearUpdateEquippedItems()
@@ -14202,8 +14293,9 @@ function TyGearItemIdentity(itemID)
 	return name, itemSubType, classID, subclassID, equipLoc
 end
 
-function TyGearScanBagsForBestItems()
-	local info
+-- Single bag walk for BestItems and/or upgrade marks (P0-4). Uses scratch ReadItemInfo.
+function TyGearWalkBagGear(visitor)
+	if type(visitor) ~= "function" then return end
 	for bag = 0, TyGearGetLastBagToScan() do
 		local slotMax = GetContainerNumSlots(bag) or 0
 		for slot = 0, slotMax do
@@ -14214,19 +14306,31 @@ function TyGearScanBagsForBestItems()
 				local isReagentBag = TyGearIsDedicatedReagentBag(classID, subclassID, equipLoc)
 				local isProfessionBag = TyGearIsProfessionOrSoulBag(classID, subclassID)
 				if (invType > 0) or isReagentBag or isProfessionBag then
-					info = TyGearReadItemInfo(nil, nil, bag, slot)
-					TyGearConsiderItem(info, bag, slot, nil)
+					local info = TyGearReadItemInfo(nil, nil, bag, slot, nil, nil, true)
+					visitor(info, bag, slot)
 				end
 			end
 		end
 	end
 end
 
-function TyGearUpdateBestItems(skipBagScan)
+function TyGearScanBagsForBestItems(fillUpgradeMarks)
+	if fillUpgradeMarks then
+		wipe(upgradeLinks)
+	end
+	TyGearWalkBagGear(function(info, bag, slot)
+		TyGearConsiderItem(info, bag, slot, nil)
+		if fillUpgradeMarks and info and info.link then
+			upgradeLinks[info.link] = TyGearWouldUpgradeEquipped(info) and true or false
+		end
+	end)
+end
+
+function TyGearUpdateBestItems(skipBagScan, fillUpgradeMarks)
 	TyGearUpdateEquippedItems()
 	TyGearResetBestItemsFromEquipped()
 	if not skipBagScan then
-		TyGearScanBagsForBestItems()
+		TyGearScanBagsForBestItems(fillUpgradeMarks)
 	end
 	-- Bag scan never re-homes worn weapons; fix MH/OH when the better MH is in OH.
 	TyGearOptimizeWeaponHandAssignments()
@@ -14234,7 +14338,7 @@ function TyGearUpdateBestItems(skipBagScan)
 	if not TyGearSomeItemDataIsMissing then
 		TyGearBestItemsDirty = false
 	end
-	if TyGearQueueUpgradeRefresh then TyGearQueueUpgradeRefresh() end
+	if (not fillUpgradeMarks) and TyGearQueueUpgradeRefresh then TyGearQueueUpgradeRefresh() end
 end
 
 -- Forever's gamepad popup handler only drives StaticPopups. A plain frame never
@@ -14254,6 +14358,18 @@ function TyGearCraftedGearPromptDialogInfo(equipText, leaveText)
 		hideOnEscape = true,
 		preferredIndex = 3,
 	}
+end
+
+function TyGearKeepPercentForPopup(value)
+	return string.gsub(tostring(value), "%%", "%%%%")
+end
+
+function TyGearEnsureCraftedGearPromptDialog()
+	if TyGearCraftedGearPromptDialogRegistered or not StaticPopupDialogs then
+		return
+	end
+	StaticPopupDialogs[TyGearCraftedPopup] = TyGearCraftedGearPromptDialogInfo(L["Equip"], L["Leave in bags"])
+	TyGearCraftedGearPromptDialogRegistered = true
 end
 
 function TyGearCraftedGearPromptChoiceFromButton(buttonIndex)
@@ -14403,11 +14519,10 @@ function TyGearPromptForCraftedGear(piece)
 	TyGearCraftedGearPromptPiece = piece
 	local link = info.link or info.name or "item"
 	local maker = info.madeBy or ""
-	local function keepPercent(value)
-		return string.gsub(tostring(value), "%%", "%%%%")
-	end
-	local text = L["%s was made by %s and binds when equipped. Equip it?"]:format(keepPercent(link), keepPercent(maker))
-	StaticPopupDialogs[TyGearCraftedPopup] = TyGearCraftedGearPromptDialogInfo(L["Equip"], L["Leave in bags"])
+	local text = L["%s was made by %s and binds when equipped. Equip it?"]:format(
+		TyGearKeepPercentForPopup(link), TyGearKeepPercentForPopup(maker)
+	)
+	TyGearEnsureCraftedGearPromptDialog()
 	TyGearCraftedGearPromptGeneration = (TyGearCraftedGearPromptGeneration or 0) + 1
 	local dialog = StaticPopup_Show(TyGearCraftedPopup, text)
 	if not dialog then
@@ -15255,7 +15370,14 @@ function TyGearConsiderItem(info, bag, slot, rollOn)
 			) then
 				-- TyGearPrint(info.link.." bag and slot: "..tostring(bag or "nil").." "..tostring(slot or "nil"),0)
 				if info.guid then TyGearBestItemsAlreadyAdded[info.guid] = 1 end
-				TyGearBestItems[targetSlot].info = info
+				-- Clone when the caller reused scratch/cache so later bag reads cannot overwrite BestItems.
+				local owned = info
+				if info == TyGearScratchItemInfo or info._tyGearSharedCache then
+					owned = TyGearCloneItemInfo(info)
+					owned.item = info.item
+					owned.itemLocation = info.itemLocation
+				end
+				TyGearBestItems[targetSlot].info = owned
 				TyGearBestItems[targetSlot].score = score
 				TyGearBestItems[targetSlot].equipped = nil
 				TyGearBestItems[targetSlot].bag = bag
@@ -15319,20 +15441,20 @@ function TyGearGetValidGearSlots(info)
 	local gearSlotTable = {
 		[Enum.InventoryType.IndexNonEquipType]       = nil,
 		[Enum.InventoryType.IndexAmmoType]           = nil, -- ignore ammo because it's hard to match with weapon type
-		[Enum.InventoryType.IndexHeadType]           = { INVSLOT_HEAD },
-		[Enum.InventoryType.IndexNeckType]           = { INVSLOT_NECK },
-		[Enum.InventoryType.IndexShoulderType]       = { INVSLOT_SHOULDER },
+		[Enum.InventoryType.IndexHeadType]           = SLOT_HEAD,
+		[Enum.InventoryType.IndexNeckType]           = SLOT_NECK,
+		[Enum.InventoryType.IndexShoulderType]       = SLOT_SHOULDER,
 		[Enum.InventoryType.IndexBodyType]           = nil, -- shirts are cosmetic; do not evaluate or equip
-		[Enum.InventoryType.IndexChestType]          = { INVSLOT_CHEST },
-		[Enum.InventoryType.IndexRobeType]           = { INVSLOT_CHEST },
-		[Enum.InventoryType.IndexWaistType]          = { INVSLOT_WAIST },
-		[Enum.InventoryType.IndexLegsType]           = { INVSLOT_LEGS },
-		[Enum.InventoryType.IndexFeetType]           = { INVSLOT_FEET },
-		[Enum.InventoryType.IndexWristType]          = { INVSLOT_WRIST },
-		[Enum.InventoryType.IndexHandType]           = { INVSLOT_HAND },
-		[Enum.InventoryType.IndexFingerType]         = { INVSLOT_FINGER1, INVSLOT_FINGER2 },
-		[Enum.InventoryType.IndexTrinketType]        = { INVSLOT_TRINKET1, INVSLOT_TRINKET2 },
-		[Enum.InventoryType.IndexCloakType]          = { INVSLOT_BACK },
+		[Enum.InventoryType.IndexChestType]          = SLOT_CHEST,
+		[Enum.InventoryType.IndexRobeType]           = SLOT_CHEST,
+		[Enum.InventoryType.IndexWaistType]          = SLOT_WAIST,
+		[Enum.InventoryType.IndexLegsType]           = SLOT_LEGS,
+		[Enum.InventoryType.IndexFeetType]           = SLOT_FEET,
+		[Enum.InventoryType.IndexWristType]          = SLOT_WRIST,
+		[Enum.InventoryType.IndexHandType]           = SLOT_HAND,
+		[Enum.InventoryType.IndexFingerType]         = SLOT_FINGER,
+		[Enum.InventoryType.IndexTrinketType]        = SLOT_TRINKET,
+		[Enum.InventoryType.IndexCloakType]          = SLOT_BACK,
 		-- 2h specs still accept 1H into MH so a better axe can replace a junk 2H staff.
 		[Enum.InventoryType.IndexWeaponType]         = ((weapons == "any")
 		                                               or (weapons == "dagger and any")
@@ -15341,28 +15463,28 @@ function TyGearGetValidGearSlots(info)
 		                                               or ((TOC_VERSION_CURRENT < TOC_VERSION_MOP)
 		                                               and (weapons == "ranged")))
 		                                               and (CanDualWield()
-		                                               and { INVSLOT_MAINHAND, INVSLOT_OFFHAND }
-		                                               or { INVSLOT_MAINHAND })
+		                                               and WEAPON_HAND_SLOTS
+		                                               or SLOT_MAINHAND)
 		                                               or (((weapons == "weapon and shield")
 		                                               or (weapons == "2h"))
-		                                               and { INVSLOT_MAINHAND }
+		                                               and SLOT_MAINHAND
 		                                               or nil),
 		-- 2h specs may fill an empty OH with a shield when using a 1H (something > nothing).
 		[Enum.InventoryType.IndexShieldType]         = ((weapons == "any")
 		                                               or (weapons == "weapon and shield")
 		                                               or (weapons == "2h"))
-		                                               and { INVSLOT_OFFHAND }
+		                                               and SLOT_OFFHAND
 		                                               or nil,
 		[Enum.InventoryType.Index2HweaponType]       = ((weapons == "2hDW")
 		                                               and CanDualWield() and IsPlayerSpell(46917)
 		                                               and (info.subclassID ~= Enum.ItemWeaponSubclass.Staff)
 		                                               and ((TOC_VERSION_CURRENT >= TOC_VERSION_MOP)
 		                                               or (info.subclassID ~= Enum.ItemWeaponSubclass.Polearm)))
-		                                               and { INVSLOT_MAINHAND, INVSLOT_OFFHAND }
+		                                               and WEAPON_HAND_SLOTS
 		                                               or (((weapons == "any")
 		                                               or (weapons == "2h")
 		                                               or ((weapons == "dual wield") and (not CanDualWield())))
-		                                               and { INVSLOT_TABARD }
+		                                               and SLOT_TABARD
 		                                               or nil),
 		[Enum.InventoryType.IndexWeaponmainhandType] = ((weapons == "any")
 		                                               or (weapons == "weapon and shield")
@@ -15372,11 +15494,11 @@ function TyGearGetValidGearSlots(info)
 		                                               or ((weapons == "dual wield") and (not IsPlayerSpell(46917)))
 		                                               or ((TOC_VERSION_CURRENT < TOC_VERSION_MOP)
 		                                               and (weapons == "ranged")))
-		                                               and { INVSLOT_MAINHAND }
+		                                               and SLOT_MAINHAND
 		                                               or nil,
 		-- True weapon off-hands need Dual Wield; Armor/Miscellaneous frills (orbs) do not.
 		[Enum.InventoryType.IndexWeaponoffhandType]  = (TyGearIsHoldableOffHand(info) and TyGearWeaponsAllowHoldableOffHand()
-		                                               and { INVSLOT_OFFHAND })
+		                                               and SLOT_OFFHAND)
 		                                               or ((CanDualWield()
 		                                               and ((weapons == "any")
 		                                               or (weapons == "dagger and any")
@@ -15384,30 +15506,30 @@ function TyGearGetValidGearSlots(info)
 		                                               or ((weapons == "dual wield") and (not IsPlayerSpell(46917)))
 		                                               or ((TOC_VERSION_CURRENT < TOC_VERSION_MOP)
 		                                               and (weapons == "ranged"))))
-		                                               and { INVSLOT_OFFHAND }
+		                                               and SLOT_OFFHAND
 		                                               or nil),
 		-- Dual wield, dagger, and 2h prefs may fill OH with a frill (something > nothing).
 		[Enum.InventoryType.IndexHoldableType]       = TyGearWeaponsAllowHoldableOffHand()
-		                                               and { INVSLOT_OFFHAND }
+		                                               and SLOT_OFFHAND
 		                                               or nil,
 		[Enum.InventoryType.IndexRangedType]         = (TOC_VERSION_CURRENT < TOC_VERSION_MOP)
-		                                               and { INVSLOT_RANGED }
+		                                               and SLOT_RANGED
 		                                               or ((weapons == "ranged")
-		                                               and { INVSLOT_MAINHAND }
+		                                               and SLOT_MAINHAND
 		                                               or nil),
 		[Enum.InventoryType.IndexThrownType]         = (TOC_VERSION_CURRENT < TOC_VERSION_MOP)
-		                                               and { INVSLOT_RANGED }
+		                                               and SLOT_RANGED
 		                                               or ((weapons == "ranged")
-		                                               and { INVSLOT_MAINHAND }
+		                                               and SLOT_MAINHAND
 		                                               or nil),
 		[Enum.InventoryType.IndexRangedrightType]    = (TOC_VERSION_CURRENT < TOC_VERSION_MOP)
-		                                               and { INVSLOT_RANGED }
+		                                               and SLOT_RANGED
 		                                               or (((weapons == "ranged")
 													   or (info.subclassID == Enum.ItemWeaponSubclass.Wand))
-		                                               and { INVSLOT_MAINHAND }
+		                                               and SLOT_MAINHAND
 		                                               or nil),
 		[Enum.InventoryType.IndexRelicType]          = (TOC_VERSION_CURRENT < TOC_VERSION_MOP)
-		                                               and { INVSLOT_RANGED }
+		                                               and SLOT_RANGED
 		                                               or nil,
 		[Enum.InventoryType.IndexTabardType]         = nil, -- INVSLOT_TABARD is used for evaluating 2h weapons
 		[Enum.InventoryType.IndexBagType]            = TyGearBagSlotsForItem(info),
@@ -15419,7 +15541,7 @@ function TyGearGetValidGearSlots(info)
 	local result = gearSlotTable[info.invType]
 	-- equipLoc INVTYPE_HOLDABLE wins when invType was missing or mismatched on the client.
 	if (not result) and TyGearIsHoldableOffHand(info) and TyGearWeaponsAllowHoldableOffHand() then
-		result = { INVSLOT_OFFHAND }
+		result = SLOT_OFFHAND
 	end
 	TyGearValidGearSlotsCache[cacheKey] = result or false
 	return result
@@ -15440,20 +15562,20 @@ function TyGearGetSetSlots(info)
 	local setSlotTable = {
 		[Enum.InventoryType.IndexNonEquipType]       = nil,
 		[Enum.InventoryType.IndexAmmoType]           = nil, -- ignore ammo because it's hard to match with weapon type
-		[Enum.InventoryType.IndexHeadType]           = { INVSLOT_HEAD },
-		[Enum.InventoryType.IndexNeckType]           = { INVSLOT_NECK },
-		[Enum.InventoryType.IndexShoulderType]       = { INVSLOT_SHOULDER },
+		[Enum.InventoryType.IndexHeadType]           = SLOT_HEAD,
+		[Enum.InventoryType.IndexNeckType]           = SLOT_NECK,
+		[Enum.InventoryType.IndexShoulderType]       = SLOT_SHOULDER,
 		[Enum.InventoryType.IndexBodyType]           = nil, -- shirts are cosmetic; do not evaluate or equip
-		[Enum.InventoryType.IndexChestType]          = { INVSLOT_CHEST },
-		[Enum.InventoryType.IndexRobeType]           = { INVSLOT_CHEST },
-		[Enum.InventoryType.IndexWaistType]          = { INVSLOT_WAIST },
-		[Enum.InventoryType.IndexLegsType]           = { INVSLOT_LEGS },
-		[Enum.InventoryType.IndexFeetType]           = { INVSLOT_FEET },
-		[Enum.InventoryType.IndexWristType]          = { INVSLOT_WRIST },
-		[Enum.InventoryType.IndexHandType]           = { INVSLOT_HAND },
-		[Enum.InventoryType.IndexFingerType]         = { INVSLOT_FINGER1, INVSLOT_FINGER2 },
-		[Enum.InventoryType.IndexTrinketType]        = { INVSLOT_TRINKET1, INVSLOT_TRINKET2 },
-		[Enum.InventoryType.IndexCloakType]          = { INVSLOT_BACK },
+		[Enum.InventoryType.IndexChestType]          = SLOT_CHEST,
+		[Enum.InventoryType.IndexRobeType]           = SLOT_CHEST,
+		[Enum.InventoryType.IndexWaistType]          = SLOT_WAIST,
+		[Enum.InventoryType.IndexLegsType]           = SLOT_LEGS,
+		[Enum.InventoryType.IndexFeetType]           = SLOT_FEET,
+		[Enum.InventoryType.IndexWristType]          = SLOT_WRIST,
+		[Enum.InventoryType.IndexHandType]           = SLOT_HAND,
+		[Enum.InventoryType.IndexFingerType]         = SLOT_FINGER,
+		[Enum.InventoryType.IndexTrinketType]        = SLOT_TRINKET,
+		[Enum.InventoryType.IndexCloakType]          = SLOT_BACK,
 		[Enum.InventoryType.IndexWeaponType]         = ((weapons == "any")
 		                                               or (weapons == "dagger and any")
 		                                               or (weapons == "dagger")
@@ -15461,27 +15583,27 @@ function TyGearGetSetSlots(info)
 		                                               or ((TOC_VERSION_CURRENT < TOC_VERSION_MOP)
 		                                               and (weapons == "ranged")))
 		                                               and (CanDualWield()
-		                                               and { INVSLOT_MAINHAND, INVSLOT_OFFHAND }
-		                                               or { INVSLOT_MAINHAND })
+		                                               and WEAPON_HAND_SLOTS
+		                                               or SLOT_MAINHAND)
 		                                               or (((weapons == "weapon and shield")
 		                                               or (weapons == "2h"))
-		                                               and { INVSLOT_MAINHAND, INVSLOT_OFFHAND }
+		                                               and WEAPON_HAND_SLOTS
 		                                               or nil),
 		[Enum.InventoryType.IndexShieldType]         = ((weapons == "any")
 		                                               or (weapons == "weapon and shield")
 		                                               or (weapons == "2h"))
-		                                               and { INVSLOT_MAINHAND, INVSLOT_OFFHAND }
+		                                               and WEAPON_HAND_SLOTS
 		                                               or nil,
 		[Enum.InventoryType.Index2HweaponType]       = ((weapons == "2hDW")
 		                                               and CanDualWield() and IsPlayerSpell(46917)
 		                                               and (info.subclassID ~= Enum.ItemWeaponSubclass.Staff)
 		                                               and ((TOC_VERSION_CURRENT >= TOC_VERSION_MOP)
 		                                               or (info.subclassID ~= Enum.ItemWeaponSubclass.Polearm)))
-		                                               and { INVSLOT_MAINHAND, INVSLOT_OFFHAND }
+		                                               and WEAPON_HAND_SLOTS
 		                                               or (((weapons == "any")
 		                                               or (weapons == "2h")
 		                                               or ((weapons == "dual wield") and (not CanDualWield())))
-		                                               and { INVSLOT_TABARD }
+		                                               and SLOT_TABARD
 		                                               or nil),
 		[Enum.InventoryType.IndexWeaponmainhandType] = ((weapons == "any")
 		                                               or (weapons == "weapon and shield")
@@ -15491,10 +15613,10 @@ function TyGearGetSetSlots(info)
 		                                               or ((weapons == "dual wield") and (not IsPlayerSpell(46917)))
 		                                               or ((TOC_VERSION_CURRENT < TOC_VERSION_MOP)
 		                                               and (weapons == "ranged")))
-		                                               and { INVSLOT_MAINHAND, INVSLOT_OFFHAND }
+		                                               and WEAPON_HAND_SLOTS
 		                                               or nil,
 		[Enum.InventoryType.IndexWeaponoffhandType]  = (TyGearIsHoldableOffHand(info) and TyGearWeaponsAllowHoldableOffHand()
-		                                               and { INVSLOT_MAINHAND, INVSLOT_OFFHAND })
+		                                               and WEAPON_HAND_SLOTS)
 		                                               or ((CanDualWield()
 		                                               and ((weapons == "any")
 		                                               or (weapons == "dagger and any")
@@ -15502,30 +15624,30 @@ function TyGearGetSetSlots(info)
 		                                               or ((weapons == "dual wield") and (not IsPlayerSpell(46917)))
 		                                               or ((TOC_VERSION_CURRENT < TOC_VERSION_MOP)
 		                                               and (weapons == "ranged"))))
-		                                               and { INVSLOT_MAINHAND, INVSLOT_OFFHAND }
+		                                               and WEAPON_HAND_SLOTS
 		                                               or nil),
 		[Enum.InventoryType.IndexHoldableType]       = TyGearWeaponsAllowHoldableOffHand()
-		                                               and { INVSLOT_MAINHAND, INVSLOT_OFFHAND }
+		                                               and WEAPON_HAND_SLOTS
 		                                               or nil,
 		[Enum.InventoryType.IndexRangedType]         = (TOC_VERSION_CURRENT < TOC_VERSION_MOP)
-		                                               and { INVSLOT_RANGED }
+		                                               and SLOT_RANGED
 		                                               or ((weapons == "ranged")
-													   and { INVSLOT_MAINHAND }
+													   and SLOT_MAINHAND
 													   or nil),
 		[Enum.InventoryType.IndexThrownType]         = (TOC_VERSION_CURRENT < TOC_VERSION_MOP)
-		                                               and { INVSLOT_RANGED }
+		                                               and SLOT_RANGED
 		                                               or ((weapons == "ranged")
-													   and { INVSLOT_MAINHAND }
+													   and SLOT_MAINHAND
 													   or nil),
 		[Enum.InventoryType.IndexRangedrightType]    = (TOC_VERSION_CURRENT < TOC_VERSION_MOP)
-		                                               and { INVSLOT_RANGED }
+		                                               and SLOT_RANGED
 		                                               or ((weapons == "ranged")
-		                                               and { INVSLOT_MAINHAND }
+		                                               and SLOT_MAINHAND
 		                                               or (((info.subclassID == Enum.ItemWeaponSubclass.Wand)
-		                                               and { INVSLOT_MAINHAND, INVSLOT_OFFHAND })
+		                                               and WEAPON_HAND_SLOTS)
 		                                               or nil)),
 		[Enum.InventoryType.IndexRelicType]          = (TOC_VERSION_CURRENT < TOC_VERSION_MOP)
-		                                               and { INVSLOT_RANGED }
+		                                               and SLOT_RANGED
 		                                               or nil,
 		[Enum.InventoryType.IndexTabardType]         = nil, -- INVSLOT_TABARD is used for evaluating 2h weapons
 		[Enum.InventoryType.IndexBagType]            = TyGearBagSlotsForItem(info),
@@ -15536,7 +15658,7 @@ function TyGearGetSetSlots(info)
 
 	local result = setSlotTable[info.invType]
 	if (not result) and TyGearIsHoldableOffHand(info) and TyGearWeaponsAllowHoldableOffHand() then
-		result = { INVSLOT_MAINHAND, INVSLOT_OFFHAND }
+		result = WEAPON_HAND_SLOTS
 	end
 	TyGearSetSlotsCache[cacheKey] = result or false
 	return result
@@ -16070,13 +16192,16 @@ local TyGearItemStatsAPIFieldMap = {
 -- Strip color/texture markup so "|cnIQ3:+5|r Strength" still yields value 5, not 3 from IQ3.
 function TyGearStripTooltipMarkup(text)
 	if type(text) ~= "string" or text == "" then return text end
-	text = string.gsub(text, "|c%x%x%x%x%x%x%x%x", "")
-	text = string.gsub(text, "|cn[^:]*:", "")
-	text = string.gsub(text, "|r", "")
-	text = string.gsub(text, "|A[^|]*|a", "")
-	text = string.gsub(text, "|T[^|]*|t", "")
-	text = string.gsub(text, "|H.-|h", "")
-	text = string.gsub(text, "|h", "")
+	-- Fast path: most tooltip lines have no UI escape codes.
+	if not string.find(text, "|", 1, true) then return text end
+	local gsub = string.gsub
+	text = gsub(text, "|c%x%x%x%x%x%x%x%x", "")
+	text = gsub(text, "|cn[^:]*:", "")
+	text = gsub(text, "|r", "")
+	text = gsub(text, "|A[^|]*|a", "")
+	text = gsub(text, "|T[^|]*|t", "")
+	text = gsub(text, "|H.-|h", "")
+	text = gsub(text, "|h", "")
 	return text
 end
 
@@ -16133,12 +16258,34 @@ function TyGearApplyItemStatsFromAPI(info)
 	end
 end
 
-function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tooltipData)
-	local info = {}
+-- reuseScratch: fill TyGearScratchItemInfo instead of allocating. Callers that keep the
+-- result (BestItems, equipped cache, actions) must clone before the next scratch read.
+function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tooltipData, reuseScratch)
+	local strfind = string.find
+	local strlower = string.lower
+	local gsub = string.gsub
+	local info
+	if reuseScratch then
+		info = TyGearWipeTable(TyGearScratchItemInfo)
+	else
+		info = {}
+	end
 	info.link = link
 	local needsTooltip = not tooltipData
 
+	-- Resolve id/link before creating an Item mixin when possible (bag/equip hot paths).
 	if container and slot then
+		if not info.link and GetContainerItemLink then
+			info.link = GetContainerItemLink(container, slot)
+		end
+		if not info.id and GetContainerItemID then
+			info.id = GetContainerItemID(container, slot)
+		end
+		if not info.id then
+			info.empty = 1
+			info.name = "nothing"
+			return info
+		end
 		info.item = Item:CreateFromBagAndSlot(container, slot)
 		if info.item:IsItemEmpty() then
 			info.empty = 1
@@ -16148,8 +16295,19 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 		if not info.link then
 			info.link = info.item:GetItemLink()
 		end
-		info.id = info.item:GetItemID()
+		info.id = info.id or info.item:GetItemID()
 	elseif inventoryID then
+		if not info.link and GetInventoryItemLink then
+			info.link = GetInventoryItemLink("player", inventoryID)
+		end
+		if not info.id and GetInventoryItemID then
+			info.id = GetInventoryItemID("player", inventoryID)
+		end
+		if not info.id then
+			info.empty = 1
+			info.name = "nothing"
+			return info
+		end
 		info.item = Item:CreateFromEquipmentSlot(inventoryID)
 		if info.item:IsItemEmpty() then
 			info.empty = 1
@@ -16159,7 +16317,7 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 		if not info.link then
 			info.link = info.item:GetItemLink()
 		end
-		info.id = info.item:GetItemID()
+		info.id = info.id or info.item:GetItemID()
 	elseif lootRollID then
 		if not info.link then
 			info.link = TyGearGetLootRollItemLinkSafe and TyGearGetLootRollItemLinkSafe(lootRollID) or GetLootRollItemLink(lootRollID)
@@ -16306,12 +16464,19 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 
 	-- Reuse a complete parse of this link (scan → junk marks → upgrade marks → tooltips).
 	if info.link then
-		local cached = TyGearCacheGetItemInfo(info.link)
+		local liveItem, liveLoc, liveLink, liveId = info.item, info.itemLocation, info.link, info.id
+		local cached
+		if reuseScratch then
+			-- Copy into scratch; preserve live Item/location across the wipe inside CopyItemInfoInto.
+			cached = TyGearCacheGetItemInfo(liveLink, info, false)
+		else
+			cached = TyGearCacheGetItemInfo(liveLink)
+		end
 		if cached then
-			cached.item = info.item
-			cached.itemLocation = info.itemLocation
-			cached.link = info.link
-			cached.id = info.id or cached.id
+			cached.item = liveItem
+			cached.itemLocation = liveLoc
+			cached.link = liveLink
+			cached.id = liveId or cached.id
 			cached.equipped = not not inventoryID
 			if cached.item and cached.item.GetItemGUID then
 				local ok, guid = pcall(cached.item.GetItemGUID, cached.item)
@@ -16395,9 +16560,7 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 			info.unusable = 1
 			info.reason = "(invalid item for "..RAID_CLASS_COLORS[class]:WrapTextInColorCode(spec.." "..localizedClass)..")"
 		else
-			for _, slot in pairs(info.validGearSlots) do
-				info.numValidGearSlots = info.numValidGearSlots + 1
-			end
+			info.numValidGearSlots = #info.validGearSlots
 		end
 	end
 
@@ -16472,9 +16635,9 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 			elseif type(textRightText) == "string" then
 				textRightText = TyGearStripTooltipMarkup(textRightText)
 			end
-			local text = select(1,string.gsub(textLeftText:lower(),",",""))
+			local text = select(1,gsub(strlower(textLeftText),",",""))
 			if type(textRightText) == "string" and textRightText ~= "" then
-				text = text.." "..select(1, string.gsub(textRightText:lower(), ",", ""))
+				text = text.." "..select(1, gsub(strlower(textRightText), ",", ""))
 			end
 			if TyGearLineIsItemEffect(text) then
 				info.sawEquipEffect = 1
@@ -16503,15 +16666,15 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 			if (i==2 or i==3) then
 				-- local currentItem = GameTooltip:GetItem()
 				-- if currentItem and info.id == Item:CreateFromItemLink(currentItem):GetItemID() then TyGearPrint(text,3) end
-				if string.find(textLeftText, ITEM_BIND_ON_EQUIP) or
-				string.find(textLeftText, ITEM_BIND_ON_USE) then
+				if (ITEM_BIND_ON_EQUIP and strfind(textLeftText, ITEM_BIND_ON_EQUIP, 1, true)) or
+				(ITEM_BIND_ON_USE and strfind(textLeftText, ITEM_BIND_ON_USE, 1, true)) then
 					info.boe = 1
 				end
-				if string.find(textLeftText, ITEM_SOULBOUND) or
-				string.find(textLeftText, ITEM_BIND_ON_PICKUP) or
-				string.find(textLeftText, ITEM_BIND_TO_ACCOUNT) or
-				string.find(textLeftText, ITEM_BIND_TO_BNETACCOUNT) or
-				string.find(textLeftText, ITEM_BIND_QUEST) then
+				if (ITEM_SOULBOUND and strfind(textLeftText, ITEM_SOULBOUND, 1, true)) or
+				(ITEM_BIND_ON_PICKUP and strfind(textLeftText, ITEM_BIND_ON_PICKUP, 1, true)) or
+				(ITEM_BIND_TO_ACCOUNT and strfind(textLeftText, ITEM_BIND_TO_ACCOUNT, 1, true)) or
+				(ITEM_BIND_TO_BNETACCOUNT and strfind(textLeftText, ITEM_BIND_TO_BNETACCOUNT, 1, true)) or
+				(ITEM_BIND_QUEST and strfind(textLeftText, ITEM_BIND_QUEST, 1, true)) then
 					info.bop = 1
 				end
 			end
@@ -16522,7 +16685,7 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 			end
 			if textLeftText == ITEM_UNIQUE or textLeftText == ITEM_UNIQUE_EQUIPPABLE then
 				info.unique = 1
-			elseif string.find(textLeftText, ITEM_UNIQUE_EQUIPPABLE_SANITIZED_PATTERN) then
+			elseif strfind(textLeftText, ITEM_UNIQUE_EQUIPPABLE_SANITIZED_PATTERN) then
 				local uniqueType, numEquippable = string.match(textLeftText, ITEM_UNIQUE_EQUIPPABLE_SANITIZED_PATTERN.."[：:]+ ?(%C-) ?[%(（]-(%d+)[%)）]-$")
 				if uniqueType and numEquippable then
 					info.uniqueType = uniqueType
@@ -16531,20 +16694,20 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 				TyGearPrint("TyGear: uniqueType, numEquippable in \""..textLeftText.."\": \""..tostring(uniqueType).."\", "..tostring(numEquippable), 3)
 			end
 			local multiplier = 1.0
-			if string.find(text, "chance to") and not string.find(text, "improves") then multiplier = multiplier/3.0 end
-			if string.find(text, "use:") then multiplier = multiplier/6.0 end
+			if strfind(text, "chance to", 1, true) and not strfind(text, "improves", 1, true) then multiplier = multiplier/3.0 end
+			if strfind(text, "use:", 1, true) then multiplier = multiplier/6.0 end
 			-- don't count greyed out set bonus lines
-			if r < 0.8 and g < 0.8 and b < 0.8 and string.find(text, "set:") then multiplier = 0 end
+			if r < 0.8 and g < 0.8 and b < 0.8 and strfind(text, "set:", 1, true) then multiplier = 0 end
 			-- note: these proc checks may not be correct for all cases
-			if string.find(text, "chance") or string.find(text, "use:") then
-				if string.find(text, "deal damage") then multiplier = multiplier * (TyGearCurrentWeighting.DamageProc or 0) end
-				if string.find(text, "damage and healing") then multiplier = multiplier * math.max((TyGearCurrentWeighting.HealingProc or 0), (TyGearCurrentWeighting.DamageProc or 0))
-				elseif string.find(text, "healing spells") then multiplier = multiplier * (TyGearCurrentWeighting.HealingProc or 0)
-				elseif string.find(text, "damage spells") then multiplier = multiplier * (TyGearCurrentWeighting.DamageSpellProc or 0)
+			if strfind(text, "chance", 1, true) or strfind(text, "use:", 1, true) then
+				if strfind(text, "deal damage", 1, true) then multiplier = multiplier * (TyGearCurrentWeighting.DamageProc or 0) end
+				if strfind(text, "damage and healing", 1, true) then multiplier = multiplier * math.max((TyGearCurrentWeighting.HealingProc or 0), (TyGearCurrentWeighting.DamageProc or 0))
+				elseif strfind(text, "healing spells", 1, true) then multiplier = multiplier * (TyGearCurrentWeighting.HealingProc or 0)
+				elseif strfind(text, "damage spells", 1, true) then multiplier = multiplier * (TyGearCurrentWeighting.DamageSpellProc or 0)
 				end
-				if string.find(text, "melee and ranged") then multiplier = multiplier * math.max((TyGearCurrentWeighting.MeleeProc or 0), (TyGearCurrentWeighting.RangedProc or 0))
-				elseif string.find(text, "melee attacks") then multiplier = multiplier * (TyGearCurrentWeighting.MeleeProc or 0)
-				elseif string.find(text, "ranged attacks") then multiplier = multiplier * (TyGearCurrentWeighting.RangedProc or 0)
+				if strfind(text, "melee and ranged", 1, true) then multiplier = multiplier * math.max((TyGearCurrentWeighting.MeleeProc or 0), (TyGearCurrentWeighting.RangedProc or 0))
+				elseif strfind(text, "melee attacks", 1, true) then multiplier = multiplier * (TyGearCurrentWeighting.MeleeProc or 0)
+				elseif strfind(text, "ranged attacks", 1, true) then multiplier = multiplier * (TyGearCurrentWeighting.RangedProc or 0)
 				end
 			end
 			local value = tonumber(string.match(text, "-?[0-9]+%.?[0-9]*")) or 0
@@ -16555,101 +16718,101 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 			end
 			if value > 0
 			and (
-				string.find(text, " bag") or
-				string.find(text, " pouch") or
-				string.find(text, " pack") or
-				string.find(text, " sack") or
-				string.find(text, " satchel") or
-				string.find(text, " quiver") or
-				string.find(text, " ammo pouch") or
-				string.find(text, " tackle box")
+				strfind(text, " bag", 1, true) or
+				strfind(text, " pouch", 1, true) or
+				strfind(text, " pack", 1, true) or
+				strfind(text, " sack", 1, true) or
+				strfind(text, " satchel", 1, true) or
+				strfind(text, " quiver", 1, true) or
+				strfind(text, " ammo pouch", 1, true) or
+				strfind(text, " tackle box", 1, true)
 			) then
 				info.numBagSlots = (info.numBagSlots or 0) + value
 			end
 			if value > 0
 			and info.isAmmoBag
-			and string.find(text, "ranged attack speed") then
+			and strfind(text, "ranged attack speed", 1, true) then
 				info.ammoBagRangedAttackSpeed = (info.ammoBagRangedAttackSpeed or 0) + value
 			end
-			if string.find(text, "already known") then
+			if strfind(text, "already known", 1, true) then
 				info.alreadyKnown = 1
 				info.unusable = 1
 				info.reason = "(this item has been learned already)"
 			end
 			local isHealer = spec=="Holy" or spec=="Restoration" or spec=="Mistweaver" or spec=="Discipline"
-			if string.find(text, L["strength"]) then info.Strength = (info.Strength or 0) + value end
-			if string.find(text, L["agility"]) then info.Agility = (info.Agility or 0) + value end
-			if string.find(text, L["intellect"]) then info.Intellect = (info.Intellect or 0) + value end
-			if string.find(text, L["stamina"]) then info.Stamina = (info.Stamina or 0) + value end
-			if string.find(text, L["spirit"]) then info.Spirit = (info.Spirit or 0) + value end
-			if string.find(text, L["armor"]) and not string.find(text, "lowers their armor") and not string.find(text, "armor penetration") then info.Armor = (info.Armor or 0) + value end
+			if L["strength"] and strfind(text, L["strength"], 1, true) then info.Strength = (info.Strength or 0) + value end
+			if L["agility"] and strfind(text, L["agility"], 1, true) then info.Agility = (info.Agility or 0) + value end
+			if L["intellect"] and strfind(text, L["intellect"], 1, true) then info.Intellect = (info.Intellect or 0) + value end
+			if L["stamina"] and strfind(text, L["stamina"], 1, true) then info.Stamina = (info.Stamina or 0) + value end
+			if L["spirit"] and strfind(text, L["spirit"], 1, true) then info.Spirit = (info.Spirit or 0) + value end
+			if L["armor"] and strfind(text, L["armor"], 1, true) and not strfind(text, "lowers their armor", 1, true) and not strfind(text, "armor penetration", 1, true) then info.Armor = (info.Armor or 0) + value end
 			TyGearReadAttackPowerLine(info, text, value, class)
-			if ((string.find(text, "spell power") or string.find(text, "spell damage")) or
-				string.find(text, "damage and healing") or
-				(string.find(text, "frost spell damage") or string.find(text, "damage done by frost spells and effects")) and (spec=="Frost" or class=="MAGE" and spec=="None") or
-				(string.find(text, "fire spell damage") or string.find(text, "damage done by fire spells and effects")) and (spec=="Fire" or class=="MAGE" and spec=="None") or
-				(string.find(text, "arcane spell damage") or string.find(text, "damage done by arcane spells and effects")) and (spec=="Arcane" or class=="MAGE" and spec=="None") or
-				(string.find(text, "shadow spell damage") or string.find(text, "damage done by shadow spells and effects")) and (class=="WARLOCK") or
-				(string.find(text, "nature spell damage") or string.find(text, "damage done by nature spells and effects")) and (spec=="Balance" or class=="DRUID" and spec=="None") or
-				(string.find(text, "healing") and isHealer) or
-				(string.find(text, "increases healing done") and isHealer)) then info.SpellPower = (info.SpellPower or 0) + value
-			elseif IS_WOW_FOREVER and string.find(text, "healing") then
+			if ((strfind(text, "spell power", 1, true) or strfind(text, "spell damage", 1, true)) or
+				strfind(text, "damage and healing", 1, true) or
+				(strfind(text, "frost spell damage", 1, true) or strfind(text, "damage done by frost spells and effects", 1, true)) and (spec=="Frost" or class=="MAGE" and spec=="None") or
+				(strfind(text, "fire spell damage", 1, true) or strfind(text, "damage done by fire spells and effects", 1, true)) and (spec=="Fire" or class=="MAGE" and spec=="None") or
+				(strfind(text, "arcane spell damage", 1, true) or strfind(text, "damage done by arcane spells and effects", 1, true)) and (spec=="Arcane" or class=="MAGE" and spec=="None") or
+				(strfind(text, "shadow spell damage", 1, true) or strfind(text, "damage done by shadow spells and effects", 1, true)) and (class=="WARLOCK") or
+				(strfind(text, "nature spell damage", 1, true) or strfind(text, "damage done by nature spells and effects", 1, true)) and (spec=="Balance" or class=="DRUID" and spec=="None") or
+				(strfind(text, "healing", 1, true) and isHealer) or
+				(strfind(text, "increases healing done", 1, true) and isHealer)) then info.SpellPower = (info.SpellPower or 0) + value
+			elseif IS_WOW_FOREVER and strfind(text, "healing", 1, true) then
 				-- on WoW Forever, bonus healing also grants spell damage at one third of its value
 				info.SpellPower = (info.SpellPower or 0) + (value / 3)
 			end
 			if IS_WOW_FOREVER then
 				-- WoW Forever combines melee, ranged and spell critical strike on gear
-				if string.find(text, "critical strike") then info.Crit = (info.Crit or 0) + value end
+				if strfind(text, "critical strike", 1, true) then info.Crit = (info.Crit or 0) + value end
 			elseif TOC_VERSION_CURRENT < TOC_VERSION_WOTLK then
-				if string.find(text, "critical strike with spells by") or string.find(text, "spell critical strike") or string.find(text, "spell critical rating") then info.SpellCrit = (info.SpellCrit or 0) + value end
-				if string.find(text, "critical strike by") then info.Crit = (info.Crit or 0) + value end
-				if string.find(text, "hit with spells by") or string.find(text, "spell hit rating by") then info.SpellHit = (info.SpellHit or 0) + value end
-				if string.find(text, "critical strike by") then info.Crit = (info.Crit or 0) + value end
+				if strfind(text, "critical strike with spells by", 1, true) or strfind(text, "spell critical strike", 1, true) or strfind(text, "spell critical rating", 1, true) then info.SpellCrit = (info.SpellCrit or 0) + value end
+				if strfind(text, "critical strike by", 1, true) then info.Crit = (info.Crit or 0) + value end
+				if strfind(text, "hit with spells by", 1, true) or strfind(text, "spell hit rating by", 1, true) then info.SpellHit = (info.SpellHit or 0) + value end
+				if strfind(text, "critical strike by", 1, true) then info.Crit = (info.Crit or 0) + value end
 			else
-				if string.find(text, "critical strike") then info.Crit = (info.Crit or 0) + value end
+				if strfind(text, "critical strike", 1, true) then info.Crit = (info.Crit or 0) + value end
 			end
 			if TOC_VERSION_CURRENT < TOC_VERSION_WOD then
-				if string.find(text, "hit by") or string.find(text, "improves hit rating by") or string.find(text, "your hit rating by")
-				or (IS_WOW_FOREVER and string.find(text, "hit rating")) then
+				if strfind(text, "hit by", 1, true) or strfind(text, "improves hit rating by", 1, true) or strfind(text, "your hit rating by", 1, true)
+				or (IS_WOW_FOREVER and strfind(text, "hit rating", 1, true)) then
 					info.Hit = (info.Hit or 0) + value
 				end
 			end
 			if IS_WOW_FOREVER then
-				if string.find(text, "expertise") then info.Expertise = (info.Expertise or 0) + value end
-				if string.find(text, "armor penetration") then info.ArmorPenetration = (info.ArmorPenetration or 0) + value end
-				if string.find(text, "spell penetration") then info.SpellPenetration = (info.SpellPenetration or 0) + value end
+				if strfind(text, "expertise", 1, true) then info.Expertise = (info.Expertise or 0) + value end
+				if strfind(text, "armor penetration", 1, true) then info.ArmorPenetration = (info.ArmorPenetration or 0) + value end
+				if strfind(text, "spell penetration", 1, true) then info.SpellPenetration = (info.SpellPenetration or 0) + value end
 			end
-			if string.find(text, "haste") then info.Haste = (info.Haste or 0) + value end
-			if string.find(text, "mana per 5") or string.find(text, "mana every 5") then info.Mp5 = (info.Mp5 or 0) + value end
-			if string.find(text, "meta socket") then info.MetaSockets = info.MetaSockets + 1 end
-			if string.find(text, "red socket") then info.RedSockets = info.RedSockets + 1 end
-			if string.find(text, "yellow socket") then info.YellowSockets = info.YellowSockets + 1 end
-			if string.find(text, "blue socket") then info.BlueSockets = info.BlueSockets + 1 end
-			if string.find(text, "dodge") then info.Dodge = (info.Dodge or 0) + value end
-			if string.find(text, "parry") then info.Parry = (info.Parry or 0) + value end
-			if string.find(text, L["block"]) then info.Block = (info.Block or 0) + value end
-			if string.find(text, "defense") then info.Defense = (info.Defense or 0) + value end
-			if string.find(text, "mastery") then info.Mastery = (info.Mastery or 0) + value end
-			if string.find(text, "multistrike") then info.Multistrike = (info.Multistrike or 0) + value end
-			if string.find(text, "versatility") then info.Versatility = (info.Versatility or 0) + value end
-			if string.find(text, "experience gained") then info.ExperienceGained = (info.ExperienceGained or 0) + value end
+			if strfind(text, "haste", 1, true) then info.Haste = (info.Haste or 0) + value end
+			if strfind(text, "mana per 5", 1, true) or strfind(text, "mana every 5", 1, true) then info.Mp5 = (info.Mp5 or 0) + value end
+			if strfind(text, "meta socket", 1, true) then info.MetaSockets = info.MetaSockets + 1 end
+			if strfind(text, "red socket", 1, true) then info.RedSockets = info.RedSockets + 1 end
+			if strfind(text, "yellow socket", 1, true) then info.YellowSockets = info.YellowSockets + 1 end
+			if strfind(text, "blue socket", 1, true) then info.BlueSockets = info.BlueSockets + 1 end
+			if strfind(text, "dodge", 1, true) then info.Dodge = (info.Dodge or 0) + value end
+			if strfind(text, "parry", 1, true) then info.Parry = (info.Parry or 0) + value end
+			if L["block"] and strfind(text, L["block"], 1, true) then info.Block = (info.Block or 0) + value end
+			if strfind(text, "defense", 1, true) then info.Defense = (info.Defense or 0) + value end
+			if strfind(text, "mastery", 1, true) then info.Mastery = (info.Mastery or 0) + value end
+			if strfind(text, "multistrike", 1, true) then info.Multistrike = (info.Multistrike or 0) + value end
+			if strfind(text, "versatility", 1, true) then info.Versatility = (info.Versatility or 0) + value end
+			if strfind(text, "experience gained", 1, true) then info.ExperienceGained = (info.ExperienceGained or 0) + value end
 			-- Base weapon damage/speed are not in GetItemStats; parse from tooltip lines.
 			TyGearParseWeaponTooltipLine(info, text)
 			--check for being a pattern or the like
-			if string.find(text, "pattern:") then info.unusable = 1 end
-			if string.find(text, "plans:") then info.unusable = 1 end
+			if strfind(text, "pattern:", 1, true) then info.unusable = 1 end
+			if strfind(text, "plans:", 1, true) then info.unusable = 1 end
 
 			--check for red text on the left
 			if (not isInItemSetSection) and ((g==0 or r/g>3) and (b==0 or r/b>3) and math.abs(b-g)<0.1 and r>0.5 and textLeftText) then --this is red text
 				-- An untrained weapon skill the class can still learn is not a hard reject.
 				-- Other red text (level, class, reputation) still makes the item unusable.
-				if TyGearLineIsLearnableWeaponSkillRequirement(info, string.lower(textLeftText)) then
+				if TyGearLineIsLearnableWeaponSkillRequirement(info, strlower(textLeftText)) then
 					info.missingWeaponSkill = 1
 				else
 					--if Within5levels was already set but we found another red text, clear it, because we really can't use this
 					if info.Within5levels then info.Within5levels = nil end
 					--if there's not already a reason we cannot use and this is just a required level, check if it's within 5 levels
-					if (not info.unusable and string.find(text, "requires level") and value - UnitLevel("player") <= 5) then
+					if (not info.unusable and strfind(text, "requires level", 1, true) and value - UnitLevel("player") <= 5) then
 						info.Within5levels = 1
 					end
 					info.reason = "(found red text: \""..((textLeftText:len() > 25) and ((textLeftText):sub(1,20).."[...]") or textLeftText).."\")"
@@ -16668,7 +16831,7 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 				if rr and rg and rb
 				and (not isInItemSetSection)
 				and ((rg==0 or rr/rg>3) and (rb==0 or rr/rb>3) and math.abs(rb-rg)<0.1 and rr>0.5 and textRightText) then --this is red text
-					local rightLower = string.lower(textRightText)
+					local rightLower = strlower(textRightText)
 					if TyGearLineIsLearnableWeaponSkillRequirement(info, rightLower) then
 						info.missingWeaponSkill = 1
 					else
@@ -17179,6 +17342,8 @@ end
 
 function TyGearDetermineItemScore(info, gearSlot)
 	if info.empty then return 0 end
+	local UnitLevel = UnitLevel
+	local UnitClassBase = UnitClassBase
 	-- Slot matters for dual-wield OH swing EP; TABARD (virtual 2H) uses MH weights.
 	local scoreSlot = gearSlot
 	if scoreSlot == INVSLOT_TABARD then
@@ -17186,17 +17351,12 @@ function TyGearDetermineItemScore(info, gearSlot)
 	end
 	local cacheKey = info.link or info.guid or info.id
 	if cacheKey and scoreSlot and info.classID == Enum.ItemClass.Weapon then
-		cacheKey = cacheKey..":"..tostring(scoreSlot)
+		cacheKey = string.format("%s:%s", tostring(cacheKey), tostring(scoreSlot))
 	end
 	if cacheKey and TyGearScoreCache[cacheKey] ~= nil then
 		return TyGearScoreCache[cacheKey]
 	end
-	local function storeScore(score)
-		if cacheKey then
-			TyGearScoreCache[cacheKey] = score
-		end
-		return score
-	end
+	local score
 	if info.classID == Enum.ItemClass.Container then
 		-- Bags are scored by how many slots they add. Dedicated reagent bags and Forever
 		-- profession/soul bags (reagent-slot fillers) use the real slot count so a Mining Pack
@@ -17205,86 +17365,86 @@ function TyGearDetermineItemScore(info, gearSlot)
 		or info.isReagentBag
 		or TyGearIsReagentBag(info)
 		or TyGearUsesReagentBagSlot(info) then
-			return storeScore(info.numBagSlots or 0)
+			score = info.numBagSlots or 0
 		else
-			return storeScore((info.numBagSlots or 0) * E) -- specialized bags suck, so consider them only better than nothing
+			score = (info.numBagSlots or 0) * E -- specialized bags suck, so consider them only better than nothing
 		end
 	elseif info.isAmmoBag and info.numBagSlots and (UnitClassBase("player") == "HUNTER") then
-		return storeScore(info.numBagSlots + (info.ammoBagRangedAttackSpeed and info.ammoBagRangedAttackSpeed or 0))
-	end
-
-	if TyGearUsingPawn() then
+		score = info.numBagSlots + (info.ammoBagRangedAttackSpeed and info.ammoBagRangedAttackSpeed or 0)
+	elseif TyGearUsingPawn() then
 		local pawnItemData = PawnGetItemData(info.link)
 		if pawnItemData then
-			local score = PawnGetSingleValueFromItem(pawnItemData, TyGearGetPawnScaleName()) or 0
-			-- Gear is never worth a negative score.
-			if score < 0 then
-				score = 0
-			end
-			if score == 0 then
-				return storeScore(E)
-			else
-				return storeScore(score)
-			end
+			score = PawnGetSingleValueFromItem(pawnItemData, TyGearGetPawnScaleName()) or 0
+			if score < 0 then score = 0 end
+			if score == 0 then score = E end
 		end
 	end
 
-	-- This error trap sucks, but execution can reach here with no TyGearCurrentWeighting and I don't know how
-	if (not TyGearCurrentWeighting) then
-		TyGearSetStatWeights()
-		if (not TyGearCurrentWeighting) then return storeScore(0) end
+	if score == nil then
+		-- This error trap sucks, but execution can reach here with no TyGearCurrentWeighting and I don't know how
+		if (not TyGearCurrentWeighting) then
+			TyGearSetStatWeights()
+			if (not TyGearCurrentWeighting) then
+				if cacheKey then TyGearScoreCache[cacheKey] = 0 end
+				return 0
+			end
+		end
+
+		-- Green/white stats from GetItemStats + tooltip. Weapon swing EP is separate (base damage/speed).
+		local w = TyGearCurrentWeighting
+		score = (w.Strength or 0) * (info.Strength or 0) +
+			(w.Agility or 0) * (info.Agility or 0) +
+			(w.Stamina or 0) * (info.Stamina or 0) +
+			(w.Intellect or 0) * (info.Intellect or 0) +
+			(w.Spirit or 0) * (info.Spirit or 0) +
+			(w.Armor or 0) * (info.Armor or 0) +
+			(w.Dodge or 0) * (info.Dodge or 0) +
+			(w.Parry or 0) * (info.Parry or 0) +
+			(w.Block or 0) * (info.Block or 0) +
+			(w.Defense or 0) * (info.Defense or 0) +
+			(w.SpellPower or 0) * (info.SpellPower or 0) +
+			(w.SpellPenetration or 0) * (info.SpellPenetration or 0) +
+			(w.Haste or 0) * (info.Haste or 0) +
+			(w.Mp5 or 0) * (info.Mp5 or 0) +
+			(w.AttackPower or 0) * (info.AttackPower or 0) +
+			TyGearRangedAttackPowerWeight() * (info.RangedAttackPower or 0) +
+			(w.ArmorPenetration or 0) * (info.ArmorPenetration or 0) +
+			(w.Crit or 0) * (info.Crit or 0) +
+			(w.SpellCrit or 0) * (info.SpellCrit or 0) +
+			(w.Hit or 0) * (info.Hit or 0) +
+			(w.SpellHit or 0) * (info.SpellHit or 0) +
+			(w.Expertise or 0) * (info.Expertise or 0) +
+			(w.RedSockets or 0) * (info.RedSockets or 0) +
+			(w.YellowSockets or 0) * (info.YellowSockets or 0) +
+			(w.BlueSockets or 0) * (info.BlueSockets or 0) +
+			(w.MetaSockets or 0) * (info.MetaSockets or 0) +
+			(w.Mastery or 0) * (info.Mastery or 0) +
+			(w.Multistrike or 0) * (info.Multistrike or 0) +
+			(w.Versatility or 0) * (info.Versatility or 0) +
+			((UnitLevel("player") < maxPlayerLevel and not (IsXPUserDisabled and IsXPUserDisabled())) and
+			(w.ExperienceGained or 0) * (info.ExperienceGained or 0) or 0)
+
+		if w.weapon then
+			score = score + TyGearGetWeaponSwingEP(info, scoreSlot)
+		else
+			score = score
+				+ (w.DPS or 0) * (info.DPS or 0)
+				+ (w.Damage or 0) * (info.Damage or 0)
+		end
+
+		-- Gear is never worth a negative score (speed penalties and negative weights included).
+		if score < 0 then
+			score = 0
+		end
+		if score == 0 then
+			score = E
+		end
 	end
 
-	-- Green/white stats from GetItemStats + tooltip. Weapon swing EP is separate (base damage/speed).
-	local score = (TyGearCurrentWeighting.Strength or 0) * (info.Strength or 0) +
-		(TyGearCurrentWeighting.Agility or 0) * (info.Agility or 0) +
-		(TyGearCurrentWeighting.Stamina or 0) * (info.Stamina or 0) +
-		(TyGearCurrentWeighting.Intellect or 0) * (info.Intellect or 0) +
-		(TyGearCurrentWeighting.Spirit or 0) * (info.Spirit or 0) +
-		(TyGearCurrentWeighting.Armor or 0) * (info.Armor or 0) +
-		(TyGearCurrentWeighting.Dodge or 0) * (info.Dodge or 0) +
-		(TyGearCurrentWeighting.Parry or 0) * (info.Parry or 0) +
-		(TyGearCurrentWeighting.Block or 0) * (info.Block or 0) +
-		(TyGearCurrentWeighting.Defense or 0) * (info.Defense or 0) +
-		(TyGearCurrentWeighting.SpellPower or 0) * (info.SpellPower or 0) +
-		(TyGearCurrentWeighting.SpellPenetration or 0) * (info.SpellPenetration or 0) +
-		(TyGearCurrentWeighting.Haste or 0) * (info.Haste or 0) +
-		(TyGearCurrentWeighting.Mp5 or 0) * (info.Mp5 or 0) +
-		(TyGearCurrentWeighting.AttackPower or 0) * (info.AttackPower or 0) +
-		TyGearRangedAttackPowerWeight() * (info.RangedAttackPower or 0) +
-		(TyGearCurrentWeighting.ArmorPenetration or 0) * (info.ArmorPenetration or 0) +
-		(TyGearCurrentWeighting.Crit or 0) * (info.Crit or 0) +
-		(TyGearCurrentWeighting.SpellCrit or 0) * (info.SpellCrit or 0) +
-		(TyGearCurrentWeighting.Hit or 0) * (info.Hit or 0) +
-		(TyGearCurrentWeighting.SpellHit or 0) * (info.SpellHit or 0) +
-		(TyGearCurrentWeighting.Expertise or 0) * (info.Expertise or 0) +
-		(TyGearCurrentWeighting.RedSockets or 0) * (info.RedSockets or 0) +
-		(TyGearCurrentWeighting.YellowSockets or 0) * (info.YellowSockets or 0) +
-		(TyGearCurrentWeighting.BlueSockets or 0) * (info.BlueSockets or 0) +
-		(TyGearCurrentWeighting.MetaSockets or 0) * (info.MetaSockets or 0) +
-		(TyGearCurrentWeighting.Mastery or 0) * (info.Mastery or 0) +
-		(TyGearCurrentWeighting.Multistrike or 0) * (info.Multistrike or 0) +
-		(TyGearCurrentWeighting.Versatility or 0) * (info.Versatility or 0) +
-		((UnitLevel("player") < maxPlayerLevel and not (IsXPUserDisabled and IsXPUserDisabled())) and
-		(TyGearCurrentWeighting.ExperienceGained or 0) * (info.ExperienceGained or 0) or 0)
-
-	if TyGearCurrentWeighting.weapon then
-		score = score + TyGearGetWeaponSwingEP(info, scoreSlot)
-	else
-		score = score
-			+ (TyGearCurrentWeighting.DPS or 0) * (info.DPS or 0)
-			+ (TyGearCurrentWeighting.Damage or 0) * (info.Damage or 0)
+	if cacheKey then
+		TyGearScoreCache[cacheKey] = score or 0
 	end
-
-	-- Gear is never worth a negative score (speed penalties and negative weights included).
-	if score < 0 then
-		score = 0
-	end
-	if score == 0 then
-		return storeScore(E)
-	else
-		return storeScore(score or 0)
-	end
+	return score or 0
 end
 
 function TyGearInventoryItemIs(itemID, slot)
@@ -17556,7 +17716,7 @@ function TyGearStartEquipPiece(spec)
 				if opposite and GetInventoryItemID("player", opposite) == wantedID then
 					foundSlot = opposite
 				else
-					for _, slot in ipairs({ INVSLOT_MAINHAND, INVSLOT_OFFHAND }) do
+					for _, slot in ipairs(WEAPON_HAND_SLOTS) do
 						if GetInventoryItemID("player", slot) == wantedID then
 							foundSlot = slot
 							break
@@ -17566,15 +17726,9 @@ function TyGearStartEquipPiece(spec)
 			end
 			if foundSlot then sourceSlot = foundSlot end
 		end
-		spec.reagentSourceSlot = spec.reagentSourceSlot or sourceSlot
+		spec.reagentSourceSlot = sourceSlot
 		PickupInventoryItem(sourceSlot)
-		local landed = TyGearEquipActionBag(spec, function()
-			if sourceSlot == INVSLOT_MAINHAND or sourceSlot == INVSLOT_OFFHAND then
-				EquipCursorItem(sourceSlot)
-			else
-				PutItemInBag(sourceSlot)
-			end
-		end)
+		local landed = TyGearEquipActionBag(spec, TyGearEnsureEquipPutBackSource(spec))
 		TyGearClearCursorBeforeEquip()
 		if landed then
 			spec.fromEquippedSlot = nil
@@ -17612,11 +17766,8 @@ function TyGearStartEquipPiece(spec)
 		PickupContainerItem(destBag, destSlot)
 		spec.container, spec.slot = destBag, destSlot
 	end
-	local sourceContainer, sourceSlot = spec.container, spec.slot
-	PickupContainerItem(sourceContainer, sourceSlot)
-	local landed = TyGearEquipActionBag(spec, function()
-		PickupContainerItem(sourceContainer, sourceSlot)
-	end)
+	PickupContainerItem(spec.container, spec.slot)
+	local landed = TyGearEquipActionBag(spec, TyGearEnsureEquipPutBackBag(spec))
 	TyGearClearCursorBeforeEquip()
 	return landed and true or false
 end
@@ -17757,7 +17908,7 @@ function TyGearResolveWeaponEquipSource(spec)
 			if opposite and GetInventoryItemID("player", opposite) == wantedID then
 				sourceSlot = opposite
 			else
-				for _, slot in ipairs({ INVSLOT_MAINHAND, INVSLOT_OFFHAND }) do
+				for _, slot in ipairs(WEAPON_HAND_SLOTS) do
 					if GetInventoryItemID("player", slot) == wantedID then
 						sourceSlot = slot
 						break
@@ -17793,6 +17944,66 @@ function TyGearEquipWeaponHandSpec(spec)
 		return true
 	end
 	return false
+end
+
+-- Stable put-back callbacks stored on the action (allocated once per equip, not per OnUpdate tick).
+-- Globals (not locals) so earlier equip helpers in this file can call them.
+function TyGearEnsureEquipPutBackReturn(curAction)
+	if not curAction.putBackReturn then
+		curAction.putBackReturn = function()
+			TyGearReturnCursorItem(curAction)
+		end
+	end
+	return curAction.putBackReturn
+end
+
+function TyGearEnsureEquipPutBackSource(curAction)
+	if not curAction.putBackSource then
+		curAction.putBackSource = function()
+			local sourceSlot = curAction.reagentSourceSlot or curAction.fromEquippedSlot
+			if sourceSlot == INVSLOT_MAINHAND or sourceSlot == INVSLOT_OFFHAND then
+				EquipCursorItem(sourceSlot)
+			else
+				PutItemInBag(sourceSlot)
+			end
+		end
+	end
+	return curAction.putBackSource
+end
+
+function TyGearEnsureEquipPutBackBag(curAction)
+	if not curAction.putBackBag then
+		curAction.putBackBag = function()
+			if curAction.container and curAction.slot then
+				PickupContainerItem(curAction.container, curAction.slot)
+			end
+		end
+	end
+	return curAction.putBackBag
+end
+
+function TyGearEquipHandMatches(spec)
+	return spec and spec.info and GetInventoryItemID("player", spec.replaceSlot) == spec.info.id
+end
+
+function TyGearFinishEquipAction(curAction, actionIndex)
+	curAction.ensuringEquipped = nil
+	local moreEquipsPending
+	for j = 1, #TyGearActionQueue do
+		if j ~= actionIndex then
+			local other = TyGearActionQueue[j]
+			if other.t and TyGearActionIsEquip(other) then
+				moreEquipsPending = 1
+				break
+			end
+		end
+	end
+	if not moreEquipsPending then
+		TyGearUpdateEquippedItems()
+		TyGearPlayUpgradeEquippedChime()
+	end
+	curAction.t = nil
+	queueQueueRebuild = 1
 end
 
 function TyGearEquipActionBag(curAction, putBack)
@@ -18234,6 +18445,8 @@ function TyGearTooltipHook(tooltip, tooltipData)
 		TyGearPrint("TyGear: No item link for "..(name or "(no name)").." on "..tooltipName,3)
 		return
 	end
+	-- Link cache inside ReadItemInfo avoids re-parsing; remember last link for diagnostics.
+	TyGearLastTooltipScoreLink = link
 	local info = TyGearReadItemInfo(nil,nil,nil,nil,link,tooltipData)
 
 	if (not isAComparisonTooltip) and (not info.guid) then
@@ -18538,8 +18751,10 @@ function TyGearMain()
 		TyGearStopMainLoopIfIdle()
 		return
 	end
-	if (GetTime() - tUpdate > 0.05) then
-		tUpdate = GetTime()
+	local GetTime = GetTime
+	local now = GetTime()
+	if (now - tUpdate > 0.05) then
+		tUpdate = now
 		--future actions
 		local queuedActionCount = #TyGearActionQueue
 		for i = 1, queuedActionCount do
@@ -18547,7 +18762,7 @@ function TyGearMain()
 
 			-- if there's any item data missing, don't do anything that matters and instead try updating again
 			if curAction.t and curAction.action == "localupdate" then
-				if GetTime() > curAction.t then
+				if now > curAction.t then
 					TyGearSomeItemDataIsMissing = nil
 					curAction.t = nil
 					queueQueueRebuild = 1
@@ -18570,14 +18785,29 @@ function TyGearMain()
 						local forceGreedFromList = (curAction.rollType == 2) and curAction.info and TyGearIsOnGreedList(curAction.info.id) and (not TyGearIsOnNeedList(curAction.info.id))
 						local mayAutoNeed = (TyGearDB.NeverAutoNeed ~= true) or forceNeedFromList
 						local autoRollEnabled = TyGearAutoRollEnabledForItem(curAction.info)
-						local offspecNote = curAction.offspec and (" ("..L["offspec"]..")") or ""
-						if curAction.rollType == 1 then
-							TyGearPrint("TyGear: "..(((autoRollEnabled == true) and mayAutoNeed) and "Rolling " or "If automatically rolling "..(mayAutoNeed and "" or (GREEN_FONT_COLOR_CODE.."NEED"..FONT_COLOR_CODE_CLOSE.." ")).."on loot was enabled, would roll ")..GREEN_FONT_COLOR_CODE.."NEED"..FONT_COLOR_CODE_CLOSE..offspecNote.." on "..curAction.info.link..".", 1)
-						elseif curAction.rollType == 2 then
-							TyGearPrint("TyGear: "..((autoRollEnabled == true) and "Rolling " or "If automatically rolling on loot was enabled, would roll ")..RED_FONT_COLOR_CODE.."GREED"..FONT_COLOR_CODE_CLOSE.." on "..curAction.info.link..".", 1)
+						local willRoll = (mayAutoNeed or (curAction.rollType ~= 1)) and (autoRollEnabled or forceNeedFromList or forceGreedFromList)
+						local verbosity = TyGearDB and TyGearDB.AllowedVerbosity or 0
+						if verbosity >= 1 then
+							local offspecNote = curAction.offspec and (" ("..L["offspec"]..")") or ""
+							local rolling = (autoRollEnabled == true) and ((curAction.rollType ~= 1) or mayAutoNeed)
+							if curAction.rollType == 1 then
+								local prefix = rolling and "Rolling " or string.format(
+									"If automatically rolling %son loot was enabled, would roll ",
+									mayAutoNeed and "" or (GREEN_FONT_COLOR_CODE.."NEED"..FONT_COLOR_CODE_CLOSE.." ")
+								)
+								TyGearPrint(string.format(
+									"TyGear: %s%sNEED%s%s on %s.",
+									prefix, GREEN_FONT_COLOR_CODE, FONT_COLOR_CODE_CLOSE, offspecNote, curAction.info.link
+								), 1)
+							elseif curAction.rollType == 2 then
+								local prefix = rolling and "Rolling " or "If automatically rolling on loot was enabled, would roll "
+								TyGearPrint(string.format(
+									"TyGear: %s%sGREED%s on %s.",
+									prefix, RED_FONT_COLOR_CODE, FONT_COLOR_CODE_CLOSE, curAction.info.link
+								), 1)
+							end
 						end
-						if (mayAutoNeed or (curAction.rollType ~= 1)) and
-						(autoRollEnabled or forceNeedFromList or forceGreedFromList) then
+						if willRoll then
 							local isFake = curAction.fake or (TyGearIsFakeLootRollID and TyGearIsFakeLootRollID(curAction.rollID))
 							if isFake then
 								TyGearPrint("TyGear: Fake drop — skipped RollOnLoot so you can keep testing the roll UI.", 2)
@@ -18674,35 +18904,11 @@ function TyGearMain()
 								curAction.waitingOnEmptyMainHand = nil
 							elseif (curAction.ensuringEquipped) then
 								-- TyGearPrint("checking whether equipped: "..curAction.info.link,3)
-								local function finishEquipped()
-									curAction.ensuringEquipped = nil
-									-- Wait until every remaining equip action is done so MH+OH
-									-- (and multi-slot swaps) do not refresh mid-sequence.
-									local moreEquipsPending
-									for j = 1, #TyGearActionQueue do
-										if j ~= i then
-											local other = TyGearActionQueue[j]
-											if other.t and TyGearActionIsEquip(other) then
-												moreEquipsPending = 1
-												break
-											end
-										end
-									end
-									if not moreEquipsPending then
-										TyGearUpdateEquippedItems()
-										TyGearPlayUpgradeEquippedChime()
-									end
-									curAction.t = nil
-									queueQueueRebuild = 1
-								end
-								local function handMatches(spec)
-									return spec and spec.info and GetInventoryItemID("player", spec.replaceSlot) == spec.info.id
-								end
 								local mainReady = (GetInventoryItemID("player", curAction.replaceSlot) == curAction.info.id)
 									and not (curAction.reagentEquip and TyGearSlotIsKnownNormalBag(curAction.replaceSlot))
-								local pairReady = (not curAction.pairOffHand) or handMatches(curAction.pairOffHand)
+								local pairReady = (not curAction.pairOffHand) or TyGearEquipHandMatches(curAction.pairOffHand)
 								if mainReady and pairReady then
-									finishEquipped()
+									TyGearFinishEquipAction(curAction, i)
 								elseif mainReady and curAction.pairOffHand and not pairReady then
 									-- MH landed; retry OH in the same action without a delayed second scan.
 									curAction.ensureTicks = (curAction.ensureTicks or 0) + 1
@@ -18733,7 +18939,7 @@ function TyGearMain()
 									if foundSlot then
 										curAction.replaceSlot = foundSlot
 										TyGearAdoptReagentBagSlot(foundSlot)
-										finishEquipped()
+										TyGearFinishEquipAction(curAction, i)
 									elseif curAction.reagentGaveUp then
 										curAction.ensureTicks = (curAction.ensureTicks or 0) + 1
 										if curAction.ensureTicks >= 40 then
@@ -18745,11 +18951,9 @@ function TyGearMain()
 									local wrong = TyGearFindRegularBagSlotHolding(curAction.info.id, curAction.bagSnapshot)
 									if wrong then
 										PickupInventoryItem(wrong)
-										local landed = TyGearEquipActionBag(curAction, function()
-											TyGearReturnCursorItem(curAction)
-										end)
+										local landed = TyGearEquipActionBag(curAction, TyGearEnsureEquipPutBackReturn(curAction))
 										if landed and not TyGearSlotIsKnownNormalBag(curAction.replaceSlot) and GetInventoryItemID("player", curAction.replaceSlot) == curAction.info.id then
-											finishEquipped()
+											TyGearFinishEquipAction(curAction, i)
 										elseif not landed then
 											curAction.reagentGaveUp = 1
 											TyGearReturnCursorItem(curAction)
@@ -18832,7 +19036,7 @@ function TyGearMain()
 										if opposite and GetInventoryItemID("player", opposite) == wantedID then
 											foundSlot = opposite
 										else
-											for _, slot in ipairs({ INVSLOT_MAINHAND, INVSLOT_OFFHAND }) do
+											for _, slot in ipairs(WEAPON_HAND_SLOTS) do
 												if GetInventoryItemID("player", slot) == wantedID then
 													foundSlot = slot
 													break
@@ -18859,15 +19063,9 @@ function TyGearMain()
 										sourceSlot = foundSlot
 									end
 								end
-								curAction.reagentSourceSlot = curAction.reagentSourceSlot or sourceSlot
+								curAction.reagentSourceSlot = sourceSlot
 								PickupInventoryItem(sourceSlot)
-								local landed = TyGearEquipActionBag(curAction, function()
-									if sourceSlot == INVSLOT_MAINHAND or sourceSlot == INVSLOT_OFFHAND then
-										EquipCursorItem(sourceSlot)
-									else
-										PutItemInBag(sourceSlot)
-									end
-								end)
+								local landed = TyGearEquipActionBag(curAction, TyGearEnsureEquipPutBackSource(curAction))
 								if landed then
 									curAction.ensuringEquipped = 1
 									curAction.fromEquippedSlot = nil
@@ -18933,11 +19131,8 @@ function TyGearMain()
 										end
 									else
 										TyGearRefreshActionBagLocation(curAction)
-										local sourceContainer, sourceSlot = curAction.container, curAction.slot
-										PickupContainerItem(sourceContainer, sourceSlot)
-										local landed = TyGearEquipActionBag(curAction, function()
-											PickupContainerItem(sourceContainer, sourceSlot)
-										end)
+										PickupContainerItem(curAction.container, curAction.slot)
+										local landed = TyGearEquipActionBag(curAction, TyGearEnsureEquipPutBackBag(curAction))
 										if landed then
 											curAction.ensuringEquipped = 1
 											curAction.movedOutOfBag = nil
@@ -18958,11 +19153,8 @@ function TyGearMain()
 									end
 								else
 									TyGearRefreshActionBagLocation(curAction)
-									local sourceContainer, sourceSlot = curAction.container, curAction.slot
-									PickupContainerItem(sourceContainer, sourceSlot)
-									local landed = TyGearEquipActionBag(curAction, function()
-										PickupContainerItem(sourceContainer, sourceSlot)
-									end)
+									PickupContainerItem(curAction.container, curAction.slot)
+									local landed = TyGearEquipActionBag(curAction, TyGearEnsureEquipPutBackBag(curAction))
 									if landed then
 										curAction.ensuringEquipped = 1
 									else
@@ -19000,17 +19192,40 @@ function TyGearMain()
 						queueQueueRebuild = 1
 						if greySelling then TyGearSellGreysTick() end
 					end
-				elseif curAction.t and (curAction.action == "vendorjunk") then
+				elseif curAction.t and (curAction.action == "vendorjunk" or curAction.action == "upgrade") then
 					if (GetTime() > curAction.t) then
-						curAction.t = nil
+						-- Coalesce vendorjunk + upgrade into one shared BestItems/upgrade bag walk.
+						local doJunk, doUpgrade
+						local now = GetTime()
+						for j = 1, queuedActionCount do
+							local other = TyGearActionQueue[j]
+							if other.t and other.t <= now then
+								if other.action == "vendorjunk" then doJunk = true end
+								if other.action == "upgrade" then doUpgrade = true end
+							end
+						end
+						if doUpgrade then
+							TyGearRefreshUpgradeMarks()
+						end
+						if doJunk then
+							-- BestItems already refreshed by upgrade when dirty; avoid a second rebuild.
+							TyGearRefreshVendorJunkMarks()
+						elseif not doUpgrade then
+							-- Should not happen; defensive.
+							if curAction.action == "vendorjunk" then
+								TyGearRefreshVendorJunkMarks()
+							else
+								TyGearRefreshUpgradeMarks()
+							end
+						end
+						for j = 1, queuedActionCount do
+							local other = TyGearActionQueue[j]
+							if other.t and other.t <= now
+							and (other.action == "vendorjunk" or other.action == "upgrade") then
+								other.t = nil
+							end
+						end
 						queueQueueRebuild = 1
-						TyGearRefreshVendorJunkMarks()
-					end
-				elseif curAction.t and (curAction.action == "upgrade") then
-					if (GetTime() > curAction.t) then
-						curAction.t = nil
-						queueQueueRebuild = 1
-						TyGearRefreshUpgradeMarks()
 					end
 				end
 			end
@@ -19046,10 +19261,31 @@ function TyGearMarkOptionsGamepadFocus(frame, depth, seen)
 		end
 	end
 	if frame.GetChildren then
-		local childrenOk, children = pcall(function() return { frame:GetChildren() } end)
-		if childrenOk and type(children) == "table" then
-			for _, child in ipairs(children) do
-				TyGearMarkOptionsGamepadFocus(child, (depth or 0) + 1, seen)
+		-- Reuse a scratch array instead of allocating { frame:GetChildren() } per node.
+		local scratch = seen._tyGearChildScratch
+		if not scratch then
+			scratch = {}
+			seen._tyGearChildScratch = scratch
+		end
+		local function capture(...)
+			local n = select("#", ...)
+			for i = 1, n do
+				scratch[i] = select(i, ...)
+			end
+			for i = n + 1, #scratch do
+				scratch[i] = nil
+			end
+			return n
+		end
+		local childrenOk, childCount = pcall(function()
+			return capture(frame:GetChildren())
+		end)
+		if childrenOk and type(childCount) == "number" then
+			for i = 1, childCount do
+				local child = scratch[i]
+				if child then
+					TyGearMarkOptionsGamepadFocus(child, (depth or 0) + 1, seen)
+				end
 			end
 		end
 	end
