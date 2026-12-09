@@ -3190,18 +3190,14 @@ function TyGearAddListBindingHintsToTooltip(tooltip)
 	if greedKey then
 		table.insert(parts, TyGearFormatBindingKey(greedKey)..": "..L["greed list"])
 	end
-	-- White, and the gamepad word is the text "TyGear (Y)" rather than a gray icon.
-	local line
 	if gamepadHint then
-		line = "TyGear (Y): "..L["need list"].." · "..L["greed list"].." · "..L["keep list"].." · "..L["ignore list"]
-		if #parts > 0 then
-			line = line.."  "..table.concat(parts, "  ")
+		local icon = TyGearFormatBindingKey(GAMEPAD_FACE_TOP or "PAD4")
+		if icon then
+			table.insert(parts, 1, "TyGear "..icon)
 		end
-	elseif #parts > 0 then
-		line = "TyGear  "..table.concat(parts, "  ")
 	end
-	if line then
-		tooltip:AddLine(line, 1, 1, 1, true)
+	if #parts > 0 then
+		tooltip:AddLine(table.concat(parts, "  "), 1, 1, 1, true)
 	end
 end
 
@@ -19066,11 +19062,18 @@ function TyGearMain()
 	end
 end
 
--- Gamepad More actions entries and options-page focus.
--- Y already opens Blizzard's More actions menu. Rows are added through that
--- menu's tag, which runs inside the menu system's secure call. Do not write
--- the prompted binding or its entry list: that taints the Y press, the menu
--- cannot move or close, and unfocusing calls SetPreferredGamepadInteractTarget.
+-- TyGear's own list menu. It does not write Blizzard's More actions menu or
+-- its prompted binding. Those writes taint the Y press, so the d-pad cannot
+-- move the menu and unfocusing calls SetPreferredGamepadInteractTarget.
+TyGearGamepadListChoices = {
+	{ key = "need list", listed = function(itemID) return TyGearIsOnNeedList(itemID) end, toggle = function() TyGearBindingToggleNeed() end },
+	{ key = "greed list", listed = function(itemID) return TyGearIsOnGreedList(itemID) end, toggle = function() TyGearBindingToggleGreed() end },
+	{ key = "keep list", listed = function(itemID) return TyGearIsOnVendorKeepList(itemID) end, toggle = function() TyGearBindingToggleKeep() end },
+	{ key = "ignore list", listed = function(itemID) return TyGearIsItemIgnored(itemID) end, toggle = function() TyGearBindingToggleIgnore() end },
+}
+TyGearGamepadListIndex = 1
+TyGearMenuNavWasDown = {}
+
 function TyGearFocusedItemID()
 	local ok, itemID = pcall(TyGearGetHoveredItem)
 	if ok then return itemID end
@@ -19084,76 +19087,45 @@ function TyGearMoreActionsSnapshot()
 	return { itemID = itemID, link = link, name = name }
 end
 
-function TyGearModifyMoreActionsMenu(owner, rootDescription)
-	if type(rootDescription) ~= "table" or not rootDescription.CreateCheckbox then return end
-	local snapshot = TyGearMoreActionsSnapshot()
-	if not snapshot then return end
-	local function withItem(toggle)
-		return function()
-			local previous = TyGearGamepadMenuItem
-			TyGearGamepadMenuItem = snapshot
-			local ran, err = pcall(toggle)
-			TyGearGamepadMenuItem = previous
-			if (not ran) and geterrorhandler then
-				geterrorhandler()(err)
-			end
-		end
-	end
-	local function listed(predicate)
-		return function()
-			local itemID = select(1, TyGearItemFromFocusedSnapshot(snapshot))
-			return itemID and predicate(itemID) and true or false
-		end
-	end
-	local function addRow(label, predicate, toggle)
-		local row = rootDescription:CreateCheckbox("TyGear: "..label, listed(predicate), withItem(toggle))
-		if row and row.SetResponse and MenuResponse and MenuResponse.Close then
-			row:SetResponse(MenuResponse.Close)
-		end
-	end
-	-- Keep is the vendor keep list: the item is not sold. Ignore skips evaluation.
-	addRow(L["need list"], TyGearIsOnNeedList, TyGearBindingToggleNeed)
-	addRow(L["greed list"], TyGearIsOnGreedList, TyGearBindingToggleGreed)
-	addRow(L["keep list"], TyGearIsOnVendorKeepList, TyGearBindingToggleKeep)
-	addRow(L["ignore list"], TyGearIsItemIgnored, TyGearBindingToggleIgnore)
+function TyGearGamepadEdge(name)
+	local down = TyGearGamepadButtonHeld(name) and true or false
+	local was = TyGearMenuNavWasDown[name] and true or false
+	TyGearMenuNavWasDown[name] = down
+	return down and not was
 end
 
-function TyGearRegisterMoreActionsMenu()
-	if TyGearMoreActionsMenuRegistered then return end
-	if not (Menu and Menu.ModifyMenu) then return end
-	TyGearMoreActionsMenuRegistered = true
-	Menu.ModifyMenu("MORE_CONTEXT_ACTIONS", TyGearModifyMoreActionsMenu)
+function TyGearRunWithGamepadItem(snapshot, toggle)
+	local previous = TyGearGamepadMenuItem
+	TyGearGamepadMenuItem = snapshot
+	local ran, err = pcall(toggle)
+	TyGearGamepadMenuItem = previous
+	if (not ran) and geterrorhandler then
+		geterrorhandler()(err)
+	end
 end
 
-function TyGearCollectMenuButtons(frame, depth, seen, out)
-	if not TyGearIsUIObject(frame) or (depth or 0) > 4 then return out end
+function TyGearVisitMenuButtons(frame, depth, seen, visitor)
+	if not TyGearIsUIObject(frame) or (depth or 0) > 4 or type(visitor) ~= "function" then return end
 	seen = seen or {}
-	out = out or {}
-	if seen[frame] then return out end
+	if seen[frame] then return end
 	seen[frame] = true
-	local shown = true
-	if frame.IsShown then
-		local ok, isShown = pcall(frame.IsShown, frame)
-		shown = ok and isShown and true or false
-	end
-	if shown and depth > 0 and frame.Click and frame.GetObjectType then
+	if depth > 0 and frame.GetObjectType then
 		local ok, kind = pcall(frame.GetObjectType, frame)
 		if ok and (kind == "Button" or kind == "CheckButton") then
-			table.insert(out, frame)
+			visitor(frame)
 		end
 	end
 	if frame.GetChildren then
 		local childrenOk, children = pcall(function() return { frame:GetChildren() } end)
 		if childrenOk and type(children) == "table" then
 			for _, child in ipairs(children) do
-				TyGearCollectMenuButtons(child, (depth or 0) + 1, seen, out)
+				TyGearVisitMenuButtons(child, (depth or 0) + 1, seen, visitor)
 			end
 		end
 	end
-	return out
 end
 
-function TyGearOpenMoreActionsMenuFrame()
+function TyGearContextMenuFrame()
 	if not (Menu and Menu.GetManager) then return nil end
 	local ok, manager = pcall(Menu.GetManager)
 	if not ok or not TyGearIsUIObject(manager) or not manager.GetOpenMenu then return nil end
@@ -19166,67 +19138,170 @@ function TyGearOpenMoreActionsMenuFrame()
 	return menu
 end
 
-function TyGearGamepadNavigationAlive()
-	if not (SmartNavigation and SmartNavigation.IsShown) then return false end
-	local ok, shown = pcall(SmartNavigation.IsShown, SmartNavigation)
-	if not ok or not shown then return false end
-	if SmartNavigation.bindingActive == false then return false end
-	return true
+-- Fade the Blizzard menu while TyGear's list is open. Do not hide it: hiding
+-- from addon code unfocuses smart navigation and calls SetPreferredGamepadInteractTarget.
+function TyGearMuteContextMenu(muted)
+	local menu = TyGearContextMenuFrame()
+	if not menu then return end
+	if menu.SetAlpha then
+		pcall(menu.SetAlpha, menu, muted and 0 or 1)
+	end
+	TyGearVisitMenuButtons(menu, 0, nil, function(button)
+		if muted and button.Disable then
+			pcall(button.Disable, button)
+		elseif (not muted) and button.Enable then
+			pcall(button.Enable, button)
+		end
+	end)
 end
 
-TyGearMenuNavIndex = 1
-TyGearMenuNavWasDown = {}
-
-function TyGearGamepadEdge(name)
-	local down = TyGearGamepadButtonHeld(name) and true or false
-	local was = TyGearMenuNavWasDown[name] and true or false
-	TyGearMenuNavWasDown[name] = down
-	return down and not was
-end
-
--- When the Y press tainted smart navigation, the menu is on screen but the
--- d-pad and B no longer reach it. Drive the buttons directly in that case.
-function TyGearDriveMoreActionsMenu()
-	local up = GAMEPAD_DPAD_UP or "PADDUP"
-	local down = GAMEPAD_DPAD_DOWN or "PADDDOWN"
-	local accept = GAMEPAD_FACE_BOTTOM or "PAD1"
-	local back = GAMEPAD_FACE_RIGHT or "PAD2"
-	local upEdge = TyGearGamepadEdge(up)
-	local downEdge = TyGearGamepadEdge(down)
-	local acceptEdge = TyGearGamepadEdge(accept)
-	local backEdge = TyGearGamepadEdge(back)
-	if TyGearGamepadNavigationAlive() then return end
-	local menu = TyGearOpenMoreActionsMenuFrame()
-	if not menu then
-		TyGearMenuNavMenu = nil
-		TyGearMenuNavIndex = 1
-		return
-	end
-	local buttons = TyGearCollectMenuButtons(menu, 0) or {}
-	if #buttons == 0 then return end
-	if menu ~= TyGearMenuNavMenu then
-		TyGearMenuNavMenu = menu
-		TyGearMenuNavIndex = 1
-	end
-	if upEdge then
-		TyGearMenuNavIndex = TyGearMenuNavIndex - 1
-	elseif downEdge then
-		TyGearMenuNavIndex = TyGearMenuNavIndex + 1
-	end
-	if TyGearMenuNavIndex < 1 then TyGearMenuNavIndex = #buttons end
-	if TyGearMenuNavIndex > #buttons then TyGearMenuNavIndex = 1 end
-	for index, button in ipairs(buttons) do
-		if index == TyGearMenuNavIndex and button.LockHighlight then
-			pcall(button.LockHighlight, button)
-		elseif button.UnlockHighlight then
-			pcall(button.UnlockHighlight, button)
+function TyGearRefreshGamepadListMenu()
+	local menu = TyGearGamepadListMenu
+	local snapshot = TyGearGamepadListSnapshot
+	if not menu or not menu.rows or not snapshot then return end
+	local itemID = select(1, TyGearItemFromFocusedSnapshot(snapshot))
+	local count = #TyGearGamepadListChoices
+	if TyGearGamepadListIndex < 1 then TyGearGamepadListIndex = count end
+	if TyGearGamepadListIndex > count then TyGearGamepadListIndex = 1 end
+	for index, choice in ipairs(TyGearGamepadListChoices) do
+		local row = menu.rows[index]
+		if row then
+			local on = itemID and choice.listed(itemID) and true or false
+			if row.mark then
+				row.mark:SetText(on and "x" or "")
+			end
+			if row.label then
+				row.label:SetText(L[choice.key])
+			end
+			local selected = index == TyGearGamepadListIndex
+			if row.SetBackdropBorderColor then
+				if selected then
+					row:SetBackdropBorderColor(0.95, 0.82, 0.28, 1)
+				else
+					row:SetBackdropBorderColor(0.35, 0.35, 0.35, 1)
+				end
+			end
 		end
 	end
-	local selected = buttons[TyGearMenuNavIndex]
-	if acceptEdge and selected and selected.Click then
-		pcall(selected.Click, selected)
-	elseif backEdge and menu.Hide then
-		pcall(menu.Hide, menu)
+end
+
+function TyGearChooseGamepadListRow(index)
+	local snapshot = TyGearGamepadListSnapshot
+	local choice = TyGearGamepadListChoices[index]
+	if not snapshot or not choice then return end
+	TyGearGamepadListIndex = index
+	TyGearRunWithGamepadItem(snapshot, choice.toggle)
+	TyGearRefreshGamepadListMenu()
+end
+
+function TyGearEnsureGamepadListMenu()
+	if TyGearGamepadListMenu or not CreateFrame then return TyGearGamepadListMenu end
+	local listMenu = CreateFrame("Frame", "TyGearGamepadListMenu", UIParent, "BackdropTemplate")
+	listMenu:SetSize(240, 132)
+	listMenu:SetPoint("CENTER", -160, 40)
+	listMenu:SetFrameStrata("DIALOG")
+	listMenu:SetClampedToScreen(true)
+	listMenu:Hide()
+	if listMenu.SetBackdrop then
+		listMenu:SetBackdrop({
+			bgFile = "Interface/ChatFrame/ChatFrameBackground",
+			edgeFile = "Interface/Tooltips/UI-Tooltip-Border",
+			tile = true, tileSize = 16, edgeSize = 12,
+			insets = { left = 3, right = 3, top = 3, bottom = 3 },
+		})
+		listMenu:SetBackdropColor(0.05, 0.05, 0.05, 0.95)
+		listMenu:SetBackdropBorderColor(0.85, 0.7, 0.2, 1)
+	end
+	listMenu:SetScript("OnHide", function()
+		TyGearMuteContextMenu(false)
+	end)
+	listMenu.rows = {}
+	for index, choice in ipairs(TyGearGamepadListChoices) do
+		local row = CreateFrame("Button", nil, listMenu, "BackdropTemplate")
+		row:SetSize(216, 24)
+		row:SetPoint("TOPLEFT", 12, -8 - (index - 1) * 26)
+		if row.SetBackdrop then
+			row:SetBackdrop({
+				bgFile = "Interface/ChatFrame/ChatFrameBackground",
+				edgeFile = "Interface/Tooltips/UI-Tooltip-Border",
+				tile = true, tileSize = 8, edgeSize = 8,
+				insets = { left = 2, right = 2, top = 2, bottom = 2 },
+			})
+			row:SetBackdropColor(0.1, 0.1, 0.1, 0.9)
+			row:SetBackdropBorderColor(0.35, 0.35, 0.35, 1)
+		end
+		local mark = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		mark:SetPoint("LEFT", 8, 0)
+		mark:SetWidth(16)
+		mark:SetJustifyH("CENTER")
+		row.mark = mark
+		local label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		label:SetPoint("LEFT", mark, "RIGHT", 6, 0)
+		label:SetPoint("RIGHT", -8, 0)
+		label:SetJustifyH("LEFT")
+		label:SetText(L[choice.key])
+		row.label = label
+		row:SetScript("OnClick", function()
+			TyGearChooseGamepadListRow(index)
+		end)
+		listMenu.rows[index] = row
+	end
+	TyGearGamepadListMenu = listMenu
+	return listMenu
+end
+
+function TyGearShowGamepadListMenu(snapshot)
+	local menu = TyGearEnsureGamepadListMenu()
+	if not menu or not snapshot then return end
+	TyGearGamepadListSnapshot = snapshot
+	TyGearGamepadListIndex = 1
+	TyGearRefreshGamepadListMenu()
+	menu:Show()
+	TyGearMuteContextMenu(true)
+end
+
+function TyGearDriveGamepadListMenu()
+	local yName = GAMEPAD_FACE_TOP or "PAD4"
+	local upName = GAMEPAD_DPAD_UP or "PADDUP"
+	local downName = GAMEPAD_DPAD_DOWN or "PADDDOWN"
+	local acceptName = GAMEPAD_FACE_BOTTOM or "PAD1"
+	local backName = GAMEPAD_FACE_RIGHT or "PAD2"
+	local yEdge = TyGearGamepadEdge(yName)
+	local upEdge = TyGearGamepadEdge(upName)
+	local downEdge = TyGearGamepadEdge(downName)
+	local acceptEdge = TyGearGamepadEdge(acceptName)
+	local backEdge = TyGearGamepadEdge(backName)
+	local listMenu = TyGearGamepadListMenu
+	local open = listMenu and listMenu.IsShown and listMenu:IsShown()
+	if open then
+		TyGearMuteContextMenu(true)
+		local count = #TyGearGamepadListChoices
+		if upEdge then
+			TyGearGamepadListIndex = TyGearGamepadListIndex - 1
+			if TyGearGamepadListIndex < 1 then TyGearGamepadListIndex = count end
+			TyGearRefreshGamepadListMenu()
+		elseif downEdge then
+			TyGearGamepadListIndex = TyGearGamepadListIndex + 1
+			if TyGearGamepadListIndex > count then TyGearGamepadListIndex = 1 end
+			TyGearRefreshGamepadListMenu()
+		elseif acceptEdge then
+			TyGearChooseGamepadListRow(TyGearGamepadListIndex)
+		elseif backEdge then
+			listMenu:Hide()
+		end
+		return
+	end
+	if SmartNavigation and SmartNavigation.GetCurrentButton then
+		local ok, button = pcall(SmartNavigation.GetCurrentButton, SmartNavigation)
+		if ok and TyGearSnapshotFocusedButton(button) then
+			TyGearGamepadLastItemButton = button
+		end
+	end
+	if yEdge and TyGearGamepadUIEnabled and TyGearGamepadUIEnabled() then
+		local snapshot = TyGearMoreActionsSnapshot()
+		if snapshot then
+			TyGearShowGamepadListMenu(snapshot)
+		end
 	end
 end
 
@@ -19272,10 +19347,10 @@ end
 
 function TyGearSetupGamepad()
 	if not IS_WOW_FOREVER then return end
-	TyGearRegisterMoreActionsMenu()
+	TyGearEnsureGamepadListMenu()
 	if CreateFrame and not TyGearMoreActionsDriver then
 		TyGearMoreActionsDriver = CreateFrame("Frame")
-		TyGearMoreActionsDriver:SetScript("OnUpdate", TyGearDriveMoreActionsMenu)
+		TyGearMoreActionsDriver:SetScript("OnUpdate", TyGearDriveGamepadListMenu)
 	end
 
 	if EventRegistry and EventRegistry.RegisterCallback and not TyGearGamepadItemButtonCallback then
