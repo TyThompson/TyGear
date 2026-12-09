@@ -21,8 +21,8 @@ Install as `Interface/AddOns/TyGear`. Disable AutoGear while using TyGear — bo
 - Bag items TyGear considers upgrades are marked in Baganator when TyGear is chosen as the upgrade source there (same idea as choosing TyGear as the junk source for vendor-sell items).
 - Gear TyGear cannot score, plus slot and item ignore controls, live on the **Ignored List** tab. Ignore-list items are not sold or evaluated.
 - Keep-list items live on the **Keep List** tab. They are not sold; they can still fill an empty gear slot, but are not treated as upgrades over gear you already wear. **Keep unbound grey gear** is on that tab. The list starts with Forever crafting tools; add more near the top. Every fishing pole is kept when selling even if its item ID is removed.
-- Items you always want to **NEED** (for example a crafting uncommon in a dungeon) go on the **Need List** tab; add them near the top of that tab, with a key binding, or from the gamepad More actions menu.
-- Items you always want to **GREED** (for example a BoE you want for the auction house instead of needing) go on the **Greed List** tab. The Need List wins if an item is on both. The gamepad More actions menu can toggle this list too.
+- Items you always want to **NEED** (for example a crafting uncommon in a dungeon) go on the **Need List** tab; add them near the top of that tab or with a key binding.
+- Items you always want to **GREED** (for example a BoE you want for the auction house instead of needing) go on the **Greed List** tab. The Need List wins if an item is on both.
 - Weapons that are unusable because your class can never learn them are greeded, except BoE rares and BoE epics which stay a manual roll (Need List can still force NEED). Weapons the class can learn but you have not trained yet are still rolled on — need when they are an upgrade — and show a score with "(won't equip)" until the skill is learned. They are not equipped until then.
 - Mounts and crafting patterns are never rolled on automatically.
 - **Roll greed on non-gear loot** is off by default. If you turn it on, TyGear greeds non-gear loot (including crafting reagents). Need-list and greed-list items still roll even when that option is off.
@@ -42,9 +42,7 @@ Install as `Interface/AddOns/TyGear`. Disable AutoGear while using TyGear — bo
 
 ## Key bindings
 
-Esc → Key Bindings → TyGear: the **ignore list** key keeps the hovered item and skips evaluation. The **need list** key forces NEED. The **greed list** key forces GREED. Those keys also work while the gamepad cursor is on the item.
-
-With the gamepad interface on, focus an item in your bags or on the character sheet and press Y. TyGear opens its own list: need, greed, keep, and ignore. Keep stops the item from being sold, including when white gear is sold. Ignore leaves it out of evaluation. The tooltip shows the Y button beside TyGear. Hold the left bumper while opening a vendor to skip selling that time, the same way Shift does on a keyboard.
+Esc → Key Bindings → TyGear: the **ignore list** key keeps the hovered item and skips evaluation. The **need list** key forces NEED. The **greed list** key forces GREED. Those keys also work while the gamepad cursor is on the item. Hold the left bumper while opening a vendor to skip selling that time, the same way Shift does on a keyboard.
 
 ## Note
 

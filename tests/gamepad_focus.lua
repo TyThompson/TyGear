@@ -83,10 +83,9 @@ eq(env.TyGearFooterIncludesBinding({ PAD4 = { binding } }, "PAD4", binding), tru
 eq(env.TyGearFooterIncludesBinding({ PAD4 = { binding } }, "PAD4", {}), false, "a binding added later is not in the footer yet")
 eq(env.TyGearFooterIncludesBinding(nil, "PAD4", binding), false, "a footer that has not finalized has no key map")
 
-assert(source:find('TyGear "%.%.icon'), "the hint places the controller button next to TyGear")
-assert(not source:find("TyGear %(Y%)"), "the hint does not spell (Y)")
-assert(not source:find('L%["need list"%]%.%." · "'), "the gamepad hint does not list every action")
-assert(source:find("function TyGearShowGamepadListMenu"), "tygear opens its own list menu")
+assert(not source:find("function TyGearShowGamepadListMenu"), "the y list menu is gone")
+assert(not source:find("TyGearGamepadListMenu"), "the y list menu is gone")
+assert(not source:find("ContainerFrameItemButton%.EnterButton"), "watching bag focus through the event registry taints focus changes")
 assert(not source:find("ModifyMenu"), "editing the more-actions menu taints the Y press")
 assert(not source:find("menu:Hide"), "hiding the blizzard menu unfocuses smart navigation")
 assert(not source:find("menu%.Hide"), "hiding the blizzard menu unfocuses smart navigation")
