@@ -143,7 +143,7 @@ if GetLocale() == "deDE" then
 
 	-- option: ShowBindingHintsInTooltips
 	T.Localization["Show key binding hints"] = "Tastaturbelegungs-Hinweise anzeigen"
-	T.Localization["When TyGear key bindings are assigned, show a short hint line for keep/ignore, need list, and greed list. With the gamepad interface on, that line also includes the bag More actions entries. Turn this off to hide those lines; the key bindings and More actions entries still work."] = "Wenn TyGear-Tastaturbelegungen zugewiesen sind, eine kurze Hinweiszeile in Gegenstands-Tooltips für Behalten/Ignorieren, Bedarf-Liste und Gier-Liste anzeigen. Ist die Gamepad-Oberfläche an, nennt die Zeile auch die Einträge im Mehr-Aktionen-Menü der Taschen. Schalte dies aus, um diese Zeilen zu verbergen; die Tastaturbelegungen und die Mehr-Aktionen-Einträge funktionieren weiterhin."
+	T.Localization["When TyGear key bindings are assigned, show a short hint line for keep/ignore, need list, and greed list. Turn this off to hide those lines; the key bindings still work."] = "Wenn TyGear-Tastaturbelegungen zugewiesen sind, eine kurze Hinweiszeile in Gegenstands-Tooltips für Behalten/Ignorieren, Bedarf-Liste und Gier-Liste anzeigen. Schalte dies aus, um diese Zeilen zu verbergen; die Tastaturbelegungen funktionieren weiterhin."
 	T.Localization["Showing key binding hints is now enabled."] = "Anzeige der Tastaturbelegungs-Hinweise ist jetzt aktiviert."
 	T.Localization["Showing key binding hints is now disabled."] = "Anzeige der Tastaturbelegungs-Hinweise ist jetzt deaktiviert."
 
