@@ -159,6 +159,8 @@ TyGearFakeLootRollTimerMax = nil
 -- Copy fields from src into dst (wiped first). Skips live Item/ItemLocation objects.
 function TyGearCopyItemInfoInto(dst, src)
 	if not dst or not src then return dst end
+	-- Equipped parse cache may alias the live slot table; wiping dst would empty src too.
+	if dst == src then return dst end
 	local reusedSlots = dst.validGearSlots
 	TyGearWipeTable(dst)
 	for k, v in pairs(src) do
@@ -14079,10 +14081,16 @@ function TyGearUpdateEquippedItem(invSlot)
 			TyGearEquippedItems[invSlot] = slotInfo
 		end
 		local info = slotInfo.info
-		if type(info) ~= "table" then
-			info = TyGearCloneItemInfo(cached.info)
-		else
+		-- Cache stores the live slot info by reference. In-place copy into that same
+		-- table wipes it (leaving only equipped=true after the flag write below), so
+		-- equipped neck/etc. compare as "nothing (0)". SyncTwoHandTabardSlot can also
+		-- point MH at EMPTY_SLOT_INFO; never mutate that shared sentinel.
+		if info == cached.info then
+			-- already the cached parse; refresh flags/score below
+		elseif type(info) == "table" and info ~= EMPTY_SLOT_INFO then
 			TyGearCopyItemInfoInto(info, cached.info)
+		else
+			info = TyGearCloneItemInfo(cached.info)
 		end
 		info.equipped = true
 		TyGearApplyIgnoreAndProtectedFlags(info)
