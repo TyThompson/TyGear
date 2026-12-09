@@ -72,7 +72,14 @@ local env = {
 }
 setmetatable(env, { __index = _G })
 
+env.wipe = function(t)
+	for k in pairs(t) do t[k] = nil end
+	return t
+end
 local chunk = assert(loadstring(
+	-- TyGearWipeTable is local in TyGear.lua; provide a stand-in for CopyItemInfoInto.
+	"function TyGearWipeTable(t) if type(t) ~= 'table' then return t end return wipe(t) end\n"..
+	extractBlock("function TyGearCopyItemInfoInto%s*%(").."\n"..
 	extractBlock("function TyGearItemInfoIsIncomplete%s*%(").."\n"..
 	extractBlock("function TyGearCloneItemInfo%s*%(").."\n"..
 	extractBlock("function TyGearCacheStoreItemInfo%s*%(").."\n"..
