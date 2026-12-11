@@ -1642,6 +1642,52 @@ function TyGearShouldAutoEquipItem(info, db)
 	return TyGearShouldAutoConfirmBinding(rarity, info.boe, info.bop, db)
 end
 
+-- True when equipping this item would open a soul-bind / tradeable-bind confirm.
+-- Already-soulbound untradeable gear does not prompt; tradeable or unbound gear does.
+function TyGearItemWouldNeedEquipBindConfirm(info)
+	if not info or info.empty then return false end
+	if info.soulbound and not info.tradeable and not info.tradeableUnknown then
+		return false
+	end
+	if info.boe or info.bop or info.tradeable or info.tradeableUnknown then
+		return true
+	end
+	local rarity = info.rarity
+	return rarity ~= nil and rarity >= 2
+end
+
+-- Auto-equip is allowed only when the soul-binding cell covers this piece, including
+-- confirming the bind dialog when one will appear. Used to drop blocked BoP blues from
+-- a mixed equipbatch so greens and other allowed upgrades still equip.
+function TyGearMayAutoEquipWithoutBlockedBind(info, db)
+	if not TyGearShouldAutoEquipItem(info, db) then return false end
+	if not TyGearItemWouldNeedEquipBindConfirm(info) then return true end
+	db = db or TyGearDB
+	if TyGearCraftedGearEquipIsAllowed(info) then return true end
+	if TyGearItemIsUnboundCraftedGear(info) then
+		return TyGearShouldAutoConfirmCrafted(info.rarity, db)
+	end
+	return TyGearShouldAutoConfirmBinding(info.rarity, info.boe, info.bop, db)
+end
+
+-- Keep only pieces that will both auto-equip and accept any bind confirm. Skipped
+-- pieces are marked so an equipbatch can finish the rest instead of stalling.
+function TyGearSelectAutoEquipBatchPieces(pieces, db)
+	local kept, skipped = {}, {}
+	if type(pieces) ~= "table" then return kept, skipped end
+	for i = 1, #pieces do
+		local piece = pieces[i]
+		if piece and piece.info and TyGearMayAutoEquipWithoutBlockedBind(piece.info, db) then
+			kept[#kept + 1] = piece
+		elseif piece then
+			piece.skipped = 1
+			piece.skipReason = "binding"
+			skipped[#skipped + 1] = piece
+		end
+	end
+	return kept, skipped
+end
+
 function TyGearDescribeAutoEquipDecision(info, isLocked, lockedSlot, db)
 	local asking = TyGearShouldPromptForCraftedGear(info, db)
 	if isLocked and (asking or TyGearShouldAutoEquipItem(info, db)) then
@@ -11888,6 +11934,16 @@ TyGearFrame:SetScript("OnEvent", function (this, event, arg1, arg2, arg3, arg4, 
 		or TyGearShouldAutoConfirmCrafted(rarity)
 		or TyGearCraftedGearEquipIsAllowed(cursorItemID) then
 			EquipPendingItem(arg1)
+		else
+			-- Soul-binding cell is off for this bind type. Skip the blocked piece in any
+			-- active equipbatch so greens and other allowed upgrades still finish, then
+			-- cancel the pending equip so the cursor is not stuck on the bind dialog.
+			if TyGearSkipEquipBatchPiecesNeedingBind then
+				TyGearSkipEquipBatchPiecesNeedingBind(cursorItemID, link, rarity, boe, bop)
+			end
+			if TyGearCancelPendingEquipBind then
+				TyGearCancelPendingEquipBind(event)
+			end
 		end
 	elseif event == "MERCHANT_SHOW" then
 		TyGearQueueVendorJunkRefresh()
@@ -14607,7 +14663,7 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 							TyGearPrintItem(TyGearBestItems[invSlot].info)
 							TyGearPrintItem(equippedInfo)
 						end
-						if (not isSlotLocked) and TyGearShouldAutoEquipItem(TyGearBestItems[invSlot].info) then
+						if (not isSlotLocked) and TyGearMayAutoEquipWithoutBlockedBind(TyGearBestItems[invSlot].info) then
 							batch.pieces[#batch.pieces + 1] = {
 								container = TyGearBestItems[invSlot].bag,
 								slot = TyGearBestItems[invSlot].slot,
@@ -14665,8 +14721,10 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 				offNeeds = false
 			end
 			-- Both hands can be set in one cursor sequence; do not stagger MH then OH.
-			local mainAutoEquip = TyGearShouldAutoEquipItem(mainBest.info)
-			local offAutoEquip = TyGearShouldAutoEquipItem(offBest.info)
+			-- Bind-blocked pieces (for example a BoP blue with its cell off) stay out so the
+			-- other hand can still equip in this same batch.
+			local mainAutoEquip = TyGearMayAutoEquipWithoutBlockedBind(mainBest.info)
+			local offAutoEquip = TyGearMayAutoEquipWithoutBlockedBind(offBest.info)
 			if mainNeeds and offNeeds and (not isMainHandSlotLocked) and (not isOffHandSlotLocked)
 			and mainAutoEquip and offAutoEquip then
 				mainSwap, offSwap = 1, 1
@@ -14769,7 +14827,7 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 					if showBothSlots then TyGearPrintItem(equippedOff) end
 				end
 				if (not isMainHandSlotLocked) and (not isOffHandSlotLocked)
-				and TyGearShouldAutoEquipItem(TyGearBestItems[INVSLOT_TABARD].info) then
+				and TyGearMayAutoEquipWithoutBlockedBind(TyGearBestItems[INVSLOT_TABARD].info) then
 					batch.weapon = {
 						container = TyGearBestItems[INVSLOT_TABARD].bag,
 						slot = TyGearBestItems[INVSLOT_TABARD].slot,
@@ -17720,8 +17778,13 @@ end
 -- One bag/inventory → slot swap for batch equips. Returns true when the place call landed.
 function TyGearStartEquipPiece(spec)
 	if not spec or not spec.info or not spec.replaceSlot then return false end
+	if spec.skipped then return false end
 	if TyGearSlotHeldForFishing(spec.replaceSlot) then return false end
-	if not TyGearShouldAutoEquipItem(spec.info) then return false end
+	if not TyGearMayAutoEquipWithoutBlockedBind(spec.info) then
+		spec.skipped = 1
+		spec.skipReason = "binding"
+		return false
+	end
 	TyGearClearCursorBeforeEquip()
 	if spec.fromEquippedSlot then
 		local sourceSlot = spec.fromEquippedSlot
@@ -17802,9 +17865,15 @@ end
 -- Apply every non-weapon piece in one call so the character pane does not cascade slot-by-slot.
 function TyGearStartEquipBatchPieces(batch)
 	if not batch or not batch.pieces then return end
+	-- Re-filter in case a soulbind cell flipped off, or a piece was marked bind-blocked
+	-- after EQUIP_BIND_* refused confirmation.
+	local kept = TyGearSelectAutoEquipBatchPieces(batch.pieces)
+	batch.pieces = kept
 	local started = 0
 	for _, spec in ipairs(batch.pieces) do
-		if (not spec.started) and (not TyGearEquipPieceIsWorn(spec)) then
+		if spec.skipped then
+			-- left out on purpose
+		elseif (not spec.started) and (not TyGearEquipPieceIsWorn(spec)) then
 			if TyGearStartEquipPiece(spec) then
 				spec.started = 1
 				started = started + 1
@@ -17819,22 +17888,27 @@ function TyGearStartEquipBatchPieces(batch)
 	return started
 end
 
+function TyGearEquipBatchPieceIsSettled(spec)
+	if not spec then return true end
+	if spec.skipped then return true end
+	if TyGearEquipPieceIsWorn(spec) then return true end
+	-- Give up on pieces that failed repeatedly so the rest can finish.
+	return (spec.attempts or 0) >= 3
+end
+
 function TyGearEquipBatchAllWorn(batch)
 	if not batch then return false end
 	if batch.pieces then
 		for _, spec in ipairs(batch.pieces) do
-			if not TyGearEquipPieceIsWorn(spec) then
-				-- Give up on pieces that failed repeatedly so the rest can finish.
-				if (spec.attempts or 0) < 3 then
-					return false
-				end
+			if not TyGearEquipBatchPieceIsSettled(spec) then
+				return false
 			end
 		end
 	end
 	if batch.weapon then
 		local weapon = batch.weapon
-		if not TyGearEquipPieceIsWorn(weapon) then return false end
-		if weapon.pairOffHand and not TyGearEquipPieceIsWorn(weapon.pairOffHand) then return false end
+		if not TyGearEquipBatchPieceIsSettled(weapon) then return false end
+		if weapon.pairOffHand and not TyGearEquipBatchPieceIsSettled(weapon.pairOffHand) then return false end
 	end
 	return true
 end
@@ -17842,8 +17916,23 @@ end
 -- Start MH/OH (or a single hand / 2H) as part of an equipbatch. Same cursor rules as a solo equip.
 function TyGearStartBatchWeapon(weapon)
 	if not weapon or not weapon.info or not weapon.replaceSlot then return false end
+	if weapon.skipped then return false end
+	if not TyGearMayAutoEquipWithoutBlockedBind(weapon.info) then
+		weapon.skipped = 1
+		weapon.skipReason = "binding"
+		return false
+	end
 	if TyGearSlotHeldForFishing(weapon.replaceSlot) then return false end
-	if weapon.pairOffHand and TyGearSlotHeldForFishing(weapon.pairOffHand.replaceSlot) then return false end
+	if weapon.pairOffHand then
+		if weapon.pairOffHand.skipped
+		or (weapon.pairOffHand.info and not TyGearMayAutoEquipWithoutBlockedBind(weapon.pairOffHand.info)) then
+			weapon.pairOffHand.skipped = 1
+			weapon.pairOffHand.skipReason = "binding"
+			weapon.pairOffHand = nil
+		elseif TyGearSlotHeldForFishing(weapon.pairOffHand.replaceSlot) then
+			return false
+		end
+	end
 	TyGearClearCursorBeforeEquip()
 	if weapon.pairOffHand then
 		local mhSpec, ohSpec = weapon, weapon.pairOffHand
@@ -17888,19 +17977,109 @@ function TyGearFormatEquipBatchMessage(batch)
 	local names = {}
 	if batch.pieces then
 		for _, spec in ipairs(batch.pieces) do
-			if spec.info then
+			if spec.info and not spec.skipped then
 				names[#names + 1] = spec.info.link or spec.info.name
 			end
 		end
 	end
-	if batch.weapon and batch.weapon.info then
+	if batch.weapon and batch.weapon.info and not batch.weapon.skipped then
 		names[#names + 1] = batch.weapon.info.link or batch.weapon.info.name
-		if batch.weapon.pairOffHand and batch.weapon.pairOffHand.info then
+		if batch.weapon.pairOffHand and batch.weapon.pairOffHand.info and not batch.weapon.pairOffHand.skipped then
 			names[#names + 1] = batch.weapon.pairOffHand.info.link or batch.weapon.pairOffHand.info.name
 		end
 	end
 	if #names == 0 then return end
 	return "TyGear: Equipping "..table.concat(names, ", ").."."
+end
+
+local function TyGearSpecMatchesBindItem(spec, itemID, link)
+	if not spec or not spec.info then return false end
+	if itemID and spec.info.id == itemID then return true end
+	if link and spec.info.link == link then return true end
+	return false
+end
+
+local function TyGearMarkSpecBindSkipped(spec, rarity, boe, bop)
+	if not spec then return end
+	spec.skipped = 1
+	spec.skipReason = "binding"
+	spec.started = nil
+	-- Remember the live bind flags from the confirm dialog so a later re-filter
+	-- still treats this piece as blocked even if the bag parse missed tradeable/BoP.
+	if spec.info then
+		if rarity ~= nil then spec.info.rarity = rarity end
+		if boe then spec.info.boe = 1 end
+		if bop then
+			spec.info.bop = 1
+			-- A bind-on-equip confirm for a BoP cell means this is not safe to treat as
+			-- already-soulbound untradeable; mark tradeable so the exception does not
+			-- pull it back into the batch.
+			if not spec.info.soulbound then
+				spec.info.tradeable = 1
+			elseif not boe then
+				spec.info.tradeable = 1
+			end
+		end
+	end
+end
+
+-- When EQUIP_BIND_* is refused, drop matching pieces from the active equipbatch so the
+-- rest of the batch (greens, other allowed upgrades) can still finish.
+function TyGearSkipEquipBatchPiecesNeedingBind(itemID, link, rarity, boe, bop)
+	if not TyGearActionQueue then return end
+	for _, action in ipairs(TyGearActionQueue) do
+		if action and action.t and action.action == "equipbatch" then
+			if action.pieces then
+				local kept = {}
+				for _, spec in ipairs(action.pieces) do
+					if TyGearSpecMatchesBindItem(spec, itemID, link) then
+						TyGearMarkSpecBindSkipped(spec, rarity, boe, bop)
+					else
+						kept[#kept + 1] = spec
+					end
+				end
+				action.pieces = kept
+			end
+			if action.weapon and TyGearSpecMatchesBindItem(action.weapon, itemID, link) then
+				TyGearMarkSpecBindSkipped(action.weapon, rarity, boe, bop)
+				action.weapon = nil
+			elseif action.weapon and action.weapon.pairOffHand
+			and TyGearSpecMatchesBindItem(action.weapon.pairOffHand, itemID, link) then
+				TyGearMarkSpecBindSkipped(action.weapon.pairOffHand, rarity, boe, bop)
+				action.weapon.pairOffHand = nil
+			end
+		elseif action and action.t and action.action == "equip" then
+			if TyGearSpecMatchesBindItem(action, itemID, link) then
+				TyGearMarkSpecBindSkipped(action, rarity, boe, bop)
+				action.t = nil
+			elseif action.pairOffHand and TyGearSpecMatchesBindItem(action.pairOffHand, itemID, link) then
+				TyGearMarkSpecBindSkipped(action.pairOffHand, rarity, boe, bop)
+				action.pairOffHand = nil
+			end
+		end
+	end
+end
+
+-- Hide the equip-bind popup and clear a stuck cursor so later batch pieces can place.
+function TyGearCancelPendingEquipBind(event)
+	local which
+	if event == "EQUIP_BIND_TRADEABLE_CONFIRM" then
+		which = "EQUIP_BIND_TRADEABLE"
+	elseif event == "EQUIP_BIND_REFUNDABLE_CONFIRM" then
+		which = "EQUIP_BIND_REFUNDABLE"
+	else
+		which = "EQUIP_BIND"
+	end
+	if StaticPopup_Hide then
+		pcall(StaticPopup_Hide, which)
+		-- Some clients use the event name as the popup key.
+		if event then pcall(StaticPopup_Hide, event) end
+	end
+	if TyGearClearCursorBeforeEquip then
+		TyGearClearCursorBeforeEquip()
+	elseif ClearCursor then
+		pcall(ClearCursor)
+	end
 end
 
 -- EquipCursorItem on a bag uses the first open regular bag slot.
@@ -18872,6 +19051,28 @@ function TyGearMain()
 					end
 				elseif curAction.t and (curAction.action == "equipbatch" and not UnitAffectingCombat("player") and not UnitIsDeadOrGhost("player")) then
 					if (GetTime() > curAction.t) then
+						-- Drop bind-blocked pieces before announcing or starting, so a BoP blue
+						-- with its soulbind cell off does not appear in "Equipping ..." or stall
+						-- the greens that are allowed.
+						if curAction.pieces then
+							curAction.pieces = select(1, TyGearSelectAutoEquipBatchPieces(curAction.pieces))
+						end
+						if curAction.weapon then
+							if curAction.weapon.skipped or (curAction.weapon.info and not TyGearMayAutoEquipWithoutBlockedBind(curAction.weapon.info)) then
+								curAction.weapon.skipped = 1
+								curAction.weapon = nil
+							elseif curAction.weapon.pairOffHand
+							and (curAction.weapon.pairOffHand.skipped
+								or (curAction.weapon.pairOffHand.info and not TyGearMayAutoEquipWithoutBlockedBind(curAction.weapon.pairOffHand.info))) then
+								curAction.weapon.pairOffHand.skipped = 1
+								curAction.weapon.pairOffHand = nil
+							end
+						end
+						if ((not curAction.pieces) or (#curAction.pieces == 0)) and (not curAction.weapon) then
+							-- Every piece was bind-blocked; nothing left to equip in this pass.
+							curAction.t = nil
+							queueQueueRebuild = 1
+						else
 						if (not curAction.messageAlready) then
 							local message = TyGearFormatEquipBatchMessage(curAction)
 							if message then TyGearPrint(message, 2) end
@@ -18879,7 +19080,7 @@ function TyGearMain()
 						end
 						if not curAction.ensuringEquipped then
 							TyGearStartEquipBatchPieces(curAction)
-							if curAction.weapon and (not curAction.weapon.started) then
+							if curAction.weapon and (not curAction.weapon.started) and (not curAction.weapon.skipped) then
 								TyGearStartBatchWeapon(curAction.weapon)
 							end
 							curAction.ensuringEquipped = 1
@@ -18887,8 +19088,9 @@ function TyGearMain()
 						else
 							-- Retry anything that has not landed yet; all swaps were kicked off together.
 							TyGearStartEquipBatchPieces(curAction)
-							if curAction.weapon and (not TyGearEquipPieceIsWorn(curAction.weapon)
-								or (curAction.weapon.pairOffHand and not TyGearEquipPieceIsWorn(curAction.weapon.pairOffHand)))
+							if curAction.weapon and (not curAction.weapon.skipped)
+							and (not TyGearEquipBatchPieceIsSettled(curAction.weapon)
+								or (curAction.weapon.pairOffHand and not TyGearEquipBatchPieceIsSettled(curAction.weapon.pairOffHand)))
 							and (curAction.weapon.attempts or 0) < 3 then
 								TyGearStartBatchWeapon(curAction.weapon)
 							end
@@ -18909,6 +19111,7 @@ function TyGearMain()
 								end
 							end
 						end
+						end
 					end
 				elseif curAction.t and (curAction.action == "equip" and not UnitAffectingCombat("player") and not UnitIsDeadOrGhost("player")) then
 					if (GetTime() > curAction.t) then
@@ -18920,14 +19123,14 @@ function TyGearMain()
 							curAction.t = nil
 							queueQueueRebuild = 1
 						end
-						if curAction.t and curAction.info and (not TyGearShouldAutoEquipItem(curAction.info)) then
+						if curAction.t and curAction.info and (not TyGearMayAutoEquipWithoutBlockedBind(curAction.info)) then
 							curAction.t = nil
 							queueQueueRebuild = 1
 						elseif curAction.t and curAction.pairOffHand and curAction.pairOffHand.info
-						and (not TyGearShouldAutoEquipItem(curAction.pairOffHand.info)) then
+						and (not TyGearMayAutoEquipWithoutBlockedBind(curAction.pairOffHand.info)) then
 							curAction.t = nil
 							queueQueueRebuild = 1
-						elseif curAction.t and TyGearShouldAutoEquipItem(curAction.info) then
+						elseif curAction.t and TyGearMayAutoEquipWithoutBlockedBind(curAction.info) then
 							if (not curAction.messageAlready) then
 								if curAction.pairOffHand and curAction.pairOffHand.info then
 									TyGearPrint("TyGear: Equipping "..(curAction.info.link or curAction.info.name).." and "..(curAction.pairOffHand.info.link or curAction.pairOffHand.info.name)..".", 2)

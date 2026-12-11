@@ -230,6 +230,35 @@ eq(env.TyGearDescribePairAutoEquipDecision({ rarity = 3, soulbound = 1 }, { rari
 eq(env.TyGearDescribePairAutoEquipDecision({ rarity = 3, boe = 1 }, { rarity = 4, boe = 1 }, false, 16, off), "Would equip if automatic equipping for this rarity and bind type was enabled.", "a pair with no allowed item keeps the bind-cell message")
 eq(env.TyGearDescribePairAutoEquipDecision({ rarity = 3, soulbound = 1 }, { rarity = 3, soulbound = 1 }, true, 16, off), "Would equip, but slot 16 is locked.", "locked weapon slot still wins for a soulbound pair")
 
+-- Mixed equipbatch: BoP blue cell off must skip the blue and keep the green.
+local mixedDb = {
+	AutoConfirmBindingBoPGreens = true,
+	AutoConfirmBindingBoEGreens = true,
+	AutoConfirmBindingBoPBlues = false,
+	AutoConfirmBindingBoEBlues = false,
+	AutoConfirmBindingBoPEpics = false,
+	AutoConfirmBindingBoEEpics = false,
+}
+eq(env.TyGearItemWouldNeedEquipBindConfirm({ rarity = 3, bop = 1 }), true, "unbound BoP blue needs an equip-bind confirm")
+eq(env.TyGearItemWouldNeedEquipBindConfirm({ rarity = 3, soulbound = 1, bop = 1, tradeable = 1 }), true, "tradeable soulbound blue needs a tradeable-bind confirm")
+eq(env.TyGearItemWouldNeedEquipBindConfirm({ rarity = 3, soulbound = 1, bop = 1 }), false, "soulbound untradeable blue does not need a bind confirm")
+eq(env.TyGearMayAutoEquipWithoutBlockedBind({ rarity = 2, bop = 1 }, mixedDb), true, "BoP green still auto-equips when its cell is on")
+eq(env.TyGearMayAutoEquipWithoutBlockedBind({ rarity = 3, bop = 1 }, mixedDb), false, "BoP blue is blocked when its soulbind cell is off")
+eq(env.TyGearMayAutoEquipWithoutBlockedBind({ rarity = 3, soulbound = 1, bop = 1, tradeable = 1 }, mixedDb), false, "tradeable BoP blue stays blocked when its cell is off")
+eq(env.TyGearMayAutoEquipWithoutBlockedBind({ rarity = 3, soulbound = 1, bop = 1 }, mixedDb), true, "soulbound untradeable blue still equips without a bind dialog")
+local greenPiece = { info = { id = 100, rarity = 2, bop = 1 }, replaceSlot = 5 }
+local bluePiece = { info = { id = 200, rarity = 3, bop = 1 }, replaceSlot = 6 }
+local tradeableBlue = { info = { id = 201, rarity = 3, soulbound = 1, bop = 1, tradeable = 1 }, replaceSlot = 7 }
+local kept, skipped = env.TyGearSelectAutoEquipBatchPieces({ greenPiece, bluePiece, tradeableBlue }, mixedDb)
+eq(#kept, 1, "mixed batch keeps only the green")
+eq(kept[1], greenPiece, "kept piece is the green upgrade")
+eq(#skipped, 2, "mixed batch skips both blocked blues")
+eq(bluePiece.skipped, 1, "unbound BoP blue is marked skipped")
+eq(tradeableBlue.skipped, 1, "tradeable BoP blue is marked skipped")
+eq(bluePiece.skipReason, "binding", "skip reason is binding")
+local onlyGreen = env.TyGearSelectAutoEquipBatchPieces({ greenPiece }, mixedDb)
+eq(#onlyGreen, 1, "a green-only batch still equips")
+
 env.ITEM_SOULBOUND = "Soulbound"
 env.BIND_TRADE_TIME_REMAINING = "You may trade this item with players that were also eligible to loot this item for the next %s (including time offline)."
 eq(env.TyGearTextIsSoulbound("Soulbound"), true, "Soulbound line")
