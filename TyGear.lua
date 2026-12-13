@@ -112,6 +112,74 @@ local function TyGearWipeTable(t)
 	return t
 end
 
+-- Item mixin constructors error unless args match their Usage: type checks.
+-- CreateFromItemLink throws on nil/empty/non-string, often from async item-info callbacks
+-- or select(3, ExtractHyperlinkString(link)) when that API returns one value or nil.
+-- These are globals so they do not burn main-chunk locals (Lua 5.1 200-local limit).
+-- tygear-item-create:begin
+function TyGearItemLinkString(link)
+	if type(link) ~= "string" or link == "" then
+		return nil
+	end
+	if ExtractHyperlinkString then
+		local a, b, c = ExtractHyperlinkString(link)
+		if type(c) == "string" and c ~= "" then
+			return c
+		end
+		if type(a) == "string" and a ~= "" then
+			return a
+		end
+	end
+	return link
+end
+
+function TyGearCreateFromItemLink(link)
+	if not (Item and Item.CreateFromItemLink) then return nil end
+	local itemLink = TyGearItemLinkString(link)
+	if not itemLink then return nil end
+	return Item:CreateFromItemLink(itemLink)
+end
+
+function TyGearCreateFromItemID(itemID)
+	if not (Item and Item.CreateFromItemID) then return nil end
+	itemID = tonumber(itemID)
+	if not itemID then return nil end
+	return Item:CreateFromItemID(itemID)
+end
+
+function TyGearCreateFromBagAndSlot(bag, slot)
+	if not (Item and Item.CreateFromBagAndSlot) then return nil end
+	if type(bag) ~= "number" or type(slot) ~= "number" then return nil end
+	return Item:CreateFromBagAndSlot(bag, slot)
+end
+
+function TyGearCreateFromEquipmentSlot(inventoryID)
+	if not (Item and Item.CreateFromEquipmentSlot) then return nil end
+	if type(inventoryID) ~= "number" then return nil end
+	return Item:CreateFromEquipmentSlot(inventoryID)
+end
+
+function TyGearCreateFromItemLocation(location)
+	if not (Item and Item.CreateFromItemLocation) then return nil end
+	if location == nil then return nil end
+	local kind = type(location)
+	if kind ~= "table" and kind ~= "userdata" then return nil end
+	return Item:CreateFromItemLocation(location)
+end
+
+function TyGearItemLocationFromBagAndSlot(bag, slot)
+	if not (ItemLocation and ItemLocation.CreateFromBagAndSlot) then return nil end
+	if type(bag) ~= "number" or type(slot) ~= "number" then return nil end
+	return ItemLocation:CreateFromBagAndSlot(bag, slot)
+end
+
+function TyGearPlayerLocationFromUnit(unit)
+	if not (PlayerLocation and PlayerLocation.CreateFromUnit) then return nil end
+	if type(unit) ~= "string" or unit == "" then return nil end
+	return PlayerLocation:CreateFromUnit(unit)
+end
+-- tygear-item-create:end
+
 -- Globals avoid burning main-chunk locals (Lua 5.1 200-local limit).
 TyGearScratchItemInfo = {}
 WEAPON_HAND_SLOTS = { INVSLOT_MAINHAND, INVSLOT_OFFHAND }
@@ -1137,7 +1205,11 @@ function TyGearInitializeCharacterSettings()
 end
 
 --fill class lists for lookups later
-local playerIsFemale = (C_PlayerInfo.GetSex(PlayerLocation:CreateFromUnit("player")) == 1)
+local playerIsFemale = (function()
+	local loc = TyGearPlayerLocationFromUnit("player")
+	if not loc or not C_PlayerInfo or not C_PlayerInfo.GetSex then return false end
+	return C_PlayerInfo.GetSex(loc) == 1
+end)()
 if _G.FillLocalizedClassList then
 	TyGearClassList = {}
 	FillLocalizedClassList(TyGearClassList, playerIsFemale)
@@ -8263,9 +8335,9 @@ local function buildIgnoredGearListPage(listMenu)
 			end
 			row.name:SetText(entry.name or ("item "..entry.id))
 			row:Show()
-			if Item and Item.CreateFromItemID then
-				local itemID = entry.id
-				local item = Item:CreateFromItemID(itemID)
+			local itemID = entry.id
+			local item = TyGearCreateFromItemID(itemID)
+			if item and item.ContinueOnItemLoad then
 				item:ContinueOnItemLoad(function()
 					if row.itemID ~= itemID or not row:IsShown() then return end
 					local icon = item.GetItemIcon and item:GetItemIcon()
@@ -8598,9 +8670,9 @@ local function buildKeepListPage(listMenu)
 			end
 			row.name:SetText(entry.name or ("item "..entry.id))
 			row:Show()
-			if Item and Item.CreateFromItemID then
-				local itemID = entry.id
-				local item = Item:CreateFromItemID(itemID)
+			local itemID = entry.id
+			local item = TyGearCreateFromItemID(itemID)
+			if item and item.ContinueOnItemLoad then
 				item:ContinueOnItemLoad(function()
 					if row.itemID ~= itemID or not row:IsShown() then return end
 					local icon = item.GetItemIcon and item:GetItemIcon()
@@ -8838,9 +8910,9 @@ local function buildNeedListPage(listMenu)
 			row.name:SetText(entry.name or ("item "..entry.id))
 			row.check:SetChecked(true)
 			row:Show()
-			if Item and Item.CreateFromItemID then
-				local itemID = entry.id
-				local item = Item:CreateFromItemID(itemID)
+			local itemID = entry.id
+			local item = TyGearCreateFromItemID(itemID)
+			if item and item.ContinueOnItemLoad then
 				item:ContinueOnItemLoad(function()
 					if row.itemID ~= itemID or not row:IsShown() then return end
 					local icon = item.GetItemIcon and item:GetItemIcon()
@@ -9078,9 +9150,9 @@ local function buildGreedListPage(listMenu)
 			row.name:SetText(entry.name or ("item "..entry.id))
 			row.check:SetChecked(true)
 			row:Show()
-			if Item and Item.CreateFromItemID then
-				local itemID = entry.id
-				local item = Item:CreateFromItemID(itemID)
+			local itemID = entry.id
+			local item = TyGearCreateFromItemID(itemID)
+			if item and item.ContinueOnItemLoad then
 				item:ContinueOnItemLoad(function()
 					if row.itemID ~= itemID or not row:IsShown() then return end
 					local icon = item.GetItemIcon and item:GetItemIcon()
@@ -9243,19 +9315,25 @@ function TyGearBuildRollSanityCheckPage(listMenu)
 		end
 		local name, _, _, _, _, _, _, _, _, icon = GetItemInfo and GetItemInfo(itemID)
 		local link = name and select(2, GetItemInfo(itemID))
+		if type(link) ~= "string" or link == "" then
+			link = "item:"..tostring(itemID)
+		end
 		if name and TyGearReadItemInfo then
-			applyInfo(TyGearReadItemInfo(nil, nil, nil, nil, link or ("item:"..itemID)), icon, name)
+			applyInfo(TyGearReadItemInfo(nil, nil, nil, nil, link), icon, name)
 		elseif name then
 			applyInfo(nil, icon, name)
 		end
-		if Item and Item.CreateFromItemID then
-			local item = Item:CreateFromItemID(itemID)
+		local item = TyGearCreateFromItemID(itemID)
+		if item and item.ContinueOnItemLoad then
 			item:ContinueOnItemLoad(function()
 				if row.itemID ~= itemID or not row:IsShown() then return end
 				local loadedName = item.GetItemName and item:GetItemName()
 				local loadedIcon = item.GetItemIcon and item:GetItemIcon()
 				local loadedLink = item.GetItemLink and item:GetItemLink()
-				local info = TyGearReadItemInfo and TyGearReadItemInfo(nil, nil, nil, nil, loadedLink or ("item:"..itemID))
+				if type(loadedLink) ~= "string" or loadedLink == "" then
+					loadedLink = "item:"..tostring(itemID)
+				end
+				local info = TyGearReadItemInfo and TyGearReadItemInfo(nil, nil, nil, nil, loadedLink)
 				applyInfo(info, loadedIcon, loadedName)
 			end)
 		end
@@ -12207,7 +12285,7 @@ TyGearFrame:SetScript("OnEvent", function (this, event, arg1, arg2, arg3, arg4, 
 	(event == "EQUIP_BIND_REFUNDABLE_CONFIRM") or
 	(event == "EQUIP_BIND_TRADEABLE_CONFIRM") then
 		local cursorLocation = C_Cursor and C_Cursor.GetCursorItem and C_Cursor.GetCursorItem()
-		local cursorItem = cursorLocation and Item and Item.CreateFromItemLocation and Item:CreateFromItemLocation(cursorLocation)
+		local cursorItem = TyGearCreateFromItemLocation(cursorLocation)
 		local rarity = cursorItem and cursorItem.GetItemQuality and cursorItem:GetItemQuality()
 		if rarity == nil then return end
 		local link = cursorItem.GetItemLink and cursorItem:GetItemLink()
@@ -13115,10 +13193,14 @@ end
 -- tygear-fakedrop:end
 
 function TyGearHandleLootRoll(link, lootRollID)
-	local item = Item:CreateFromItemLink(link)
-	item:ContinueOnItemLoad(function()
-		TyGearHandleLootRollCallback(link, lootRollID)
-	end)
+	local item = TyGearCreateFromItemLink(link)
+	if item and item.ContinueOnItemLoad then
+		item:ContinueOnItemLoad(function()
+			TyGearHandleLootRollCallback(link, lootRollID)
+		end)
+		return
+	end
+	TyGearHandleLootRollCallback(link, lootRollID)
 end
 
 function TyGearHandleLootRollCallback(link, lootRollID)
@@ -13615,8 +13697,8 @@ function TyGearStartFakeDrop(itemID)
 		return
 	end
 
-	if Item and Item.CreateFromItemID then
-		local item = Item:CreateFromItemID(itemID)
+	local item = TyGearCreateFromItemID(itemID)
+	if item and item.ContinueOnItemLoad then
 		item:ContinueOnItemLoad(function()
 			local loadedName = item.GetItemName and item:GetItemName()
 			local loadedLink = item.GetItemLink and item:GetItemLink()
@@ -14022,8 +14104,8 @@ local function TyGearGetBagItemVendorInfo(bag, slot, link, containerQuality, con
 	if not isUsable(quality) then
 		quality = containerQuality
 	end
-	if not isUsable(quality) and Item and Item.CreateFromBagAndSlot then
-		local item = Item:CreateFromBagAndSlot(bag, slot)
+	if not isUsable(quality) then
+		local item = TyGearCreateFromBagAndSlot(bag, slot)
 		if item and item.IsItemEmpty and (not item:IsItemEmpty()) and item.GetItemQuality then
 			local itemQuality = item:GetItemQuality()
 			if isUsable(itemQuality) then
@@ -14083,8 +14165,9 @@ function TyGearGetItemSaleValue(bag, slot, context)
 		end
 		if TyGearDB.KeepUnboundGreyGear and ((classID == Enum.ItemClass.Weapon) or (classID == Enum.ItemClass.Armor)) then
 			local isBound
-			if C_Item and C_Item.IsBound and ItemLocation then
-				isBound = C_Item.IsBound(ItemLocation:CreateFromBagAndSlot(bag, slot))
+			local itemLocation = TyGearItemLocationFromBagAndSlot(bag, slot)
+			if C_Item and C_Item.IsBound and itemLocation then
+				isBound = C_Item.IsBound(itemLocation)
 			else
 				isBound = TyGearItemContainsText(bag, slot, ITEM_SOULBOUND)
 			end
@@ -16948,8 +17031,8 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 			info.name = "nothing"
 			return info
 		end
-		info.item = Item:CreateFromBagAndSlot(container, slot)
-		if info.item:IsItemEmpty() then
+		info.item = TyGearCreateFromBagAndSlot(container, slot)
+		if (not info.item) or (info.item.IsItemEmpty and info.item:IsItemEmpty()) then
 			info.empty = 1
 			info.name = "nothing"
 			return info
@@ -16970,8 +17053,8 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 			info.name = "nothing"
 			return info
 		end
-		info.item = Item:CreateFromEquipmentSlot(inventoryID)
-		if info.item:IsItemEmpty() then
+		info.item = TyGearCreateFromEquipmentSlot(inventoryID)
+		if (not info.item) or (info.item.IsItemEmpty and info.item:IsItemEmpty()) then
 			info.empty = 1
 			info.name = "nothing"
 			return info
@@ -16984,12 +17067,12 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 		if not info.link then
 			info.link = TyGearGetLootRollItemLinkSafe and TyGearGetLootRollItemLinkSafe(lootRollID) or GetLootRollItemLink(lootRollID)
 		end
-		info.item = Item:CreateFromItemLink(select(3,ExtractHyperlinkString(info.link)))
-		info.id = info.item:GetItemID()
+		info.item = TyGearCreateFromItemLink(info.link)
+		info.id = info.item and info.item.GetItemID and info.item:GetItemID() or nil
 	elseif link then
 		info.link = link
-		info.item = Item:CreateFromItemLink(select(3,ExtractHyperlinkString(info.link)))
-		info.id = info.item:GetItemID()
+		info.item = TyGearCreateFromItemLink(info.link)
+		info.id = info.item and info.item.GetItemID and info.item:GetItemID() or nil
 	else
 		TyGearPrint(
 			"inventoryID: "..tostring(inventoryID or "nil")..
@@ -19141,12 +19224,12 @@ function TyGearGUIDFromItemButton(focus)
 	local typeOk, objectType = pcall(focus.GetObjectType, focus)
 	if (not typeOk) or objectType ~= "Button" or not Item then return end
 
-	if focus.GetBagID and focus.GetID and Item.CreateFromBagAndSlot then
+	if focus.GetBagID and focus.GetID then
 		local bagOk, bag = pcall(focus.GetBagID, focus)
 		local slotOk, slot = pcall(focus.GetID, focus)
-		if bagOk and slotOk and type(bag) == "number" and type(slot) == "number" then
-			local itemOk, item = pcall(Item.CreateFromBagAndSlot, Item, bag, slot)
-			if itemOk and item and item.IsItemEmpty and not item:IsItemEmpty() and item.GetItemGUID then
+		if bagOk and slotOk then
+			local item = TyGearCreateFromBagAndSlot(bag, slot)
+			if item and item.IsItemEmpty and not item:IsItemEmpty() and item.GetItemGUID then
 				return item:GetItemGUID()
 			end
 		end
@@ -19160,19 +19243,20 @@ function TyGearGUIDFromItemButton(focus)
 	local paperDoll = focusParentName:match("PaperDoll")
 		or (type(buttonName) == "string" and buttonName:match("Slot") and (buttonName:match("PaperDoll") or buttonName:match("Character")))
 	if paperDoll then
-		if not Item.CreateFromEquipmentSlot then return end
 		local slotOk, slot = pcall(focus.GetID, focus)
-		if not slotOk or type(slot) ~= "number" then return end
-		local itemOk, item = pcall(Item.CreateFromEquipmentSlot, Item, slot)
-		if (not itemOk) or (not item) or (not item.IsItemEmpty) or item:IsItemEmpty() then return end
+		if not slotOk then return end
+		local item = TyGearCreateFromEquipmentSlot(slot)
+		if (not item) or (not item.IsItemEmpty) or item:IsItemEmpty() then return end
 		return item:GetItemGUID()
 	elseif (
 		focusParentName:match("Inv") or
 		focusParentName:match("Bag") or
 		focusParentName:match("Container")
 	) then
-		if not Item.CreateFromBagAndSlot then return end
-		local item = Item:CreateFromBagAndSlot(focusParent:GetID(), focus:GetID())
+		local parentOk, parentID = pcall(focusParent.GetID, focusParent)
+		local slotOk, slot = pcall(focus.GetID, focus)
+		if not parentOk or not slotOk then return end
+		local item = TyGearCreateFromBagAndSlot(parentID, slot)
 		if (not item) or (not item.IsItemEmpty) or item:IsItemEmpty() then return end
 		return item:GetItemGUID()
 	end
