@@ -9260,6 +9260,61 @@ function TyGearBuildRollSanityCheckPage(listMenu)
 		end
 	end
 
+	local outcomeGap = 8
+
+	-- Reason text stops before the outcome column. Outcomes stay right-aligned
+	-- and share the reason's vertical center, inside the row.
+	local function fontWidth(fontString)
+		local width = fontString.GetStringWidth and fontString:GetStringWidth() or 0
+		if width and width > 1 then return width end
+		local text = fontString.GetText and fontString:GetText() or ""
+		if type(text) ~= "string" then return 0 end
+		text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+		return #text * 6
+	end
+
+	local function layoutRollSanityRow(row)
+		if not row or not row.outcome or not row.why or row.layingOut then return end
+		row.layingOut = true
+		local rowWidth = row.GetWidth and row:GetWidth() or 0
+		local outcomeWidth = fontWidth(row.outcome)
+		local tagsText = row.tags and row.tags.GetText and row.tags:GetText() or ""
+		local tagsWidth = 0
+		if type(tagsText) == "string" and tagsText ~= "" then
+			tagsWidth = fontWidth(row.tags)
+		end
+
+		row.outcome:ClearAllPoints()
+		row.outcome:SetJustifyH("RIGHT")
+		row.outcome:SetJustifyV("MIDDLE")
+		row.outcome:SetWordWrap(false)
+		row.outcome:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 4)
+
+		row.why:ClearAllPoints()
+		row.why:SetJustifyH("RIGHT")
+		row.why:SetJustifyV("MIDDLE")
+		row.why:SetWordWrap(false)
+		local tagsReserve = (tagsWidth > 0) and (tagsWidth + outcomeGap) or 0
+		if rowWidth > 1 then
+			local reasonWidth = rowWidth - (32 + outcomeGap) - tagsReserve - outcomeGap - math.max(outcomeWidth, 1)
+			if reasonWidth < 1 then reasonWidth = 1 end
+			row.why:SetWidth(reasonWidth)
+			local nameWidth = rowWidth - 32 - outcomeGap - 4
+			if nameWidth < 1 then nameWidth = 1 end
+			row.name:SetWidth(nameWidth)
+		end
+		row.why:SetPoint("RIGHT", row.outcome, "LEFT", -outcomeGap, 0)
+
+		row.tags:ClearAllPoints()
+		row.tags:SetJustifyH("LEFT")
+		row.tags:SetJustifyV("MIDDLE")
+		row.tags:SetWordWrap(false)
+		if tagsWidth > 0 then
+			row.tags:SetPoint("RIGHT", row.why, "LEFT", -outcomeGap, 0)
+		end
+		row.layingOut = false
+	end
+
 	local function acquireRow(parent, rows, index)
 		local row = rows[index]
 		if row then return row end
@@ -9272,17 +9327,24 @@ function TyGearBuildRollSanityCheckPage(listMenu)
 		row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
 		row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 8, 2)
 		row.name:SetJustifyH("LEFT")
+		row.name:SetWordWrap(false)
 		row.outcome = row:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-		row.outcome:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, 2)
 		row.outcome:SetJustifyH("RIGHT")
-		row.name:SetPoint("RIGHT", row.outcome, "LEFT", -8, 0)
+		row.outcome:SetJustifyV("MIDDLE")
+		row.outcome:SetWordWrap(false)
+		row.outcome:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 4)
 		row.tags = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-		row.tags:SetPoint("BOTTOMLEFT", row.icon, "BOTTOMRIGHT", 8, -2)
 		row.tags:SetJustifyH("LEFT")
+		row.tags:SetJustifyV("MIDDLE")
+		row.tags:SetWordWrap(false)
 		row.why = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-		row.why:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, -2)
 		row.why:SetJustifyH("RIGHT")
-		row.tags:SetPoint("RIGHT", row.why, "LEFT", -8, 0)
+		row.why:SetJustifyV("MIDDLE")
+		row.why:SetWordWrap(false)
+		row.why:SetPoint("RIGHT", row.outcome, "LEFT", -outcomeGap, 0)
+		row:SetScript("OnSizeChanged", function(self)
+			layoutRollSanityRow(self)
+		end)
 		row:SetScript("OnEnter", function(self)
 			if not self.itemID then return end
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -9312,6 +9374,7 @@ function TyGearBuildRollSanityCheckPage(listMenu)
 				row.tags:SetText(TyGearRollSanityBindLabel(info))
 				row.why:SetText(TyGearRollSanityReasonText(result))
 			end
+			layoutRollSanityRow(row)
 		end
 		local name, _, _, _, _, _, _, _, _, icon = GetItemInfo and GetItemInfo(itemID)
 		local link = name and select(2, GetItemInfo(itemID))
@@ -9337,6 +9400,7 @@ function TyGearBuildRollSanityCheckPage(listMenu)
 				applyInfo(info, loadedIcon, loadedName)
 			end)
 		end
+		layoutRollSanityRow(row)
 	end
 
 	function TyGearRefreshRollSanityCheck(redraw)
