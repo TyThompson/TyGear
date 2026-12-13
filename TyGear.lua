@@ -4910,6 +4910,21 @@ function TyGearWeaponSkill.RequirementPrefix()
 	return "requires "
 end
 
+-- True when this lowered tooltip line is an item level requirement ("Requires Level 60").
+-- Uses the English phrase plus ITEM_MIN_LEVEL's localized prefix so DE/etc. match too.
+-- Class, reputation, and skill requirement lines must not match.
+function TyGearLineIsLevelRequirement(lowerText)
+	if type(lowerText) ~= "string" or lowerText == "" then return false end
+	if string.find(lowerText, "requires level", 1, true) then return true end
+	local fmt = ITEM_MIN_LEVEL
+	if type(fmt) ~= "string" then return false end
+	-- ITEM_MIN_LEVEL is e.g. "Requires Level %d"; %%d matches the literal "%d" in that format.
+	local prefix = string.match(string.lower(fmt), "^(.-)%%d")
+	if not prefix or prefix == "" then return false end
+	if string.find(lowerText, prefix, 1, true) ~= 1 then return false end
+	return string.match(string.sub(lowerText, #prefix + 1), "^%s*%d+") ~= nil
+end
+
 --true when this lowered tooltip line is an untrained weapon skill the class can still learn.
 --Fishing poles and weapons the class can never learn stay ordinary unusable lines.
 function TyGearLineIsLearnableWeaponSkillRequirement(info, lowerText)
@@ -4917,7 +4932,7 @@ function TyGearLineIsLearnableWeaponSkillRequirement(info, lowerText)
 	if not info or not Enum or not Enum.ItemClass or info.classID ~= Enum.ItemClass.Weapon then return false end
 	if TyGearIsFishingPole and TyGearIsFishingPole(info.classID, info.subclassID) then return false end
 	if TyGearForeverClassCanUseWeapon(info.subclassID) ~= true then return false end
-	if string.find(lowerText, "requires level", 1, true) then return false end
+	if TyGearLineIsLevelRequirement(lowerText) then return false end
 	local names = TyGearWeaponSkill.Candidates(info.subclassID)
 	if #names == 0 then return false end
 	local prefix = TyGearWeaponSkill.RequirementPrefix()
@@ -17613,17 +17628,20 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 
 			--check for red text on the left
 			if (not isInItemSetSection) and ((g==0 or r/g>3) and (b==0 or r/b>3) and math.abs(b-g)<0.1 and r>0.5 and textLeftText) then --this is red text
+				local leftLower = strlower(textLeftText)
 				-- An untrained weapon skill the class can still learn is not a hard reject.
-				-- Other red text (level, class, reputation) still makes the item unusable.
-				if TyGearLineIsLearnableWeaponSkillRequirement(info, strlower(textLeftText)) then
+				-- Level-requirement red text is ignored for auto-equip / found-red-text gates.
+				-- Other red text (class, reputation, skill) still makes the item unusable.
+				if TyGearLineIsLearnableWeaponSkillRequirement(info, leftLower) then
 					info.missingWeaponSkill = 1
+				elseif TyGearLineIsLevelRequirement(leftLower) then
+					-- Near-level gear still flags Within5levels for roll/upgrade helpers.
+					if (not info.unusable) and value - UnitLevel("player") <= 5 then
+						info.Within5levels = 1
+					end
 				else
 					--if Within5levels was already set but we found another red text, clear it, because we really can't use this
 					if info.Within5levels then info.Within5levels = nil end
-					--if there's not already a reason we cannot use and this is just a required level, check if it's within 5 levels
-					if (not info.unusable and strfind(text, "requires level", 1, true) and value - UnitLevel("player") <= 5) then
-						info.Within5levels = 1
-					end
 					info.reason = "(found red text: \""..((textLeftText:len() > 25) and ((textLeftText):sub(1,20).."[...]") or textLeftText).."\")"
 					info.unusable = 1
 				end
@@ -17643,7 +17661,7 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 					local rightLower = strlower(textRightText)
 					if TyGearLineIsLearnableWeaponSkillRequirement(info, rightLower) then
 						info.missingWeaponSkill = 1
-					else
+					elseif not TyGearLineIsLevelRequirement(rightLower) then
 						info.reason = "(found red text: \""..textRightText.."\")"
 						info.unusable = 1
 					end
