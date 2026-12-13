@@ -77,7 +77,8 @@ local TyGearCachedPawnScaleLocalizedName
 local TyGearPawnScaleCacheKey
 local TyGearScoreCache = {}
 -- Cache tables are globals (like TyGearActionQueue) so they do not burn main-chunk locals.
--- Lua 5.1 allows only 200 locals in the file's main chunk.
+-- Lua 5.1 allows only 200 active locals in the file's main chunk. Group related values
+-- into one table (OPTIONS, optionsTabs, vendorMarks) instead of adding file-scope locals.
 -- Parsed gear info keyed by full item link (enchants/gems/suffixes included).
 TyGearItemInfoByLink = {}
 -- Real equipped parses before the 2H tabard shuffle; lets UpdateEquippedItems skip unchanged slots.
@@ -323,8 +324,7 @@ local ContainerIDToInventoryID = ContainerIDToInventoryID or (C_Container and C_
 local GetContainerNumFreeSlots = GetContainerNumFreeSlots or (C_Container and C_Container.GetContainerNumFreeSlots)
 local GetContainerNumSlots = GetContainerNumSlots or (C_Container and C_Container.GetContainerNumSlots)
 local GetContainerItemID = GetContainerItemID or (C_Container and C_Container.GetContainerItemID)
--- GetContainerItemLink stays global (main chunk is at the 200-local limit).
-GetContainerItemLink = GetContainerItemLink or (C_Container and C_Container.GetContainerItemLink)
+local GetContainerItemLink = GetContainerItemLink or (C_Container and C_Container.GetContainerItemLink)
 local GetDetailedItemLevelInfo = (C_Item and C_Item.GetDetailedItemLevelInfo) or GetDetailedItemLevelInfo
 local GetItemCount = (C_Item and function(info, includeBank, includeUses, includeReagentBank, includeAccountBank)
 	if info then
@@ -3016,8 +3016,8 @@ function TyGearGetHoveredItem()
 	return TyGearItemFromFocusedSnapshot(TyGearSnapshotFocusedButton(TyGearGamepadFocusedButton()))
 end
 
-local vendorKeepListCacheKey
-local vendorKeepListCache
+-- One table so the keep-list parse cache does not burn two main-chunk locals.
+local vendorKeepListCache = { key = nil, ids = nil }
 
 function TyGearIsOnVendorKeepList(itemID)
 	itemID = tonumber(itemID)
@@ -3028,14 +3028,14 @@ function TyGearIsOnVendorKeepList(itemID)
 	end
 	if not TyGearDB then return false end
 	local text = TyGearDB.VendorKeepList or ""
-	if vendorKeepListCacheKey ~= text then
-		vendorKeepListCacheKey = text
-		vendorKeepListCache = {}
+	if vendorKeepListCache.key ~= text then
+		vendorKeepListCache.key = text
+		vendorKeepListCache.ids = {}
 		for _, listedID in ipairs(TyGearParseItemIDList(text)) do
-			vendorKeepListCache[listedID] = true
+			vendorKeepListCache.ids[listedID] = true
 		end
 	end
-	return vendorKeepListCache[itemID] and true or false
+	return vendorKeepListCache.ids[itemID] and true or false
 end
 
 -- Resolve an item ID from a number, string, or info table.
@@ -6740,23 +6740,30 @@ local function setDropdownEnabled(dropdown, enabled)
 	end
 end
 
---options window layout in pixels
-local OPTIONS_CONTAINER_TOP = -46 --below the TyGear title and the AutoGear credit line
-local OPTIONS_CONTAINER_LEFT_OFFSET = 8
--- Room for the scroll bar inside the Settings canvas (not on the gold window chrome).
-local OPTIONS_CONTAINER_RIGHT_MARGIN = 36
-local OPTIONS_SCROLLBAR_WIDTH = 18
--- Distance from the scroll frame's right edge to the scrollbar's left edge.
-local OPTIONS_SCROLLBAR_INSET = 28
-local OPTIONS_CONTAINER_BOTTOM_MARGIN = 16
-local OPTIONS_PAGE_PADDING = 12
-local OPTIONS_ROW_SPACING = 2
-local OPTIONS_SECTION_SPACING = 12
-local OPTIONS_SECTION_HEADER_HEIGHT = 20
-local OPTIONS_BUTTON_SPACING = 10
-local OPTIONS_BLOCK_PAD = 12
-local OPTIONS_BLOCK_ROW_GAP = 6
-local OPTIONS_BLOCK_WIDTH_INSET = 8
+-- Options window layout in pixels. One table so these do not each burn a
+-- main-chunk local (Lua 5.1 allows 200 active locals in the file's main chunk).
+local OPTIONS = {
+	CONTAINER_TOP = -46, -- below the TyGear title and the AutoGear credit line
+	CONTAINER_LEFT_OFFSET = 8,
+	-- Room for the scroll bar inside the Settings canvas (not on the gold window chrome).
+	CONTAINER_RIGHT_MARGIN = 36,
+	SCROLLBAR_WIDTH = 18,
+	-- Distance from the scroll frame's right edge to the scrollbar's left edge.
+	SCROLLBAR_INSET = 28,
+	CONTAINER_BOTTOM_MARGIN = 16,
+	PAGE_PADDING = 12,
+	ROW_SPACING = 2,
+	SECTION_SPACING = 12,
+	SECTION_HEADER_HEIGHT = 20,
+	BUTTON_SPACING = 10,
+	BLOCK_PAD = 12,
+	BLOCK_ROW_GAP = 6,
+	BLOCK_WIDTH_INSET = 8,
+	-- Waypoint-style section host for Forever list tabs (Ignored / Need / Personal).
+	LIST_SECTION_GAP = 14,
+	LIST_BLOCK_PAD = 12,
+	LIST_BLOCK_INNER_GAP = 6,
+}
 
 ---Keep UIPanelScrollFrameTemplate's bar in the content gutter, not on the outer Settings border.
 local function tyGearAnchorOptionsScrollBar(scrollFrame)
@@ -6765,9 +6772,9 @@ local function tyGearAnchorOptionsScrollBar(scrollFrame)
 	if not scrollBar then return end
 	local function apply()
 		scrollBar:ClearAllPoints()
-		scrollBar:SetWidth(OPTIONS_SCROLLBAR_WIDTH)
-		scrollBar:SetPoint("TOPLEFT", scrollFrame, "TOPRIGHT", -OPTIONS_SCROLLBAR_INSET, -18)
-		scrollBar:SetPoint("BOTTOMLEFT", scrollFrame, "BOTTOMRIGHT", -OPTIONS_SCROLLBAR_INSET, 18)
+		scrollBar:SetWidth(OPTIONS.SCROLLBAR_WIDTH)
+		scrollBar:SetPoint("TOPLEFT", scrollFrame, "TOPRIGHT", -OPTIONS.SCROLLBAR_INSET, -18)
+		scrollBar:SetPoint("BOTTOMLEFT", scrollFrame, "BOTTOMRIGHT", -OPTIONS.SCROLLBAR_INSET, 18)
 	end
 	apply()
 	if not scrollBar.tyGearAnchorHooked then
@@ -7102,12 +7109,12 @@ local function newOptionsPage(optionsMenu)
 	})
 	container:SetBackdropColor(0.1, 0.1, 0.1, 0.3)
 	container:SetBackdropBorderColor(0.5, 0.5, 0.5)
-	container:SetPoint("TOPLEFT", optionsMenu, "TOPLEFT", OPTIONS_CONTAINER_LEFT_OFFSET, OPTIONS_CONTAINER_TOP)
+	container:SetPoint("TOPLEFT", optionsMenu, "TOPLEFT", OPTIONS.CONTAINER_LEFT_OFFSET, OPTIONS.CONTAINER_TOP)
 
 	local page = CreateFrame("Frame", nil, container)
 	page:SetPoint("TOPLEFT", container, "TOPLEFT", 0, 0)
 	page:SetPoint("TOPRIGHT", container, "TOPRIGHT", 0, 0)
-	page.height = OPTIONS_PAGE_PADDING
+	page.height = OPTIONS.PAGE_PADDING
 	optionsPage.page = page
 
 	local function scrollRange()
@@ -7176,12 +7183,12 @@ local function newOptionsPage(optionsMenu)
 	local function placeRow(row, spacing, offsetX, afterRow)
 		row:SetParent(page)
 		row:ClearAllPoints()
-		local left = OPTIONS_PAGE_PADDING + offsetX
+		local left = OPTIONS.PAGE_PADDING + offsetX
 		if afterRow then
 			row:SetPoint("TOP", afterRow, "BOTTOM", 0, -spacing)
 			row:SetPoint("LEFT", page, "LEFT", left, 0)
 		else
-			row:SetPoint("TOPLEFT", page, "TOPLEFT", left, -OPTIONS_PAGE_PADDING)
+			row:SetPoint("TOPLEFT", page, "TOPLEFT", left, -OPTIONS.PAGE_PADDING)
 		end
 		-- Stretch section blocks so child rows can wrap against a real width during build.
 		if row.tyGearBlock then
@@ -7193,14 +7200,14 @@ local function newOptionsPage(optionsMenu)
 	local function placeBlockRow(block, row, spacing, afterRow)
 		row:SetParent(block)
 		row:ClearAllPoints()
-		local left = OPTIONS_BLOCK_PAD
+		local left = OPTIONS.BLOCK_PAD
 		if afterRow then
 			row:SetPoint("TOP", afterRow, "BOTTOM", 0, -spacing)
 			row:SetPoint("LEFT", block, "LEFT", left, 0)
-			row:SetPoint("RIGHT", block, "RIGHT", -OPTIONS_BLOCK_PAD, 0)
+			row:SetPoint("RIGHT", block, "RIGHT", -OPTIONS.BLOCK_PAD, 0)
 		else
-			row:SetPoint("TOPLEFT", block, "TOPLEFT", left, -OPTIONS_BLOCK_PAD)
-			row:SetPoint("TOPRIGHT", block, "TOPRIGHT", -OPTIONS_BLOCK_PAD, -OPTIONS_BLOCK_PAD)
+			row:SetPoint("TOPLEFT", block, "TOPLEFT", left, -OPTIONS.BLOCK_PAD)
+			row:SetPoint("TOPRIGHT", block, "TOPRIGHT", -OPTIONS.BLOCK_PAD, -OPTIONS.BLOCK_PAD)
 		end
 		enableWheel(row)
 		if row.tyGearMeasure then row.tyGearMeasure() end
@@ -7209,7 +7216,7 @@ local function newOptionsPage(optionsMenu)
 	local function reflowBlock(block)
 		if not block or not block.tyGearBlock then return 0 end
 		block.lastRow = nil
-		local height = OPTIONS_BLOCK_PAD
+		local height = OPTIONS.BLOCK_PAD
 		for _, entry in ipairs(block.blockRows) do
 			local row = entry.row
 			if row:IsShown() then
@@ -7221,8 +7228,8 @@ local function newOptionsPage(optionsMenu)
 				row:ClearAllPoints()
 			end
 		end
-		height = height + OPTIONS_BLOCK_PAD
-		block:SetHeight(math.max(height, OPTIONS_BLOCK_PAD * 2))
+		height = height + OPTIONS.BLOCK_PAD
+		block:SetHeight(math.max(height, OPTIONS.BLOCK_PAD * 2))
 		return block:GetHeight() or height
 	end
 
@@ -7236,7 +7243,7 @@ local function newOptionsPage(optionsMenu)
 		--offsetX is always from the page's left padding, not relative to the previous row,
 		--so a one-off indent (Scan Bags, slot grids) does not shove later rows sideways
 		offsetX = offsetX or 0
-		local storedSpacing = spacing or OPTIONS_ROW_SPACING
+		local storedSpacing = spacing or OPTIONS.ROW_SPACING
 		local appliedSpacing = page.lastRow and storedSpacing or 0
 		placeRow(row, appliedSpacing, offsetX, page.lastRow)
 		page.height = page.height + appliedSpacing + (row:GetHeight() or 0)
@@ -7261,12 +7268,12 @@ local function newOptionsPage(optionsMenu)
 		block.tyGearBlock = true
 		block.blockRows = {}
 		block.lastRow = nil
-		block:SetHeight(OPTIONS_BLOCK_PAD * 2)
+		block:SetHeight(OPTIONS.BLOCK_PAD * 2)
 		-- Provisional width so description wrap/measure works before Finish layout.
-		local provisional = math.max((scrollFrame:GetWidth() or 0) - OPTIONS_CONTAINER_RIGHT_MARGIN - OPTIONS_PAGE_PADDING * 2 - OPTIONS_BLOCK_WIDTH_INSET, 420)
+		local provisional = math.max((scrollFrame:GetWidth() or 0) - OPTIONS.CONTAINER_RIGHT_MARGIN - OPTIONS.PAGE_PADDING * 2 - OPTIONS.BLOCK_WIDTH_INSET, 420)
 		block:SetWidth(provisional)
 		page.block = block
-		self:AddRow(block, OPTIONS_SECTION_SPACING, OPTIONS_BLOCK_WIDTH_INSET)
+		self:AddRow(block, OPTIONS.SECTION_SPACING, OPTIONS.BLOCK_WIDTH_INSET)
 		return block
 	end
 
@@ -7276,7 +7283,7 @@ local function newOptionsPage(optionsMenu)
 			self:OpenBlock()
 		end
 		local block = page.block
-		local storedSpacing = spacing or OPTIONS_BLOCK_ROW_GAP
+		local storedSpacing = spacing or OPTIONS.BLOCK_ROW_GAP
 		table.insert(block.blockRows, { row = row, spacing = storedSpacing })
 		local oldHeight = block:GetHeight() or 0
 		local newHeight = reflowBlock(block)
@@ -7286,7 +7293,7 @@ local function newOptionsPage(optionsMenu)
 	-- Re-chain visible rows after Show/Hide so hidden options leave no gap.
 	function optionsPage:Relayout()
 		page.lastRow = nil
-		page.height = OPTIONS_PAGE_PADDING
+		page.height = OPTIONS.PAGE_PADDING
 		for _, entry in ipairs(page.rows) do
 			local row = entry.row
 			if row.tyGearBlock then
@@ -7315,11 +7322,11 @@ local function newOptionsPage(optionsMenu)
 	function optionsPage:AddHeader(label, isMajor)
 		self:CloseBlock()
 		local header = CreateFrame("Frame", nil, page)
-		header:SetSize(400, isMajor and 26 or OPTIONS_SECTION_HEADER_HEIGHT)
+		header:SetSize(400, isMajor and 26 or OPTIONS.SECTION_HEADER_HEIGHT)
 		local headerText = header:CreateFontString(nil, "ARTWORK", isMajor and "GameFontNormalLarge" or "GameFontNormal")
 		headerText:SetPoint("BOTTOMLEFT", 4, 2)
 		headerText:SetText(TyGearColorize(label))
-		self:AddRow(header, isMajor and OPTIONS_SECTION_SPACING or 6)
+		self:AddRow(header, isMajor and OPTIONS.SECTION_SPACING or 6)
 	end
 
 	---Groups options onto this page. Section labels open a Waypoint-style block underneath.
@@ -7368,18 +7375,18 @@ local function newOptionsPage(optionsMenu)
 		end)
 		button:SetScript("OnLeave", function() GameTooltip:Hide() end)
 		enableWheel(button)
-		self:AddRow(button, OPTIONS_BUTTON_SPACING)
+		self:AddRow(button, OPTIONS.BUTTON_SPACING)
 	end
 
 	function optionsPage:Finish()
 		self:CloseBlock()
 		local function layout()
 			tyGearAnchorOptionsScrollBar(scrollFrame)
-			local width = math.max((scrollFrame:GetWidth() or 0) - OPTIONS_CONTAINER_RIGHT_MARGIN, 1)
+			local width = math.max((scrollFrame:GetWidth() or 0) - OPTIONS.CONTAINER_RIGHT_MARGIN, 1)
 			container:SetWidth(width)
 			page:SetWidth(width)
-			optionsMenu:SetWidth(width + OPTIONS_CONTAINER_LEFT_OFFSET)
-			local innerWidth = math.max(width - OPTIONS_PAGE_PADDING * 2 - OPTIONS_BLOCK_WIDTH_INSET, 1)
+			optionsMenu:SetWidth(width + OPTIONS.CONTAINER_LEFT_OFFSET)
+			local innerWidth = math.max(width - OPTIONS.PAGE_PADDING * 2 - OPTIONS.BLOCK_WIDTH_INSET, 1)
 			for _, entry in ipairs(page.rows) do
 				local row = entry.row
 				if row.tyGearBlock then
@@ -7389,7 +7396,7 @@ local function newOptionsPage(optionsMenu)
 			end
 			-- Recompute page height after block widths change wrapped text height.
 			page.lastRow = nil
-			page.height = OPTIONS_PAGE_PADDING
+			page.height = OPTIONS.PAGE_PADDING
 			for _, entry in ipairs(page.rows) do
 				local row = entry.row
 				if row:IsShown() then
@@ -7399,10 +7406,10 @@ local function newOptionsPage(optionsMenu)
 					page.lastRow = row
 				end
 			end
-			local pageHeight = page.height + OPTIONS_PAGE_PADDING
+			local pageHeight = page.height + OPTIONS.PAGE_PADDING
 			container:SetHeight(pageHeight)
 			page:SetHeight(pageHeight)
-			optionsMenu:SetHeight(-OPTIONS_CONTAINER_TOP + pageHeight + OPTIONS_CONTAINER_BOTTOM_MARGIN)
+			optionsMenu:SetHeight(-OPTIONS.CONTAINER_TOP + pageHeight + OPTIONS.CONTAINER_BOTTOM_MARGIN)
 			if scrollFrame.UpdateScrollChildRect then
 				scrollFrame:UpdateScrollChildRect()
 			end
@@ -7444,11 +7451,11 @@ local function buildIgnoreSection(optionsPage)
 	local function addSubheader(text)
 		optionsPage:CloseBlock()
 		local header = CreateFrame("Frame", nil, page)
-		header:SetSize(400, OPTIONS_SECTION_HEADER_HEIGHT)
+		header:SetSize(400, OPTIONS.SECTION_HEADER_HEIGHT)
 		local font = header:CreateFontString(nil, "ARTWORK", "GameFontNormal")
 		font:SetPoint("BOTTOMLEFT", 4, 2)
 		font:SetText(TyGearColorize(text))
-		optionsPage:AddRow(header, OPTIONS_SECTION_SPACING)
+		optionsPage:AddRow(header, OPTIONS.SECTION_SPACING)
 		optionsPage:OpenBlock()
 	end
 
@@ -7786,11 +7793,6 @@ local function buildIgnoreSection(optionsPage)
 	showKeepListText()
 end
 
---Waypoint-style section host for Forever list tabs (Ignored / Need / Personal).
-local LIST_SECTION_GAP = 14
-local LIST_BLOCK_PAD = 12
-local LIST_BLOCK_INNER_GAP = 6
-
 local function tyGearNewListSectionBuilder(listMenu, startAnchor)
 	local builder = {
 		menu = listMenu,
@@ -7801,8 +7803,8 @@ local function tyGearNewListSectionBuilder(listMenu, startAnchor)
 
 	function builder:AddSection(title, description)
 		local headerRow = CreateFrame("Frame", nil, self.menu)
-		headerRow:SetHeight(OPTIONS_SECTION_HEADER_HEIGHT)
-		local spacing = self.firstSection and 10 or LIST_SECTION_GAP
+		headerRow:SetHeight(OPTIONS.SECTION_HEADER_HEIGHT)
+		local spacing = self.firstSection and 10 or OPTIONS.LIST_SECTION_GAP
 		self.firstSection = false
 		headerRow:SetPoint("TOPLEFT", self.anchor, "BOTTOMLEFT", 0, -spacing)
 		headerRow:SetPoint("RIGHT", self.menu, "RIGHT", -8, 0)
@@ -7819,9 +7821,9 @@ local function tyGearNewListSectionBuilder(listMenu, startAnchor)
 		tyGearApplySectionBlockBackdrop(block)
 		block:SetPoint("TOPLEFT", headerRow, "BOTTOMLEFT", 0, -6)
 		block:SetPoint("RIGHT", self.menu, "RIGHT", -8, 0)
-		block:SetHeight(LIST_BLOCK_PAD * 2)
+		block:SetHeight(OPTIONS.LIST_BLOCK_PAD * 2)
 		block.lastChild = nil
-		block.innerHeight = LIST_BLOCK_PAD
+		block.innerHeight = OPTIONS.LIST_BLOCK_PAD
 		self.block = block
 		self.anchor = block
 		return block, headerRow
@@ -7831,7 +7833,7 @@ local function tyGearNewListSectionBuilder(listMenu, startAnchor)
 	function builder:Add(frame, height, spacing)
 		local block = self.block
 		height = height or frame:GetHeight() or 24
-		spacing = spacing or LIST_BLOCK_INNER_GAP
+		spacing = spacing or OPTIONS.LIST_BLOCK_INNER_GAP
 		if not block then
 			frame:SetParent(self.menu)
 			frame:ClearAllPoints()
@@ -7845,14 +7847,14 @@ local function tyGearNewListSectionBuilder(listMenu, startAnchor)
 		local gap = block.lastChild and spacing or 0
 		if block.lastChild then
 			frame:SetPoint("TOPLEFT", block.lastChild, "BOTTOMLEFT", 0, -spacing)
-			frame:SetPoint("RIGHT", block, "RIGHT", -LIST_BLOCK_PAD, 0)
+			frame:SetPoint("RIGHT", block, "RIGHT", -OPTIONS.LIST_BLOCK_PAD, 0)
 		else
-			frame:SetPoint("TOPLEFT", block, "TOPLEFT", LIST_BLOCK_PAD, -LIST_BLOCK_PAD)
-			frame:SetPoint("RIGHT", block, "RIGHT", -LIST_BLOCK_PAD, 0)
+			frame:SetPoint("TOPLEFT", block, "TOPLEFT", OPTIONS.LIST_BLOCK_PAD, -OPTIONS.LIST_BLOCK_PAD)
+			frame:SetPoint("RIGHT", block, "RIGHT", -OPTIONS.LIST_BLOCK_PAD, 0)
 		end
 		block.lastChild = frame
 		block.innerHeight = block.innerHeight + gap + height
-		block:SetHeight(block.innerHeight + LIST_BLOCK_PAD)
+		block:SetHeight(block.innerHeight + OPTIONS.LIST_BLOCK_PAD)
 		self.anchor = block
 		return frame
 	end
@@ -7860,8 +7862,8 @@ local function tyGearNewListSectionBuilder(listMenu, startAnchor)
 	function builder:SetBlockContentHeight(contentHeight)
 		local block = self.block
 		if not block then return end
-		block.innerHeight = LIST_BLOCK_PAD + (contentHeight or 0)
-		block:SetHeight(block.innerHeight + LIST_BLOCK_PAD)
+		block.innerHeight = OPTIONS.LIST_BLOCK_PAD + (contentHeight or 0)
+		block:SetHeight(block.innerHeight + OPTIONS.LIST_BLOCK_PAD)
 	end
 
 	function builder:Bottom()
@@ -9110,7 +9112,6 @@ local function buildGreedListPage(listMenu)
 end
 
 -- Roll Sanity Check: sample drops and what TyGear would roll, from current settings.
--- Global: the main chunk is at Lua 5.1's 200-local limit.
 function TyGearBuildRollSanityCheckPage(listMenu)
 	local help = L["Sample drops from trash, dungeon bosses, and raid bosses, and what TyGear would roll on each one with your current settings. Outcomes follow the Loot rolling options, Need List, Greed List, Ignored List, and soul-bind rarity gates. Upgrade checks use the gear you are wearing now."]
 	local rowHeight = 40
@@ -10999,82 +11000,74 @@ function TyGearRefreshPersonalStatWeightEditors()
 	end
 end
 
-local optionsMenu = CreateFrame("Frame", "TyGearOptionsMenu")
-optionsMenu:SetWidth(1) -- must be set to at least 1 or the menu is invisible in the scroll frame, but will expand to show everything
-optionsMenu:SetHeight(1) -- must be set to at least 1 or the menu is invisible in the scroll frame, but will expand to show everything
-local optionsMenuParent = CreateFrame("ScrollFrame", "TyGearOptionsMenuScrollFrame", nil, "UIPanelScrollFrameTemplate")
-optionsMenuParent.name = "TyGear"
-optionsMenuParent:SetScrollChild(optionsMenu)
-tyGearAnchorOptionsScrollBar(optionsMenuParent)
+-- Settings tab frames. One table so each tab does not burn a main-chunk local.
+local optionsTabs = {}
+optionsTabs.menu = CreateFrame("Frame", "TyGearOptionsMenu")
+optionsTabs.menu:SetWidth(1) -- must be set to at least 1 or the menu is invisible in the scroll frame, but will expand to show everything
+optionsTabs.menu:SetHeight(1) -- must be set to at least 1 or the menu is invisible in the scroll frame, but will expand to show everything
+optionsTabs.menuParent = CreateFrame("ScrollFrame", "TyGearOptionsMenuScrollFrame", nil, "UIPanelScrollFrameTemplate")
+optionsTabs.menuParent.name = "TyGear"
+optionsTabs.menuParent:SetScrollChild(optionsTabs.menu)
+tyGearAnchorOptionsScrollBar(optionsTabs.menuParent)
 --the Settings shim above returns the registered category; native InterfaceOptions_AddCategory returns nothing
-local optionsCategory = InterfaceOptions_AddCategory(optionsMenuParent)
+optionsTabs.category = InterfaceOptions_AddCategory(optionsTabs.menuParent)
 
 --Settings subtabs used on WoW Forever: Ignored List, Keep List, Need List, Greed List, Roll Sanity Check
-local ignoredGearListMenu
-local ignoredGearListMenuParent
-local keepListMenu
-local keepListMenuParent
-local needListMenu
-local needListMenuParent
-local greedListMenu
-local greedListMenuParent
-local personalWeightsMenu
-local personalWeightsMenuParent
 if IS_WOW_FOREVER then
-	ignoredGearListMenu = CreateFrame("Frame", "TyGearIgnoredGearListMenu")
-	ignoredGearListMenu:SetWidth(1)
-	ignoredGearListMenu:SetHeight(1)
-	ignoredGearListMenuParent = CreateFrame("ScrollFrame", "TyGearIgnoredGearListMenuScrollFrame", nil, "UIPanelScrollFrameTemplate")
-	ignoredGearListMenuParent.name = L["Ignored List"]
-	ignoredGearListMenuParent:SetScrollChild(ignoredGearListMenu)
-	tyGearAnchorOptionsScrollBar(ignoredGearListMenuParent)
-	if optionsCategory and Settings and Settings.RegisterCanvasLayoutSubcategory then
-		Settings.RegisterCanvasLayoutSubcategory(optionsCategory, ignoredGearListMenuParent, ignoredGearListMenuParent.name)
+	optionsTabs.ignored = CreateFrame("Frame", "TyGearIgnoredGearListMenu")
+	optionsTabs.ignored:SetWidth(1)
+	optionsTabs.ignored:SetHeight(1)
+	optionsTabs.ignoredParent = CreateFrame("ScrollFrame", "TyGearIgnoredGearListMenuScrollFrame", nil, "UIPanelScrollFrameTemplate")
+	optionsTabs.ignoredParent.name = L["Ignored List"]
+	optionsTabs.ignoredParent:SetScrollChild(optionsTabs.ignored)
+	tyGearAnchorOptionsScrollBar(optionsTabs.ignoredParent)
+	if optionsTabs.category and Settings and Settings.RegisterCanvasLayoutSubcategory then
+		Settings.RegisterCanvasLayoutSubcategory(optionsTabs.category, optionsTabs.ignoredParent, optionsTabs.ignoredParent.name)
 	else
-		ignoredGearListMenuParent.parent = optionsMenuParent.name
-		InterfaceOptions_AddCategory(ignoredGearListMenuParent)
+		optionsTabs.ignoredParent.parent = optionsTabs.menuParent.name
+		InterfaceOptions_AddCategory(optionsTabs.ignoredParent)
 	end
 
-	keepListMenu = CreateFrame("Frame", "TyGearKeepListMenu")
-	keepListMenu:SetWidth(1)
-	keepListMenu:SetHeight(1)
-	keepListMenuParent = CreateFrame("ScrollFrame", "TyGearKeepListMenuScrollFrame", nil, "UIPanelScrollFrameTemplate")
-	keepListMenuParent.name = L["Keep List"]
-	keepListMenuParent:SetScrollChild(keepListMenu)
-	tyGearAnchorOptionsScrollBar(keepListMenuParent)
-	if optionsCategory and Settings and Settings.RegisterCanvasLayoutSubcategory then
-		Settings.RegisterCanvasLayoutSubcategory(optionsCategory, keepListMenuParent, keepListMenuParent.name)
+	optionsTabs.keep = CreateFrame("Frame", "TyGearKeepListMenu")
+	optionsTabs.keep:SetWidth(1)
+	optionsTabs.keep:SetHeight(1)
+	optionsTabs.keepParent = CreateFrame("ScrollFrame", "TyGearKeepListMenuScrollFrame", nil, "UIPanelScrollFrameTemplate")
+	optionsTabs.keepParent.name = L["Keep List"]
+	optionsTabs.keepParent:SetScrollChild(optionsTabs.keep)
+	tyGearAnchorOptionsScrollBar(optionsTabs.keepParent)
+	if optionsTabs.category and Settings and Settings.RegisterCanvasLayoutSubcategory then
+		Settings.RegisterCanvasLayoutSubcategory(optionsTabs.category, optionsTabs.keepParent, optionsTabs.keepParent.name)
 	else
-		keepListMenuParent.parent = optionsMenuParent.name
-		InterfaceOptions_AddCategory(keepListMenuParent)
+		optionsTabs.keepParent.parent = optionsTabs.menuParent.name
+		InterfaceOptions_AddCategory(optionsTabs.keepParent)
 	end
 
-	needListMenu = CreateFrame("Frame", "TyGearNeedListMenu")
-	needListMenu:SetWidth(1)
-	needListMenu:SetHeight(1)
-	needListMenuParent = CreateFrame("ScrollFrame", "TyGearNeedListMenuScrollFrame", nil, "UIPanelScrollFrameTemplate")
-	needListMenuParent.name = L["Need List"]
-	needListMenuParent:SetScrollChild(needListMenu)
-	tyGearAnchorOptionsScrollBar(needListMenuParent)
-	if optionsCategory and Settings and Settings.RegisterCanvasLayoutSubcategory then
-		Settings.RegisterCanvasLayoutSubcategory(optionsCategory, needListMenuParent, needListMenuParent.name)
+	optionsTabs.need = CreateFrame("Frame", "TyGearNeedListMenu")
+	optionsTabs.need:SetWidth(1)
+	optionsTabs.need:SetHeight(1)
+	optionsTabs.needParent = CreateFrame("ScrollFrame", "TyGearNeedListMenuScrollFrame", nil, "UIPanelScrollFrameTemplate")
+	optionsTabs.needParent.name = L["Need List"]
+	optionsTabs.needParent:SetScrollChild(optionsTabs.need)
+	tyGearAnchorOptionsScrollBar(optionsTabs.needParent)
+	if optionsTabs.category and Settings and Settings.RegisterCanvasLayoutSubcategory then
+		Settings.RegisterCanvasLayoutSubcategory(optionsTabs.category, optionsTabs.needParent, optionsTabs.needParent.name)
 	else
-		needListMenuParent.parent = optionsMenuParent.name
-		InterfaceOptions_AddCategory(needListMenuParent)
+		optionsTabs.needParent.parent = optionsTabs.menuParent.name
+		InterfaceOptions_AddCategory(optionsTabs.needParent)
 	end
 
-	greedListMenu = CreateFrame("Frame", "TyGearGreedListMenu")
-	greedListMenu:SetWidth(1)
-	greedListMenu:SetHeight(1)
-	greedListMenuParent = CreateFrame("ScrollFrame", "TyGearGreedListMenuScrollFrame", nil, "UIPanelScrollFrameTemplate")
-	greedListMenuParent.name = L["Greed List"]
-	greedListMenuParent:SetScrollChild(greedListMenu)
-	tyGearAnchorOptionsScrollBar(greedListMenuParent)
-	if optionsCategory and Settings and Settings.RegisterCanvasLayoutSubcategory then
-		Settings.RegisterCanvasLayoutSubcategory(optionsCategory, greedListMenuParent, greedListMenuParent.name)
+	optionsTabs.greed = CreateFrame("Frame", "TyGearGreedListMenu")
+	optionsTabs.greed:SetWidth(1)
+	optionsTabs.greed:SetHeight(1)
+	optionsTabs.greedParent = CreateFrame("ScrollFrame", "TyGearGreedListMenuScrollFrame", nil, "UIPanelScrollFrameTemplate")
+	optionsTabs.greedParent.name = L["Greed List"]
+	optionsTabs.greedParent:SetScrollChild(optionsTabs.greed)
+	tyGearAnchorOptionsScrollBar(optionsTabs.greedParent)
+	if optionsTabs.category and Settings and Settings.RegisterCanvasLayoutSubcategory then
+		Settings.RegisterCanvasLayoutSubcategory(optionsTabs.category, optionsTabs.greedParent, optionsTabs.greedParent.name)
 	else
-		greedListMenuParent.parent = optionsMenuParent.name
-		InterfaceOptions_AddCategory(greedListMenuParent)
+		optionsTabs.greedParent.parent = optionsTabs.menuParent.name
+		InterfaceOptions_AddCategory(optionsTabs.greedParent)
 	end
 
 	TyGearRollSanityCheckMenu = CreateFrame("Frame", "TyGearRollSanityCheckMenu")
@@ -11084,26 +11077,26 @@ if IS_WOW_FOREVER then
 	TyGearRollSanityCheckMenuParent.name = L["Roll Sanity Check"]
 	TyGearRollSanityCheckMenuParent:SetScrollChild(TyGearRollSanityCheckMenu)
 	tyGearAnchorOptionsScrollBar(TyGearRollSanityCheckMenuParent)
-	if optionsCategory and Settings and Settings.RegisterCanvasLayoutSubcategory then
-		TyGearRollSanityCheckMenuParent.tyGearCategory = Settings.RegisterCanvasLayoutSubcategory(optionsCategory, TyGearRollSanityCheckMenuParent, TyGearRollSanityCheckMenuParent.name)
+	if optionsTabs.category and Settings and Settings.RegisterCanvasLayoutSubcategory then
+		TyGearRollSanityCheckMenuParent.tyGearCategory = Settings.RegisterCanvasLayoutSubcategory(optionsTabs.category, TyGearRollSanityCheckMenuParent, TyGearRollSanityCheckMenuParent.name)
 	else
-		TyGearRollSanityCheckMenuParent.parent = optionsMenuParent.name
+		TyGearRollSanityCheckMenuParent.parent = optionsTabs.menuParent.name
 		InterfaceOptions_AddCategory(TyGearRollSanityCheckMenuParent)
 	end
 end
 
-personalWeightsMenu = CreateFrame("Frame", "TyGearPersonalStatWeightsMenu")
-personalWeightsMenu:SetWidth(1)
-personalWeightsMenu:SetHeight(1)
-personalWeightsMenuParent = CreateFrame("ScrollFrame", "TyGearPersonalStatWeightsMenuScrollFrame", nil, "UIPanelScrollFrameTemplate")
-personalWeightsMenuParent.name = L["Personal Stat Weights"]
-personalWeightsMenuParent:SetScrollChild(personalWeightsMenu)
-tyGearAnchorOptionsScrollBar(personalWeightsMenuParent)
-if optionsCategory and Settings and Settings.RegisterCanvasLayoutSubcategory then
-	Settings.RegisterCanvasLayoutSubcategory(optionsCategory, personalWeightsMenuParent, personalWeightsMenuParent.name)
+optionsTabs.personal = CreateFrame("Frame", "TyGearPersonalStatWeightsMenu")
+optionsTabs.personal:SetWidth(1)
+optionsTabs.personal:SetHeight(1)
+optionsTabs.personalParent = CreateFrame("ScrollFrame", "TyGearPersonalStatWeightsMenuScrollFrame", nil, "UIPanelScrollFrameTemplate")
+optionsTabs.personalParent.name = L["Personal Stat Weights"]
+optionsTabs.personalParent:SetScrollChild(optionsTabs.personal)
+tyGearAnchorOptionsScrollBar(optionsTabs.personalParent)
+if optionsTabs.category and Settings and Settings.RegisterCanvasLayoutSubcategory then
+	Settings.RegisterCanvasLayoutSubcategory(optionsTabs.category, optionsTabs.personalParent, optionsTabs.personalParent.name)
 else
-	personalWeightsMenuParent.parent = optionsMenuParent.name
-	InterfaceOptions_AddCategory(personalWeightsMenuParent)
+	optionsTabs.personalParent.parent = optionsTabs.menuParent.name
+	InterfaceOptions_AddCategory(optionsTabs.personalParent)
 end
 
 if InterfaceAddOnsList_Update then InterfaceAddOnsList_Update() end
@@ -11194,8 +11187,8 @@ if not IS_WOW_FOREVER then
 end
 
 --handle PLAYER_ENTERING_WORLD events for initialization
-pcall(optionsMenu.RegisterEvent,optionsMenu,"PLAYER_ENTERING_WORLD")
-optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
+pcall(optionsTabs.menu.RegisterEvent,optionsTabs.menu,"PLAYER_ENTERING_WORLD")
+optionsTabs.menu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 	if event == "PLAYER_ENTERING_WORLD" then
 		-- After this event's settings callback. Setup on the event itself taints chat focus.
 		if TyGearScheduleGamepadSetup then TyGearScheduleGamepadSetup() end
@@ -11727,71 +11720,71 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 		if (not TyGearDB.LockedGearSlots) or (#TyGearDB.LockedGearSlots == 0) then
 			TyGearDB.LockedGearSlots = TyGearGetDefaultLockedGearSlots()
 		end
-		optionsSetup(optionsMenu)
+		optionsSetup(optionsTabs.menu)
 		TyGearRefreshPawnOptionsVisibility()
-		if ignoredGearListMenu and not ignoredGearListMenu.built then
-			ignoredGearListMenu.built = true
-			buildIgnoredGearListPage(ignoredGearListMenu)
+		if optionsTabs.ignored and not optionsTabs.ignored.built then
+			optionsTabs.ignored.built = true
+			buildIgnoredGearListPage(optionsTabs.ignored)
 			local function layoutIgnoredGearList()
-				local width = math.max((ignoredGearListMenuParent:GetWidth() or 0) - 30, 1)
-				ignoredGearListMenu:SetWidth(width + 8)
-				if ignoredGearListMenu.ignoredGearNote then
-					ignoredGearListMenu.ignoredGearNote:SetWidth(math.max(width - 8, 100))
+				local width = math.max((optionsTabs.ignoredParent:GetWidth() or 0) - 30, 1)
+				optionsTabs.ignored:SetWidth(width + 8)
+				if optionsTabs.ignored.ignoredGearNote then
+					optionsTabs.ignored.ignoredGearNote:SetWidth(math.max(width - 8, 100))
 				end
 				if TyGearRefreshIgnoredGearList then TyGearRefreshIgnoredGearList() end
-				if ignoredGearListMenuParent.UpdateScrollChildRect then
-					ignoredGearListMenuParent:UpdateScrollChildRect()
+				if optionsTabs.ignoredParent.UpdateScrollChildRect then
+					optionsTabs.ignoredParent:UpdateScrollChildRect()
 				end
 			end
-			ignoredGearListMenuParent:HookScript("OnSizeChanged", layoutIgnoredGearList)
+			optionsTabs.ignoredParent:HookScript("OnSizeChanged", layoutIgnoredGearList)
 			layoutIgnoredGearList()
 		end
-		if keepListMenu and not keepListMenu.built then
-			keepListMenu.built = true
-			buildKeepListPage(keepListMenu)
+		if optionsTabs.keep and not optionsTabs.keep.built then
+			optionsTabs.keep.built = true
+			buildKeepListPage(optionsTabs.keep)
 			local function layoutKeepList()
-				local width = math.max((keepListMenuParent:GetWidth() or 0) - 30, 1)
-				keepListMenu:SetWidth(width + 8)
+				local width = math.max((optionsTabs.keepParent:GetWidth() or 0) - 30, 1)
+				optionsTabs.keep:SetWidth(width + 8)
 				if TyGearRefreshKeepList then TyGearRefreshKeepList() end
-				if keepListMenuParent.UpdateScrollChildRect then
-					keepListMenuParent:UpdateScrollChildRect()
+				if optionsTabs.keepParent.UpdateScrollChildRect then
+					optionsTabs.keepParent:UpdateScrollChildRect()
 				end
 			end
-			keepListMenuParent:HookScript("OnSizeChanged", layoutKeepList)
+			optionsTabs.keepParent:HookScript("OnSizeChanged", layoutKeepList)
 			layoutKeepList()
 		end
-		if needListMenu and not needListMenu.built then
-			needListMenu.built = true
-			buildNeedListPage(needListMenu)
+		if optionsTabs.need and not optionsTabs.need.built then
+			optionsTabs.need.built = true
+			buildNeedListPage(optionsTabs.need)
 			local function layoutNeedList()
-				local width = math.max((needListMenuParent:GetWidth() or 0) - 30, 1)
-				needListMenu:SetWidth(width + 8)
-				if needListMenu.needListNote then
-					needListMenu.needListNote:SetWidth(math.max(width - 8, 100))
+				local width = math.max((optionsTabs.needParent:GetWidth() or 0) - 30, 1)
+				optionsTabs.need:SetWidth(width + 8)
+				if optionsTabs.need.needListNote then
+					optionsTabs.need.needListNote:SetWidth(math.max(width - 8, 100))
 				end
-				if needListMenu.needListAddNote then
-					needListMenu.needListAddNote:SetWidth(math.max(width - 8, 100))
+				if optionsTabs.need.needListAddNote then
+					optionsTabs.need.needListAddNote:SetWidth(math.max(width - 8, 100))
 				end
 				if TyGearRefreshNeedList then TyGearRefreshNeedList() end
-				if needListMenuParent.UpdateScrollChildRect then
-					needListMenuParent:UpdateScrollChildRect()
+				if optionsTabs.needParent.UpdateScrollChildRect then
+					optionsTabs.needParent:UpdateScrollChildRect()
 				end
 			end
-			needListMenuParent:HookScript("OnSizeChanged", layoutNeedList)
+			optionsTabs.needParent:HookScript("OnSizeChanged", layoutNeedList)
 			layoutNeedList()
 		end
-		if greedListMenu and not greedListMenu.built then
-			greedListMenu.built = true
-			buildGreedListPage(greedListMenu)
+		if optionsTabs.greed and not optionsTabs.greed.built then
+			optionsTabs.greed.built = true
+			buildGreedListPage(optionsTabs.greed)
 			local function layoutGreedList()
-				local width = math.max((greedListMenuParent:GetWidth() or 0) - 30, 1)
-				greedListMenu:SetWidth(width + 8)
+				local width = math.max((optionsTabs.greedParent:GetWidth() or 0) - 30, 1)
+				optionsTabs.greed:SetWidth(width + 8)
 				if TyGearRefreshGreedList then TyGearRefreshGreedList() end
-				if greedListMenuParent.UpdateScrollChildRect then
-					greedListMenuParent:UpdateScrollChildRect()
+				if optionsTabs.greedParent.UpdateScrollChildRect then
+					optionsTabs.greedParent:UpdateScrollChildRect()
 				end
 			end
-			greedListMenuParent:HookScript("OnSizeChanged", layoutGreedList)
+			optionsTabs.greedParent:HookScript("OnSizeChanged", layoutGreedList)
 			layoutGreedList()
 		end
 		if TyGearRollSanityCheckMenu and not TyGearRollSanityCheckMenu.built then
@@ -11811,38 +11804,38 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 			TyGearRollSanityCheckMenuParent:HookScript("OnSizeChanged", layoutRollSanity)
 			layoutRollSanity()
 		end
-		if personalWeightsMenu and not personalWeightsMenu.built then
-			personalWeightsMenu.built = true
-			buildPersonalStatWeightsPage(personalWeightsMenu)
+		if optionsTabs.personal and not optionsTabs.personal.built then
+			optionsTabs.personal.built = true
+			buildPersonalStatWeightsPage(optionsTabs.personal)
 			local function layoutPersonalWeights()
-				local width = math.max((personalWeightsMenuParent:GetWidth() or 0) - 30, 1)
-				personalWeightsMenu:SetWidth(width + 8)
-				if personalWeightsMenu.personalStatus then
-					personalWeightsMenu.personalStatus:SetWidth(math.max(width - 40, 100))
+				local width = math.max((optionsTabs.personalParent:GetWidth() or 0) - 30, 1)
+				optionsTabs.personal:SetWidth(width + 8)
+				if optionsTabs.personal.personalStatus then
+					optionsTabs.personal.personalStatus:SetWidth(math.max(width - 40, 100))
 				end
 				if TyGearPersonalWeightEditors and TyGearPersonalWeightEditors.reflowStatus then
 					TyGearPersonalWeightEditors.reflowStatus()
 				end
-				if personalWeightsMenu.layoutPersonalPage then
-					personalWeightsMenu.layoutPersonalPage()
+				if optionsTabs.personal.layoutPersonalPage then
+					optionsTabs.personal.layoutPersonalPage()
 				end
-				if personalWeightsMenuParent.UpdateScrollChildRect then
-					personalWeightsMenuParent:UpdateScrollChildRect()
+				if optionsTabs.personalParent.UpdateScrollChildRect then
+					optionsTabs.personalParent:UpdateScrollChildRect()
 				end
 			end
-			personalWeightsMenuParent:HookScript("OnSizeChanged", layoutPersonalWeights)
+			optionsTabs.personalParent:HookScript("OnSizeChanged", layoutPersonalWeights)
 			layoutPersonalWeights()
 		end
 		if IS_WOW_FOREVER then
-			if ignoredGearListMenuParent and not ignoredGearListMenuParent.ignoreSectionHooked then
-				ignoredGearListMenuParent.ignoreSectionHooked = true
-				ignoredGearListMenuParent:HookScript("OnShow", function()
+			if optionsTabs.ignoredParent and not optionsTabs.ignoredParent.ignoreSectionHooked then
+				optionsTabs.ignoredParent.ignoreSectionHooked = true
+				optionsTabs.ignoredParent:HookScript("OnShow", function()
 					if TyGearRefreshIgnoreSection then TyGearRefreshIgnoreSection() end
 				end)
 			end
-		elseif not optionsMenuParent.ignoreSectionHooked then
-			optionsMenuParent.ignoreSectionHooked = true
-			optionsMenuParent:HookScript("OnShow", function()
+		elseif not optionsTabs.menuParent.ignoreSectionHooked then
+			optionsTabs.menuParent.ignoreSectionHooked = true
+			optionsTabs.menuParent:HookScript("OnShow", function()
 				if TyGearRefreshIgnoreSection then TyGearRefreshIgnoreSection() end
 			end)
 		end
@@ -11851,8 +11844,8 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 
 		TyGearQueueLocalUpdate()
 
-		optionsMenu:UnregisterAllEvents()
-		optionsMenu:SetScript("OnEvent", nil)
+		optionsTabs.menu:UnregisterAllEvents()
+		optionsTabs.menu:SetScript("OnEvent", nil)
 
 		pcall(TyGearFrame.RegisterEvent,TyGearFrame,"START_LOOT_ROLL")
 		pcall(TyGearFrame.RegisterEvent,TyGearFrame,"CONFIRM_LOOT_ROLL")
@@ -11989,11 +11982,11 @@ SlashCmdList["TyGear"] = function(msg)
 			--opening the settings panel is a restricted action in combat on modern clients
 			TyGearPrint("TyGear: The options menu can't be opened in combat.  Type \"/tg\" again after combat.", 0)
 		elseif Settings and Settings.OpenToCategory then
-			local categoryID = optionsCategory and optionsCategory.GetID and optionsCategory:GetID()
+			local categoryID = optionsTabs.category and optionsTabs.category.GetID and optionsTabs.category:GetID()
 			if not categoryID then
 				--category registered natively: find it by the name it was registered with
 				for _, category in next, SettingsPanel:GetAllCategories() do
-					if category.name == optionsMenuParent.name then
+					if category.name == optionsTabs.menuParent.name then
 						assert(not categoryID, 'found multiple instances of the same category')
 						categoryID = category:GetID()
 					end
@@ -12002,9 +11995,9 @@ SlashCmdList["TyGear"] = function(msg)
 			Settings.OpenToCategory(categoryID)
 		else
 			if not InterfaceAddOnsList_Update then
-				InterfaceOptionsFrame_OpenToCategory(optionsMenu)
+				InterfaceOptionsFrame_OpenToCategory(optionsTabs.menu)
 			end
-			InterfaceOptionsFrame_OpenToCategory(optionsMenu)
+			InterfaceOptionsFrame_OpenToCategory(optionsTabs.menu)
 		end
 	else
 		shouldPrintHelp = true
@@ -14290,29 +14283,36 @@ function TyGearHandleSellingError(message)
 	end
 end
 
---bag slots TyGear would sell at a vendor; bag addons such as Baganator read this as junk
-local vendorJunkSlots = {}
-local vendorJunkListeners = {}
-local vendorJunkBagEventRegistered
-local vendorJunkIntegrationsReady
---Baganator upgrade plugin: item links better than equipped gear
-local upgradeLinks = {}
-local upgradeListeners = {}
-local upgradeBagEventWanted
-local baganatorUpgradeRegistered
+-- Vendor junk / bag-addon upgrade marks. One table so these do not each burn a main-chunk local.
+-- bag slots TyGear would sell at a vendor; bag addons such as Baganator read this as junk
+local vendorMarks = {
+	slots = {},
+	listeners = {},
+	bagEventRegistered = nil,
+	integrationsReady = nil,
+	-- Baganator upgrade plugin: item links better than equipped gear
+	upgradeLinks = {},
+	upgradeListeners = {},
+	upgradeBagEventWanted = nil,
+	baganatorUpgradeRegistered = nil,
+	context = nil,
+	baganatorJunkRegistered = nil,
+	bagnonJunkRegistered = nil,
+	blizzardJunkRegistered = nil,
+}
 
 function TyGearIsVendorJunk(bag, slot)
-	return vendorJunkSlots[bag..":"..slot] == true
+	return vendorMarks.slots[bag..":"..slot] == true
 end
 
 function TyGearAddVendorJunkListener(callback)
 	if type(callback) == "function" then
-		table.insert(vendorJunkListeners, callback)
+		table.insert(vendorMarks.listeners, callback)
 	end
 end
 
 local function TyGearNotifyVendorJunkListeners()
-	for _, callback in ipairs(vendorJunkListeners) do
+	for _, callback in ipairs(vendorMarks.listeners) do
 		pcall(callback)
 	end
 end
@@ -14320,21 +14320,20 @@ end
 function TyGearSyncVendorJunkBagEvent()
 	if not TyGearFrame then return end
 	--upgrades also need BAG_UPDATE; keep it while either junk selling or upgrade marks are active
-	local wantEvent = (TyGearVendorSellOptionsEnabled() or upgradeBagEventWanted) and true or false
-	if wantEvent and not vendorJunkBagEventRegistered then
+	local wantEvent = (TyGearVendorSellOptionsEnabled() or vendorMarks.upgradeBagEventWanted) and true or false
+	if wantEvent and not vendorMarks.bagEventRegistered then
 		pcall(TyGearFrame.RegisterEvent, TyGearFrame, "BAG_UPDATE")
-		vendorJunkBagEventRegistered = true
-	elseif (not wantEvent) and vendorJunkBagEventRegistered then
+		vendorMarks.bagEventRegistered = true
+	elseif (not wantEvent) and vendorMarks.bagEventRegistered then
 		pcall(TyGearFrame.UnregisterEvent, TyGearFrame, "BAG_UPDATE")
-		vendorJunkBagEventRegistered = nil
+		vendorMarks.bagEventRegistered = nil
 	end
 end
 
-local vendorJunkContext
 
 function TyGearRefreshVendorJunkMarks()
-	wipe(vendorJunkSlots)
-	vendorJunkContext = nil
+	wipe(vendorMarks.slots)
+	vendorMarks.context = nil
 	if not TyGearVendorSellOptionsEnabled() then
 		TyGearSyncVendorJunkBagEvent()
 		TyGearNotifyVendorJunkListeners()
@@ -14342,11 +14341,11 @@ function TyGearRefreshVendorJunkMarks()
 	end
 	local merchantOpen = MerchantFrame and MerchantFrame:IsShown()
 	--refresh BestItems so bag whites beaten by worn gear are not kept as upgrades
-	vendorJunkContext = TyGearBuildVendorSellContext(merchantOpen, true)
+	vendorMarks.context = TyGearBuildVendorSellContext(merchantOpen, true)
 	for bag = 0, (NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS) do
 		for slot = 1, GetContainerNumSlots(bag) do
-			if TyGearGetItemSaleValue(bag, slot, vendorJunkContext) then
-				vendorJunkSlots[bag..":"..slot] = true
+			if TyGearGetItemSaleValue(bag, slot, vendorMarks.context) then
+				vendorMarks.slots[bag..":"..slot] = true
 			end
 		end
 	end
@@ -14368,24 +14367,21 @@ function TyGearQueueVendorJunkRefresh()
 	TyGearQueueAction({ action = "vendorjunk", t = debounceUntil })
 end
 
-local baganatorJunkRegistered
-local bagnonJunkRegistered
-local blizzardJunkRegistered
 
 local function TyGearRegisterBaganatorJunkPlugin()
-	if baganatorJunkRegistered then return end
+	if vendorMarks.baganatorJunkRegistered then return end
 	if not (Baganator and Baganator.API and Baganator.API.RegisterJunkPlugin) then return end
 	Baganator.API.RegisterJunkPlugin("TyGear", "tygear", function(bagID, slotID)
 		if not TyGearVendorSellOptionsEnabled() then return false end
 		local key = bagID..":"..slotID
-		if vendorJunkSlots[key] then return true end
+		if vendorMarks.slots[key] then return true end
 		--Baganator may query before the debounced cache rebuild finishes
-		if not vendorJunkContext then
-			vendorJunkContext = TyGearBuildVendorSellContext(false, true)
+		if not vendorMarks.context then
+			vendorMarks.context = TyGearBuildVendorSellContext(false, true)
 		end
-		local isJunk = TyGearGetItemSaleValue(bagID, slotID, vendorJunkContext) and true or false
+		local isJunk = TyGearGetItemSaleValue(bagID, slotID, vendorMarks.context) and true or false
 		if isJunk then
-			vendorJunkSlots[key] = true
+			vendorMarks.slots[key] = true
 		end
 		return isJunk
 	end)
@@ -14394,11 +14390,11 @@ local function TyGearRegisterBaganatorJunkPlugin()
 			Baganator.API.RequestItemButtonsRefresh()
 		end
 	end)
-	baganatorJunkRegistered = true
+	vendorMarks.baganatorJunkRegistered = true
 end
 
 local function TyGearRegisterBagnonJunkMarks()
-	if bagnonJunkRegistered then return end
+	if vendorMarks.bagnonJunkRegistered then return end
 	if not (Bagnon and Bagnon.Item and Bagnon.Item.UpdateBorder) then return end
 	local UpdateBorder = Bagnon.Item.UpdateBorder
 	local r, g, b = 0.62, 0.62, 0.62
@@ -14435,11 +14431,11 @@ local function TyGearRegisterBagnonJunkMarks()
 			Bagnon.Frames:Update()
 		end
 	end)
-	bagnonJunkRegistered = true
+	vendorMarks.bagnonJunkRegistered = true
 end
 
 local function TyGearRegisterBlizzardBagJunkMarks()
-	if blizzardJunkRegistered then return end
+	if vendorMarks.blizzardJunkRegistered then return end
 	--own coin texture: default bags hide JunkIcon on every refresh, and white sell gear needs a mark
 	local coins = setmetatable({}, { __mode = "k" })
 	local function mark(button, bag, slot)
@@ -14506,12 +14502,12 @@ local function TyGearRegisterBlizzardBagJunkMarks()
 	end
 	if refresh then
 		TyGearAddVendorJunkListener(refresh)
-		blizzardJunkRegistered = true
+		vendorMarks.blizzardJunkRegistered = true
 	end
 end
 
 function TyGearSetupVendorJunkIntegrations()
-	if vendorJunkIntegrationsReady then
+	if vendorMarks.integrationsReady then
 		--bag addons may load later; retry those registrations
 		pcall(TyGearRegisterBaganatorJunkPlugin)
 		pcall(TyGearRegisterBagnonJunkMarks)
@@ -14520,7 +14516,7 @@ function TyGearSetupVendorJunkIntegrations()
 		TyGearQueueUpgradeRefresh()
 		return
 	end
-	vendorJunkIntegrationsReady = true
+	vendorMarks.integrationsReady = true
 	local isAddOnLoaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
 	if isAddOnLoaded("Baganator") then
 		pcall(TyGearRegisterBaganatorJunkPlugin)
@@ -14593,29 +14589,29 @@ end
 
 function TyGearIsItemLinkUpgrade(itemLink)
 	if not itemLink then return false end
-	local cached = upgradeLinks[itemLink]
+	local cached = vendorMarks.upgradeLinks[itemLink]
 	if cached ~= nil then return cached end
 	local info = TyGearReadItemInfo(nil, nil, nil, nil, itemLink)
 	local isUpgrade = TyGearWouldUpgradeEquipped(info) and true or false
-	upgradeLinks[itemLink] = isUpgrade
+	vendorMarks.upgradeLinks[itemLink] = isUpgrade
 	return isUpgrade
 end
 
 function TyGearAddUpgradeListener(callback)
 	if type(callback) == "function" then
-		table.insert(upgradeListeners, callback)
+		table.insert(vendorMarks.upgradeListeners, callback)
 	end
 end
 
 local function TyGearNotifyUpgradeListeners()
-	for _, callback in ipairs(upgradeListeners) do
+	for _, callback in ipairs(vendorMarks.upgradeListeners) do
 		pcall(callback)
 	end
 end
 
 function TyGearRefreshUpgradeMarks()
 	if not TyGearDB then
-		wipe(upgradeLinks)
+		wipe(vendorMarks.upgradeLinks)
 		TyGearSyncVendorJunkBagEvent()
 		TyGearNotifyUpgradeListeners()
 		return
@@ -14624,13 +14620,13 @@ function TyGearRefreshUpgradeMarks()
 	if TyGearBestItemsDirty then
 		TyGearUpdateBestItems(false, true)
 	else
-		wipe(upgradeLinks)
+		wipe(vendorMarks.upgradeLinks)
 		if (not TyGearEquippedItems) or (not next(TyGearEquippedItems)) then
 			if TyGearUpdateEquippedItems then TyGearUpdateEquippedItems() end
 		end
 		TyGearWalkBagGear(function(info)
 			if info and info.link then
-				upgradeLinks[info.link] = TyGearWouldUpgradeEquipped(info) and true or false
+				vendorMarks.upgradeLinks[info.link] = TyGearWouldUpgradeEquipped(info) and true or false
 			end
 		end)
 	end
@@ -14653,7 +14649,7 @@ function TyGearQueueUpgradeRefresh()
 end
 
 function TyGearRegisterBaganatorUpgradePlugin()
-	if baganatorUpgradeRegistered then return end
+	if vendorMarks.baganatorUpgradeRegistered then return end
 	if not (Baganator and Baganator.API and Baganator.API.RegisterUpgradePlugin) then return end
 	Baganator.API.RegisterUpgradePlugin("TyGear", "tygear", function(itemLink)
 		return TyGearIsItemLinkUpgrade(itemLink)
@@ -14670,8 +14666,8 @@ function TyGearRegisterBaganatorUpgradePlugin()
 			Baganator.API.RequestItemButtonsRefresh(TyGearBaganatorUpgradeRefreshReason)
 		end
 	end)
-	baganatorUpgradeRegistered = true
-	upgradeBagEventWanted = true
+	vendorMarks.baganatorUpgradeRegistered = true
+	vendorMarks.upgradeBagEventWanted = true
 	TyGearSyncVendorJunkBagEvent()
 end
 
@@ -14967,12 +14963,12 @@ end
 
 function TyGearScanBagsForBestItems(fillUpgradeMarks)
 	if fillUpgradeMarks then
-		wipe(upgradeLinks)
+		wipe(vendorMarks.upgradeLinks)
 	end
 	TyGearWalkBagGear(function(info, bag, slot)
 		TyGearConsiderItem(info, bag, slot, nil)
 		if fillUpgradeMarks and info and info.link then
-			upgradeLinks[info.link] = TyGearWouldUpgradeEquipped(info) and true or false
+			vendorMarks.upgradeLinks[info.link] = TyGearWouldUpgradeEquipped(info) and true or false
 		end
 	end)
 end
@@ -16466,76 +16462,78 @@ end
 
 -- English fallbacks. Client spell names, profession info, and ITEM_MOD_*_SKILL_SHORT
 -- add the localized name (Kürschnerei, and so on) when the client can answer.
-local TyGearProfessionSkillEnglishNames = {
-	"skinning",
-	"mining",
-	"herbalism",
-	"alchemy",
-	"blacksmithing",
-	"enchanting",
-	"engineering",
-	"jewelcrafting",
-	"leatherworking",
-	"tailoring",
-	"inscription",
-	"cooking",
-	"fishing",
-	"first aid",
-	"archaeology",
-}
--- Apprentice profession abilities. GetSpellInfo returns the localized profession name
--- even when the character has not learned it. 2366 is "Herb Gathering", not "Herbalism".
-local TyGearProfessionSkillSpellIDs = {
-	8613, --Skinning
-	2575, --Mining
-	2366, --Herb Gathering
-	2259, --Alchemy
-	2018, --Blacksmithing
-	7411, --Enchanting
-	4036, --Engineering
-	25229, --Jewelcrafting
-	2108, --Leatherworking
-	3908, --Tailoring
-	45357, --Inscription
-	2550, --Cooking
-	7620, --Fishing
-	3273, --First Aid
-	78670, --Archaeology
-}
-local TyGearProfessionSkillStatParts = {
-	"SKINNING",
-	"MINING",
-	"HERBALISM",
-	"ALCHEMY",
-	"BLACKSMITHING",
-	"ENCHANTING",
-	"ENGINEERING",
-	"JEWELCRAFTING",
-	"LEATHERWORKING",
-	"TAILORING",
-	"INSCRIPTION",
-	"COOKING",
-	"FISHING",
-	"ARCHAEOLOGY",
-	"FIRST_AID",
-	"FIRSTAID",
-}
-local TyGearProfessionSkillShortGlobals = {
-	"ITEM_MOD_SKINNING_SKILL_SHORT",
-	"ITEM_MOD_MINING_SKILL_SHORT",
-	"ITEM_MOD_HERBALISM_SKILL_SHORT",
-	"ITEM_MOD_ALCHEMY_SKILL_SHORT",
-	"ITEM_MOD_BLACKSMITHING_SKILL_SHORT",
-	"ITEM_MOD_ENCHANTING_SKILL_SHORT",
-	"ITEM_MOD_ENGINEERING_SKILL_SHORT",
-	"ITEM_MOD_JEWELCRAFTING_SKILL_SHORT",
-	"ITEM_MOD_LEATHERWORKING_SKILL_SHORT",
-	"ITEM_MOD_TAILORING_SKILL_SHORT",
-	"ITEM_MOD_INSCRIPTION_SKILL_SHORT",
-	"ITEM_MOD_COOKING_SKILL_SHORT",
-	"ITEM_MOD_FISHING_SKILL_SHORT",
-	"ITEM_MOD_ARCHAEOLOGY_SKILL_SHORT",
-	"ITEM_MOD_FIRST_AID_SKILL_SHORT",
+local TyGearProfessionSkill = {
+	EnglishNames = {
+		"skinning",
+		"mining",
+		"herbalism",
+		"alchemy",
+		"blacksmithing",
+		"enchanting",
+		"engineering",
+		"jewelcrafting",
+		"leatherworking",
+		"tailoring",
+		"inscription",
+		"cooking",
+		"fishing",
+		"first aid",
+		"archaeology",
+	},
+	-- Apprentice profession abilities. GetSpellInfo returns the localized profession name
+	-- even when the character has not learned it. 2366 is "Herb Gathering", not "Herbalism".
+	SpellIDs = {
+		8613, --Skinning
+		2575, --Mining
+		2366, --Herb Gathering
+		2259, --Alchemy
+		2018, --Blacksmithing
+		7411, --Enchanting
+		4036, --Engineering
+		25229, --Jewelcrafting
+		2108, --Leatherworking
+		3908, --Tailoring
+		45357, --Inscription
+		2550, --Cooking
+		7620, --Fishing
+		3273, --First Aid
+		78670, --Archaeology
+	},
+	StatParts = {
+		"SKINNING",
+		"MINING",
+		"HERBALISM",
+		"ALCHEMY",
+		"BLACKSMITHING",
+		"ENCHANTING",
+		"ENGINEERING",
+		"JEWELCRAFTING",
+		"LEATHERWORKING",
+		"TAILORING",
+		"INSCRIPTION",
+		"COOKING",
+		"FISHING",
+		"ARCHAEOLOGY",
+		"FIRST_AID",
+		"FIRSTAID",
+	},
+	ShortGlobals = {
+		"ITEM_MOD_SKINNING_SKILL_SHORT",
+		"ITEM_MOD_MINING_SKILL_SHORT",
+		"ITEM_MOD_HERBALISM_SKILL_SHORT",
+		"ITEM_MOD_ALCHEMY_SKILL_SHORT",
+		"ITEM_MOD_BLACKSMITHING_SKILL_SHORT",
+		"ITEM_MOD_ENCHANTING_SKILL_SHORT",
+		"ITEM_MOD_ENGINEERING_SKILL_SHORT",
+		"ITEM_MOD_JEWELCRAFTING_SKILL_SHORT",
+		"ITEM_MOD_LEATHERWORKING_SKILL_SHORT",
+		"ITEM_MOD_TAILORING_SKILL_SHORT",
+		"ITEM_MOD_INSCRIPTION_SKILL_SHORT",
+		"ITEM_MOD_COOKING_SKILL_SHORT",
+		"ITEM_MOD_FISHING_SKILL_SHORT",
+		"ITEM_MOD_ARCHAEOLOGY_SKILL_SHORT",
+		"ITEM_MOD_FIRST_AID_SKILL_SHORT",
+	},
 }
 
 local function tyGearIsWordByte(ch)
@@ -16577,10 +16575,10 @@ function TyGearProfessionSkillNames()
 		seen[name] = true
 		names[#names + 1] = name
 	end
-	for _, name in ipairs(TyGearProfessionSkillEnglishNames) do
+	for _, name in ipairs(TyGearProfessionSkill.EnglishNames) do
 		add(name)
 	end
-	for _, spellID in ipairs(TyGearProfessionSkillSpellIDs) do
+	for _, spellID in ipairs(TyGearProfessionSkill.SpellIDs) do
 		local name
 		if C_Spell and C_Spell.GetSpellName then
 			local spellName = C_Spell.GetSpellName(spellID)
@@ -16616,7 +16614,7 @@ function TyGearProfessionSkillNames()
 			end
 		end
 	end
-	for _, globalName in ipairs(TyGearProfessionSkillShortGlobals) do
+	for _, globalName in ipairs(TyGearProfessionSkill.ShortGlobals) do
 		local value = _G[globalName]
 		if type(value) == "string" then add(value) end
 	end
@@ -16678,7 +16676,7 @@ function TyGearItemStatsGrantProfessionSkill(info)
 	for key, value in pairs(stats) do
 		if type(key) == "string" and string.find(key, "SKILL", 1, true) then
 			local upper = string.upper(key)
-			for _, part in ipairs(TyGearProfessionSkillStatParts) do
+			for _, part in ipairs(TyGearProfessionSkill.StatParts) do
 				if string.find(upper, part, 1, true) then
 					local number = tonumber(value)
 					if number and number > 0 then return true end
@@ -18579,14 +18577,14 @@ function TyGearFormatEquipBatchMessage(batch)
 	return "TyGear: Equipping "..table.concat(names, ", ").."."
 end
 
-local function TyGearSpecMatchesBindItem(spec, itemID, link)
+function TyGearSpecMatchesBindItem(spec, itemID, link)
 	if not spec or not spec.info then return false end
 	if itemID and spec.info.id == itemID then return true end
 	if link and spec.info.link == link then return true end
 	return false
 end
 
-local function TyGearMarkSpecBindSkipped(spec, rarity, boe, bop)
+function TyGearMarkSpecBindSkipped(spec, rarity, boe, bop)
 	if not spec then return end
 	spec.skipped = 1
 	spec.skipReason = "binding"
