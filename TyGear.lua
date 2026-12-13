@@ -9109,6 +9109,227 @@ local function buildGreedListPage(listMenu)
 	TyGearRefreshGreedList()
 end
 
+-- Roll Sanity Check: sample drops and what TyGear would roll, from current settings.
+-- Global: the main chunk is at Lua 5.1's 200-local limit.
+function TyGearBuildRollSanityCheckPage(listMenu)
+	local help = L["Sample drops from trash, dungeon bosses, and raid bosses, and what TyGear would roll on each one with your current settings. Outcomes follow the Loot rolling options, Need List, Greed List, Ignored List, and soul-bind rarity gates. Upgrade checks use the gear you are wearing now."]
+	local rowHeight = 40
+	local sections = {
+		{ key = "trash", title = L["Trash"], pool = "trash" },
+		{ key = "dungeon", title = L["Dungeon Bosses"], pool = "dungeon" },
+		{ key = "raid", title = L["Raid Bosses"], pool = "raid" },
+	}
+
+	local titleRow = CreateFrame("Frame", nil, listMenu)
+	titleRow:SetPoint("TOPLEFT", 8, -8)
+	titleRow:SetPoint("RIGHT", listMenu, "RIGHT", -8, 0)
+	titleRow:SetHeight(22)
+	local title = titleRow:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+	title:SetPoint("LEFT", 0, 0)
+	title:SetText(L["Roll Sanity Check"])
+	local titleInfo = tyGearCreateInfoButton(titleRow, L["Roll Sanity Check"], help)
+	titleInfo:SetPoint("LEFT", title, "RIGHT", 8, 0)
+
+	local note = listMenu:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+	note:SetPoint("TOPLEFT", titleRow, "BOTTOMLEFT", 0, -8)
+	note:SetPoint("RIGHT", listMenu, "RIGHT", -8, 0)
+	note:SetJustifyH("LEFT")
+	if note.SetWordWrap then note:SetWordWrap(true) end
+	note:SetText(TyGearColorize(help))
+	listMenu.rollSanityNote = note
+
+	local buttonRow = CreateFrame("Frame", nil, listMenu)
+	buttonRow:SetPoint("TOPLEFT", note, "BOTTOMLEFT", 0, -10)
+	buttonRow:SetPoint("RIGHT", listMenu, "RIGHT", -8, 0)
+	buttonRow:SetHeight(30)
+	local refreshButton = CreateFrame("Button", "TyGearRollSanityRefreshButton", buttonRow, "UIPanelButtonTemplate")
+	refreshButton:SetPoint("RIGHT", 0, 0)
+	refreshButton:SetHeight(26)
+	refreshButton:SetText(L["Pick New Drops"])
+	local refreshText = refreshButton.GetFontString and refreshButton:GetFontString()
+	local refreshWidth = refreshText and refreshText:GetStringWidth() or 0
+	if not refreshWidth or refreshWidth < 8 then
+		refreshWidth = #L["Pick New Drops"] * 7
+	end
+	refreshButton:SetWidth(math.max(140, refreshWidth + 28))
+	refreshButton:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:AddLine(L["Pick New Drops"], 1, 0.82, 0)
+		GameTooltip:AddLine(L["Draws a fresh set of sample drops for each kind of kill."], 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	refreshButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+	local builder = tyGearNewListSectionBuilder(listMenu, buttonRow)
+	local sectionBlocks = {}
+	local drawn = nil
+
+	local function itemIsKnown(itemID)
+		if not GetItemInfoInstant then return true end
+		return GetItemInfoInstant(itemID) ~= nil
+	end
+
+	local function knownPool(pool)
+		local out = {}
+		for i = 1, #(pool or {}) do
+			if itemIsKnown(pool[i]) then
+				out[#out + 1] = pool[i]
+			end
+		end
+		return out
+	end
+
+	local function drawDrops()
+		drawn = {}
+		local pools = TyGearRollSanityPools or {}
+		for _, section in ipairs(sections) do
+			drawn[section.key] = TyGearRollSanityDrawFrom(knownPool(pools[section.pool]))
+		end
+	end
+
+	local function acquireRow(parent, rows, index)
+		local row = rows[index]
+		if row then return row end
+		row = CreateFrame("Frame", nil, parent)
+		row:SetHeight(rowHeight)
+		row:EnableMouse(true)
+		row.icon = row:CreateTexture(nil, "ARTWORK")
+		row.icon:SetSize(32, 32)
+		row.icon:SetPoint("LEFT", 0, 0)
+		row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+		row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 8, 2)
+		row.name:SetJustifyH("LEFT")
+		row.outcome = row:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+		row.outcome:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, 2)
+		row.outcome:SetJustifyH("RIGHT")
+		row.name:SetPoint("RIGHT", row.outcome, "LEFT", -8, 0)
+		row.tags = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+		row.tags:SetPoint("BOTTOMLEFT", row.icon, "BOTTOMRIGHT", 8, -2)
+		row.tags:SetJustifyH("LEFT")
+		row.why = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+		row.why:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, -2)
+		row.why:SetJustifyH("RIGHT")
+		row.tags:SetPoint("RIGHT", row.why, "LEFT", -8, 0)
+		row:SetScript("OnEnter", function(self)
+			if not self.itemID then return end
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:SetHyperlink("item:"..self.itemID)
+			GameTooltip:Show()
+		end)
+		row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		rows[index] = row
+		return row
+	end
+
+	local function fillRow(row, itemID)
+		row.itemID = itemID
+		row.icon:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
+		row.name:SetText("item "..itemID)
+		row.outcome:SetText("")
+		row.tags:SetText("")
+		row.why:SetText("")
+		row:Show()
+		local function applyInfo(info, icon, name)
+			if row.itemID ~= itemID or not row:IsShown() then return end
+			if icon then row.icon:SetTexture(icon) end
+			if name then row.name:SetText(name) end
+			if info then
+				local result = TyGearPreviewRollDecision(info)
+				row.outcome:SetText(TyGearRollSanityOutcomeText(result))
+				row.tags:SetText(TyGearRollSanityBindLabel(info))
+				row.why:SetText(TyGearRollSanityReasonText(result))
+			end
+		end
+		local name, _, _, _, _, _, _, _, _, icon = GetItemInfo and GetItemInfo(itemID)
+		local link = name and select(2, GetItemInfo(itemID))
+		if name and TyGearReadItemInfo then
+			applyInfo(TyGearReadItemInfo(nil, nil, nil, nil, link or ("item:"..itemID)), icon, name)
+		elseif name then
+			applyInfo(nil, icon, name)
+		end
+		if Item and Item.CreateFromItemID then
+			local item = Item:CreateFromItemID(itemID)
+			item:ContinueOnItemLoad(function()
+				if row.itemID ~= itemID or not row:IsShown() then return end
+				local loadedName = item.GetItemName and item:GetItemName()
+				local loadedIcon = item.GetItemIcon and item:GetItemIcon()
+				local loadedLink = item.GetItemLink and item:GetItemLink()
+				local info = TyGearReadItemInfo and TyGearReadItemInfo(nil, nil, nil, nil, loadedLink or ("item:"..itemID))
+				applyInfo(info, loadedIcon, loadedName)
+			end)
+		end
+	end
+
+	function TyGearRefreshRollSanityCheck(redraw)
+		if not listMenu:IsShown() and listMenu.builtOnce and (not redraw) then
+			listMenu.needsRefresh = true
+			return
+		end
+		listMenu.builtOnce = true
+		listMenu.needsRefresh = false
+		if (not drawn) or redraw then
+			drawDrops()
+		end
+		local lastBottom = buttonRow
+		for _, section in ipairs(sections) do
+			local block = sectionBlocks[section.key]
+			if not block then
+				block = {}
+				block.frame, block.header = builder:AddSection(section.title)
+				block.container = CreateFrame("Frame", nil, block.frame)
+				builder:Add(block.container, 20)
+				block.rows = {}
+				block.empty = block.container:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+				block.empty:SetPoint("TOPLEFT", 0, 0)
+				block.empty:SetText(L["No sample drops available."])
+				sectionBlocks[section.key] = block
+			end
+			local picks = drawn[section.key] or {}
+			for index, itemID in ipairs(picks) do
+				local row = acquireRow(block.container, block.rows, index)
+				row:ClearAllPoints()
+				row:SetPoint("TOPLEFT", block.container, "TOPLEFT", 0, -((index - 1) * rowHeight))
+				row:SetPoint("TOPRIGHT", block.container, "TOPRIGHT", 0, -((index - 1) * rowHeight))
+				fillRow(row, itemID)
+			end
+			for index = #picks + 1, #block.rows do
+				block.rows[index]:Hide()
+			end
+			block.empty:SetShown(#picks == 0)
+			local height = #picks == 0 and 20 or (#picks * rowHeight)
+			block.container:SetHeight(height)
+			builder.block = block.frame
+			builder:SetBlockContentHeight(height)
+			lastBottom = block.frame
+		end
+		local top = listMenu:GetTop()
+		local bottom = lastBottom and lastBottom.GetBottom and lastBottom:GetBottom()
+		local height
+		if top and bottom and top > bottom then
+			height = (top - bottom) + 24
+		else
+			height = 220 + (#sections * (40 + TyGearRollSanityDrawCount * rowHeight))
+		end
+		listMenu:SetHeight(height)
+		local scrollFrame = listMenu:GetParent()
+		if scrollFrame and scrollFrame.UpdateScrollChildRect then
+			scrollFrame:UpdateScrollChildRect()
+		end
+	end
+
+	refreshButton:SetScript("OnClick", function()
+		TyGearRefreshRollSanityCheck(true)
+	end)
+	listMenu:HookScript("OnShow", function()
+		if listMenu.needsRefresh or not listMenu.builtOnce then
+			TyGearRefreshRollSanityCheck()
+		else
+			TyGearRefreshRollSanityCheck(false)
+		end
+	end)
+	TyGearRefreshRollSanityCheck()
+end
+
 -- tygear-version-label:begin
 --Calendar date from a packager timestamp, or from an already-written YYYY-MM-DD.
 --formatDate is WoW's date(); it turns a POSIX time into the player's local calendar.
@@ -9179,7 +9400,7 @@ local function TyGearAddonVersionLabel()
 		version = getMetadata("TyGear", "Version")
 		updated = getMetadata("TyGear", "X-TyGear-Updated")
 	end
-	return TyGearVersionHeader(version, updated, date, "2026-12-08") -- tygear-source-updated
+	return TyGearVersionHeader(version, updated, date, "2026-12-13") -- tygear-source-updated
 end
 
 local function optionsSetup(optionsMenu)
@@ -10788,7 +11009,7 @@ tyGearAnchorOptionsScrollBar(optionsMenuParent)
 --the Settings shim above returns the registered category; native InterfaceOptions_AddCategory returns nothing
 local optionsCategory = InterfaceOptions_AddCategory(optionsMenuParent)
 
---Settings subtabs used on WoW Forever: Ignored List, Keep List, Need List, Greed List
+--Settings subtabs used on WoW Forever: Ignored List, Keep List, Need List, Greed List, Roll Sanity Check
 local ignoredGearListMenu
 local ignoredGearListMenuParent
 local keepListMenu
@@ -10855,6 +11076,20 @@ if IS_WOW_FOREVER then
 		greedListMenuParent.parent = optionsMenuParent.name
 		InterfaceOptions_AddCategory(greedListMenuParent)
 	end
+
+	TyGearRollSanityCheckMenu = CreateFrame("Frame", "TyGearRollSanityCheckMenu")
+	TyGearRollSanityCheckMenu:SetWidth(1)
+	TyGearRollSanityCheckMenu:SetHeight(1)
+	TyGearRollSanityCheckMenuParent = CreateFrame("ScrollFrame", "TyGearRollSanityCheckMenuScrollFrame", nil, "UIPanelScrollFrameTemplate")
+	TyGearRollSanityCheckMenuParent.name = L["Roll Sanity Check"]
+	TyGearRollSanityCheckMenuParent:SetScrollChild(TyGearRollSanityCheckMenu)
+	tyGearAnchorOptionsScrollBar(TyGearRollSanityCheckMenuParent)
+	if optionsCategory and Settings and Settings.RegisterCanvasLayoutSubcategory then
+		TyGearRollSanityCheckMenuParent.tyGearCategory = Settings.RegisterCanvasLayoutSubcategory(optionsCategory, TyGearRollSanityCheckMenuParent, TyGearRollSanityCheckMenuParent.name)
+	else
+		TyGearRollSanityCheckMenuParent.parent = optionsMenuParent.name
+		InterfaceOptions_AddCategory(TyGearRollSanityCheckMenuParent)
+	end
 end
 
 personalWeightsMenu = CreateFrame("Frame", "TyGearPersonalStatWeightsMenu")
@@ -10872,6 +11107,39 @@ else
 end
 
 if InterfaceAddOnsList_Update then InterfaceAddOnsList_Update() end
+
+function TyGearOpenRollSanityCheck()
+	if InCombatLockdown() then
+		TyGearPrint("TyGear: The options menu can't be opened in combat.  Type \"/tg sanity\" again after combat.", 0)
+		return
+	end
+	if not TyGearRollSanityCheckMenuParent then
+		TyGearPrint("TyGear: Roll Sanity Check is only available on WoW Forever.", 0)
+		return
+	end
+	if Settings and Settings.OpenToCategory then
+		local category = TyGearRollSanityCheckMenuParent.tyGearCategory
+		local categoryID = category and category.GetID and category:GetID()
+		if not categoryID and SettingsPanel and SettingsPanel.GetAllCategories then
+			for _, entry in next, SettingsPanel:GetAllCategories() do
+				if entry.name == TyGearRollSanityCheckMenuParent.name then
+					categoryID = entry.GetID and entry:GetID()
+					break
+				end
+			end
+		end
+		if categoryID then
+			Settings.OpenToCategory(categoryID)
+			return
+		end
+		Settings.OpenToCategory(TyGearRollSanityCheckMenuParent.name)
+		return
+	end
+	if not InterfaceAddOnsList_Update then
+		InterfaceOptionsFrame_OpenToCategory(TyGearRollSanityCheckMenuParent)
+	end
+	InterfaceOptionsFrame_OpenToCategory(TyGearRollSanityCheckMenuParent)
+end
 
 --white profession weapons hard-kept when selling greys and white gear (not stored in the editable keep-list box).
 --Skinning Knife, Mining Pick, fishing poles, etc. stay kept even if VendorKeepList is empty.
@@ -11526,6 +11794,23 @@ optionsMenu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 			greedListMenuParent:HookScript("OnSizeChanged", layoutGreedList)
 			layoutGreedList()
 		end
+		if TyGearRollSanityCheckMenu and not TyGearRollSanityCheckMenu.built then
+			TyGearRollSanityCheckMenu.built = true
+			TyGearBuildRollSanityCheckPage(TyGearRollSanityCheckMenu)
+			local function layoutRollSanity()
+				local width = math.max((TyGearRollSanityCheckMenuParent:GetWidth() or 0) - 30, 1)
+				TyGearRollSanityCheckMenu:SetWidth(width + 8)
+				if TyGearRollSanityCheckMenu.rollSanityNote then
+					TyGearRollSanityCheckMenu.rollSanityNote:SetWidth(math.max(width - 8, 100))
+				end
+				if TyGearRefreshRollSanityCheck then TyGearRefreshRollSanityCheck() end
+				if TyGearRollSanityCheckMenuParent.UpdateScrollChildRect then
+					TyGearRollSanityCheckMenuParent:UpdateScrollChildRect()
+				end
+			end
+			TyGearRollSanityCheckMenuParent:HookScript("OnSizeChanged", layoutRollSanity)
+			layoutRollSanity()
+		end
 		if personalWeightsMenu and not personalWeightsMenu.built then
 			personalWeightsMenu.built = true
 			buildPersonalStatWeightsPage(personalWeightsMenu)
@@ -11697,6 +11982,8 @@ SlashCmdList["TyGear"] = function(msg)
 		end
 	elseif (param1 == "fakedrop") or (param1 == "fake") or (param1 == "simdrop") or (param1 == "simulatedrop") then
 		TyGearHandleFakeDropCommand(param2, param3)
+	elseif (param1 == "sanity") or (param1 == "sanitycheck") or (param1 == "rollsanity") then
+		TyGearOpenRollSanityCheck()
 	elseif (param1 == "") then
 		if InCombatLockdown() then
 			--opening the settings panel is a restricted action in combat on modern clients
@@ -11726,11 +12013,14 @@ end
 
 function TyGearPrintHelp()
 	TyGearPrint("TyGear: "..((param1 == "help") and "" or "Unrecognized command.  ").."Recognized commands (also /tygear):", 0)
-	TyGearPrint("TyGear:    '/tg': options menu, including Ignore for equipment slots and items"..(IS_WOW_FOREVER and (", the Ignored List, Keep List, Need List, and Greed List tabs") or "")..", and the Personal Stat Weights tab", 0)
+	TyGearPrint("TyGear:    '/tg': options menu, including Ignore for equipment slots and items"..(IS_WOW_FOREVER and (", the Ignored List, Keep List, Need List, Greed List, and Roll Sanity Check tabs") or "")..", and the Personal Stat Weights tab", 0)
 	TyGearPrint("TyGear:    '/tg help': command line help", 0)
 	TyGearPrint("TyGear:    '/tg scan': scan all bags for gear upgrades", 0)
 	TyGearPrint("TyGear:    '/tg spec': get name of current talent specialization", 0)
 	TyGearPrint("TyGear:    '/tg fakedrop <itemID>': simulate a group loot roll for testing (also /tg fake); '/tg fakedrop clear' dismisses it", 0)
+	if IS_WOW_FOREVER then
+		TyGearPrint("TyGear:    '/tg sanity': open Roll Sanity Check (sample drops and what TyGear would roll)", 0)
+	end
 	TyGearPrint("TyGear:    '/tg [gear/toggle]/[enable/on/start]/[disable/off/stop]': toggle automatic gearing (uncommon soul-binding cells; disable clears all rarity cells)", 0)
 	TyGearPrint("TyGear:    '/tg chime [enable/on/start]/[disable/off/stop]': toggle the sound played when an upgrade is equipped", 0)
 	TyGearPrint("TyGear:    '/tg roll [upgrade/need/off]: set or cycle uncommon gear roll (Need if upgrade / Always Need / Don't roll)", 0)
@@ -12191,33 +12481,35 @@ function TyGearHandleLootRollDecisionMessage(message)
 	end
 end
 
-function TyGearAutoRollEnabledForItem(rollItemInfo)
-	if not rollItemInfo or not TyGearDB then return false end
+function TyGearAutoRollEnabledForItem(rollItemInfo, db)
+	db = db or TyGearDB
+	if not rollItemInfo or type(db) ~= "table" then return false end
 	local rarity = rollItemInfo.rarity
 	if rarity == nil then return false end
 	if rarity == 2 then
 		if rollItemInfo.isGear then
-			return TyGearBoERollModeAutoRolls(TyGearDB.GreenRollMode)
+			return TyGearBoERollModeAutoRolls(db.GreenRollMode)
 		end
 		-- Non-gear uncommons only auto-roll when "Roll greed on non-gear loot" is on.
-		return TyGearDB.RollOnNonGearLoot == true
+		return db.RollOnNonGearLoot == true
 	elseif rarity == 3 then
 		if rollItemInfo.boe then
-			return TyGearBoERollModeAutoRolls(TyGearDB.BoEBlueRollMode)
+			return TyGearBoERollModeAutoRolls(db.BoEBlueRollMode)
 		end
-		return TyGearDB.AutoRollOnBoPBlues == true
+		return db.AutoRollOnBoPBlues == true
 	elseif rarity == 4 then
 		if rollItemInfo.boe then
-			return TyGearBoERollModeAutoRolls(TyGearDB.BoEEpicRollMode)
+			return TyGearBoERollModeAutoRolls(db.BoEEpicRollMode)
 		end
-		return TyGearDB.AutoRollOnBoPEpics == true
+		return db.AutoRollOnBoPEpics == true
 	end
 	return false
 end
 
-function TyGearWouldAutoRollNeedForItem(rollItemInfo)
-	if not rollItemInfo or TyGearDB.NeverAutoNeed == true then return end
-	if TyGearAutoRollEnabledForItem(rollItemInfo) then
+function TyGearWouldAutoRollNeedForItem(rollItemInfo, db)
+	db = db or TyGearDB
+	if not rollItemInfo or not db or db.NeverAutoNeed == true then return end
+	if TyGearAutoRollEnabledForItem(rollItemInfo, db) then
 		return true
 	end
 end
@@ -12295,110 +12587,405 @@ function TyGearResolveOffspecRoll(curAction)
 	})
 end
 
+-- tygear-roll-sanity:begin
+-- Shared loot-roll decision for the live roll path and the Roll Sanity Check page.
+TyGearRollTypeNeed = 1
+TyGearRollTypeGreed = 2
+TyGearRollSanityDrawCount = 10
+
+-- Vanilla/Forever items only, grouped the way a dungeon crawl sees them. Not GogoLoot's lists.
+TyGearRollSanityPools = {
+	trash = {
+		2589, --Linen Cloth
+		2592, --Wool Cloth
+		4304, --Thick Leather
+		2455, --Minor Mana Potion
+		1179, --Ice Cold Milk
+		2070, --Darnassian Bleu
+		1419, --Worn Leather Gloves
+		1201, --Dull Heater Shield
+		2632, --Curved Dagger
+		3645, --Seer's Gloves
+		2970, --Spellbinder Pants
+		2982, --Seer's Pants
+		4314, --Double-stitched Woolen Shoulders
+		4315, --Reinforced Woolen Shoulders
+		5766, --Lesser Wizard's Robe
+		5267, --Scarlet Kris
+		13019, --Harpyclaw Short Bow
+		4352, --Pattern: Boots of the Enchanter
+		7005, --Skinning Knife
+	},
+	dungeon = {
+		2169, --Buzzer Blade
+		1937, --Buzz Saw
+		5191, --Cruel Barb
+		5200, --Impaling Harpoon
+		7230, --Smite's Mighty Hammer
+		7717, --Ravager
+		7718, --Herod's Shoulder
+		7719, --Herod's Helm
+		7757, --Windweaver Staff
+		9413, --The Rockpounder
+		9465, --Digmaster 5000
+		9473, --Jinxed Hoodoo Skin
+		10761, --Coldrage Dagger
+		11623, --Spritecaster Cape
+		11631, --Stoneshell Guard
+		11726, --Savage Gladiator Chain
+		12952, --Gyth's Skull
+		13314, --Alanna's Embrace
+		14552, --Stockade Pauldrons
+	},
+	raid = {
+		17063, --Band of Accuria
+		17076, --Bonereaver's Edge
+		18814, --Choker of the Fire Lord
+		18816, --Perdition's Blade
+		18817, --Crown of Destruction
+		18842, --Staff of Dominance
+		19137, --Onslaught Girdle
+		19356, --Staff of the Shadow Flame
+		19364, --Ashkandi, Greatsword of the Brotherhood
+		19375, --Mish'undare, Circlet of the Mind Flayer
+		21126, --Death's Sting
+		21600, --Boots of Epiphany
+		22798, --Might of Menethil
+		13335, --Deathcharger's Reins
+		19872, --Swift Razzashi Raptor
+		19902, --Swift Zulian Tiger
+		19852, --Ancient Hakkari Manslayer
+		23054, --Gressil, Dawn of Ruin
+	},
+}
+
+function TyGearRollSanityMaxCopies(info)
+	if not info then return 1 end
+	if info.unique then return 1 end
+	if info.numEquippable then return info.numEquippable end
+	if info.validGearSlots then return #info.validGearSlots end
+	return 1
+end
+
+-- Same gates the action queue uses before RollOnLoot.
+function TyGearRollSanityWillAutoRoll(rollType, facts)
+	if not rollType then return false end
+	facts = facts or {}
+	local forceNeed = (rollType == TyGearRollTypeNeed) and facts.onNeedList
+	local forceGreed = (rollType == TyGearRollTypeGreed) and facts.onGreedList and (not facts.onNeedList)
+	local mayAutoNeed = (not facts.neverAutoNeed) or forceNeed
+	if (mayAutoNeed or (rollType ~= TyGearRollTypeNeed)) and (facts.autoRollEnabled or forceNeed or forceGreed) then
+		return true
+	end
+	return false
+end
+
+function TyGearRollSanityResult(rollType, reason, facts, waitForOffspec)
+	local result = {
+		rollType = rollType,
+		reason = reason,
+		decisionReason = reason,
+		waitForOffspec = waitForOffspec and true or nil,
+	}
+	if waitForOffspec then
+		result.willRoll = false
+		return result
+	end
+	result.willRoll = TyGearRollSanityWillAutoRoll(rollType, facts)
+	if result.willRoll or not rollType then
+		return result
+	end
+	-- The roll path still queues this Need/Greed, but the action queue would not send it.
+	if rollType == TyGearRollTypeNeed and facts.neverAutoNeed and (not facts.onNeedList) then
+		result.reason = "never_auto_need"
+	elseif not facts.autoRollEnabled and not ((rollType == TyGearRollTypeNeed) and facts.onNeedList) and not ((rollType == TyGearRollTypeGreed) and facts.onGreedList) then
+		result.reason = "auto_roll_off"
+	end
+	return result
+end
+
+function TyGearExplainRollDecision(facts)
+	facts = facts or {}
+	local info = facts.info
+	if not info then
+		return TyGearRollSanityResult(nil, "no_info", facts)
+	end
+	if facts.noWeights then
+		return TyGearRollSanityResult(nil, "no_weights", facts)
+	end
+	if facts.ignored then
+		return TyGearRollSanityResult(nil, "ignored", facts)
+	end
+	if info.isMount then
+		return TyGearRollSanityResult(nil, "mount", facts)
+	end
+	if info.isPattern then
+		return TyGearRollSanityResult(nil, "pattern", facts)
+	end
+	if info.classCannotUseWeapon and info.unusable and (not facts.onNeedList) then
+		local boeBlueOrEpic = info.boe and (info.rarity == 3 or info.rarity == 4)
+		if boeBlueOrEpic then
+			return TyGearRollSanityResult(nil, "class_cannot_use", facts)
+		end
+		return TyGearRollSanityResult(TyGearRollTypeGreed, "class_cannot_use", facts)
+	end
+	if info.professionSkillBonus and (not facts.onNeedList) and (not facts.onGreedList) then
+		return TyGearRollSanityResult(nil, "profession", facts)
+	end
+	if facts.slotsProtected and (not facts.onNeedList) and (not facts.onGreedList) then
+		return TyGearRollSanityResult(nil, "protected_slots", facts)
+	end
+	if (facts.rollOnNonGearLoot == false) and (not info.isGear) and (not facts.onNeedList) and (not facts.onGreedList) then
+		return TyGearRollSanityResult(nil, "non_gear", facts)
+	end
+	if facts.onGreedList then
+		return TyGearRollSanityResult(TyGearRollTypeGreed, "greed_list", facts)
+	end
+	local canNeed = facts.canNeed ~= false
+	local wouldNeed = facts.wouldNeed and true or false
+	local alwaysNeedByMode = facts.alwaysNeedByMode and true or false
+	if (wouldNeed or alwaysNeedByMode) and canNeed then
+		if facts.onNeedList then
+			return TyGearRollSanityResult(TyGearRollTypeNeed, "need_list", facts)
+		end
+		if alwaysNeedByMode and (not wouldNeed) then
+			return TyGearRollSanityResult(TyGearRollTypeNeed, "always_need", facts)
+		end
+		if info.Within5levels or info.rollDespiteMissingWeaponSkill or (not info.unusable) then
+			local maxCopies = TyGearRollSanityMaxCopies(info)
+			local owned = tonumber(facts.copiesOwned) or 0
+			if owned >= maxCopies then
+				return TyGearRollSanityResult(TyGearRollTypeGreed, "already_own", facts)
+			end
+			return TyGearRollSanityResult(TyGearRollTypeNeed, "upgrade", facts)
+		end
+		return TyGearRollSanityResult(TyGearRollTypeNeed, "upgrade", facts)
+	end
+	if (not wouldNeed) and canNeed and info.isGear
+	and facts.autoRollEnabled and (not facts.neverAutoNeed)
+	and facts.secondarySpecActive and facts.offspecBagUpgrade then
+		return TyGearRollSanityResult(nil, "offspec", facts, true)
+	end
+	if (not wouldNeed) and (not alwaysNeedByMode) and facts.leaveNonUpgrade then
+		return TyGearRollSanityResult(nil, "leave_non_upgrade", facts)
+	end
+	if (wouldNeed or alwaysNeedByMode) and (not canNeed) then
+		return TyGearRollSanityResult(TyGearRollTypeGreed, "cannot_need", facts)
+	end
+	return TyGearRollSanityResult(TyGearRollTypeGreed, "not_upgrade", facts)
+end
+
+function TyGearRollSanityOutcomeText(result)
+	if not result then return "" end
+	if result.waitForOffspec then
+		return L["Offspec NEED after others greed"]
+	end
+	if result.willRoll and result.rollType == TyGearRollTypeNeed then
+		return (GREEN_FONT_COLOR_CODE or "")..L["Automatic NEED"]..(FONT_COLOR_CODE_CLOSE or "")
+	end
+	if result.willRoll and result.rollType == TyGearRollTypeGreed then
+		return (RED_FONT_COLOR_CODE or "")..L["Automatic GREED"]..(FONT_COLOR_CODE_CLOSE or "")
+	end
+	return L["Manual Roll"]
+end
+
+function TyGearRollSanityReasonText(result)
+	if not result or not result.reason then return "" end
+	local reasons = {
+		no_info = L["Could not read this item."],
+		no_weights = L["No stat weights"],
+		ignored = L["Ignored List"],
+		mount = L["Mounts are never rolled on automatically."],
+		pattern = L["Crafting patterns are never rolled on automatically."],
+		class_cannot_use = L["This class cannot use this weapon."],
+		profession = L["Profession skill bonus"],
+		protected_slots = L["Only fits ignored slots"],
+		non_gear = L["Roll greed on non-gear loot is off."],
+		greed_list = L["Greed List"],
+		need_list = L["Need List"],
+		always_need = L["Always Need"],
+		already_own = L["Already have enough copies"],
+		upgrade = L["Main-spec upgrade"],
+		offspec = L["Secondary specialization"],
+		leave_non_upgrade = L["Need if upgrade leaves non-upgrades to you."],
+		cannot_need = L["NEED is not an option"],
+		not_upgrade = L["Not a main-spec upgrade"],
+		never_auto_need = L["Never auto-need; only greed"],
+		auto_roll_off = L["Automatic rolling is off for this rarity and bind type."],
+	}
+	return reasons[result.reason] or result.reason
+end
+
+function TyGearRollSanityBindLabel(info)
+	if not info then return "" end
+	if info.bop then return L["Bind on Pickup"] end
+	if info.boe then return L["Bind on Equip"] end
+	return ""
+end
+
+function TyGearRollSanityDrawFrom(pool, count, randomFn)
+	count = tonumber(count) or TyGearRollSanityDrawCount or 10
+	randomFn = randomFn or math.random
+	local copy = {}
+	for i = 1, #(pool or {}) do
+		copy[i] = pool[i]
+	end
+	for i = #copy, 2, -1 do
+		local other = randomFn(i)
+		copy[i], copy[other] = copy[other], copy[i]
+	end
+	local picks = {}
+	for i = 1, #copy do
+		if #picks >= count then break end
+		picks[#picks + 1] = copy[i]
+	end
+	return picks
+end
+-- tygear-roll-sanity:end
+
+function TyGearPreviewRollDecision(info, extras)
+	extras = extras or {}
+	if not info then
+		return TyGearExplainRollDecision({ info = nil })
+	end
+	local db = extras.db or TyGearDB
+	local itemID = info.id
+	local onNeedList = extras.onNeedList
+	if onNeedList == nil then
+		onNeedList = TyGearIsOnNeedList(itemID)
+	end
+	local onGreedList = extras.onGreedList
+	if onGreedList == nil then
+		onGreedList = (not onNeedList) and TyGearIsOnGreedList(itemID)
+	end
+	local wouldNeed = extras.wouldNeed
+	local skipUpgrade = extras.ignored or info.isMount or info.isPattern
+		or (info.classCannotUseWeapon and info.unusable and (not onNeedList))
+		or (info.professionSkillBonus and (not onNeedList) and (not onGreedList))
+	if wouldNeed == nil and (not skipUpgrade) and TyGearConsiderAllItems then
+		wouldNeed = onNeedList or ((not onGreedList) and TyGearConsiderAllItems(itemID, info, true))
+	end
+	local copiesOwned = extras.copiesOwned
+	if copiesOwned == nil and GetItemCount and itemID then
+		copiesOwned = GetItemCount(itemID, true) or 0
+	end
+	local slotsProtected = extras.slotsProtected
+	if slotsProtected == nil then
+		slotsProtected = TyGearAllValidGearSlotsProtected(info)
+	end
+	local offspecBagUpgrade = extras.offspecBagUpgrade
+	if offspecBagUpgrade == nil and TyGearIsSecondaryBagUpgrade then
+		offspecBagUpgrade = TyGearIsSecondaryBagUpgrade(info) and true or false
+	end
+	local secondarySpecActive = extras.secondarySpecActive
+	if secondarySpecActive == nil and TyGearIsSecondarySpecActive then
+		secondarySpecActive = TyGearIsSecondarySpecActive() and true or false
+	end
+	local autoRollEnabled = extras.autoRollEnabled
+	if autoRollEnabled == nil then
+		autoRollEnabled = TyGearAutoRollEnabledForItem(info, db)
+	end
+	local neverAutoNeed = extras.neverAutoNeed
+	if neverAutoNeed == nil then
+		neverAutoNeed = db and db.NeverAutoNeed == true
+	end
+	local alwaysNeedByMode = extras.alwaysNeedByMode
+	if alwaysNeedByMode == nil then
+		alwaysNeedByMode = (not onNeedList) and (not onGreedList) and TyGearShouldAlwaysNeedByRollMode(info, db)
+	end
+	local leaveNonUpgrade = extras.leaveNonUpgrade
+	if leaveNonUpgrade == nil then
+		leaveNonUpgrade = TyGearShouldLeaveNonUpgradeByRollMode(info, db)
+	end
+	local rollOnNonGearLoot = extras.rollOnNonGearLoot
+	if rollOnNonGearLoot == nil then
+		rollOnNonGearLoot = not (db and db.RollOnNonGearLoot == false)
+	end
+	local ignored = extras.ignored
+	if ignored == nil then
+		ignored = TyGearIsItemIgnored(info) and true or false
+	end
+	local noWeights = extras.noWeights
+	if noWeights == nil then
+		noWeights = not TyGearCurrentWeighting
+	end
+	local canNeed = extras.canNeed
+	if canNeed == nil then
+		canNeed = true
+	end
+	return TyGearExplainRollDecision({
+		info = info,
+		canNeed = canNeed,
+		wouldNeed = wouldNeed,
+		onNeedList = onNeedList,
+		onGreedList = onGreedList,
+		copiesOwned = copiesOwned or 0,
+		slotsProtected = slotsProtected,
+		offspecBagUpgrade = offspecBagUpgrade,
+		secondarySpecActive = secondarySpecActive,
+		autoRollEnabled = autoRollEnabled,
+		neverAutoNeed = neverAutoNeed,
+		alwaysNeedByMode = alwaysNeedByMode,
+		leaveNonUpgrade = leaveNonUpgrade,
+		rollOnNonGearLoot = rollOnNonGearLoot,
+		ignored = ignored,
+		noWeights = noWeights,
+	})
+end
+
+function TyGearPrintRollSanityDecision(link, result, info)
+	if not result then return end
+	local display = (info and info.link) or link
+	local reason = (info and info.reason) or "(no reason set)"
+	local code = result.decisionReason or result.reason
+	if code == "ignored" then
+		TyGearPrint("TyGear: "..display.." is ignored, so not rolling.", 1)
+	elseif code == "mount" then
+		TyGearPrint("TyGear: "..display.." is a mount, so not rolling.", 1)
+	elseif code == "pattern" then
+		TyGearPrint("TyGear: "..display.." is a crafting pattern, so not rolling.", 1)
+	elseif code == "class_cannot_use" then
+		if result.rollType == TyGearRollTypeGreed then
+			TyGearPrint("TyGear: "..display.." "..(reason or "can't be used by this class")..", so rolling "..RED_FONT_COLOR_CODE.."GREED"..FONT_COLOR_CODE_CLOSE..".", 1)
+		else
+			TyGearPrint("TyGear: "..display.." "..(reason or "can't be used by this class")..", so leaving the roll for you.", 1)
+		end
+	elseif code == "profession" then
+		TyGearPrint("TyGear: "..display.." increases a profession skill, so not rolling.", 1)
+	elseif code == "protected_slots" then
+		TyGearPrint("TyGear: "..display.." only fits ignored slots, so not rolling.", 1)
+	elseif code == "non_gear" then
+		TyGearPrint("TyGear: "..display.." is not gear and \"Roll greed on non-gear loot\" is disabled, so not rolling.", 3)
+	elseif code == "always_need" then
+		TyGearPrint("TyGear: "..display.." is not an upgrade. Rolling is set to Always Need, so the roll is "..GREEN_FONT_COLOR_CODE.."NEED"..FONT_COLOR_CODE_CLOSE..".", 1)
+	elseif code == "already_own" then
+		local owned = GetItemCount and info and info.id and GetItemCount(info.id, true) or 0
+		TyGearPrint("TyGear: "..display.." is an upgrade usable within 5 levels, but you already have "..tostring(owned).." cop"..(owned == 1 and "y" or "ies")..", so rolling "..RED_FONT_COLOR_CODE.."GREED"..FONT_COLOR_CODE_CLOSE..".", 3)
+	elseif code == "leave_non_upgrade" then
+		TyGearPrint("TyGear: "..display.." is not an upgrade. Rolling is set to Need if upgrade, so leaving the roll for you.", 1)
+	elseif code == "cannot_need" then
+		TyGearPrint("TyGear: Would roll NEED, but NEED is not an option for "..display..".", 1)
+	end
+end
+
 function TyGearDecideRoll(link, lootRollID)
 	if not TyGearCurrentWeighting then TyGearSetStatWeights() end
-	if TyGearCurrentWeighting then
-		local rollDecision = nil
-		local waitForOffspec = nil
-		local canNeed = 1
-		if lootRollID then
-			canNeed = select(6, TyGearGetLootRollItemInfoSafe and TyGearGetLootRollItemInfoSafe(lootRollID) or GetLootRollItemInfo(lootRollID)) or 1
-		end
-		local lootRollItemID = GetItemInfoInstant(link)
-		local rollItemInfo = TyGearReadItemInfo(nil, nil, nil, nil, link)
-		local reason = rollItemInfo.reason or "(no reason set)"
-		local rollItemID = lootRollItemID or (rollItemInfo and rollItemInfo.id)
-		local onNeedList = TyGearIsOnNeedList(rollItemID)
-		--need list wins when an item is on both lists
-		local onGreedList = (not onNeedList) and TyGearIsOnGreedList(rollItemID)
-		-- True ignore-list items never roll. Keep-list items may still NEED when they fill an empty slot.
-		if TyGearIsItemIgnored(rollItemInfo) then
-			TyGearPrint("TyGear: "..(rollItemInfo.link or link).." is ignored, so not rolling.", 1)
-			return nil, rollItemInfo, reason
-		end
-		if rollItemInfo.isMount then
-			TyGearPrint("TyGear: "..(rollItemInfo.link or link).." is a mount, so not rolling.", 1)
-			return nil, rollItemInfo, reason
-		end
-		if rollItemInfo.isPattern then
-			TyGearPrint("TyGear: "..(rollItemInfo.link or link).." is a crafting pattern, so not rolling.", 1)
-			return nil, rollItemInfo, reason
-		end
-		-- Unusable because this class can never learn the weapon type: GREED (vendors/AH).
-		-- BoE rares/epics stay manual — do not auto-greed those. Need List can still force NEED.
-		-- Other unusable cases (level, untrained but learnable skill, armor) keep their own paths.
-		if rollItemInfo.classCannotUseWeapon and rollItemInfo.unusable and (not onNeedList) then
-			local boeBlueOrEpic = rollItemInfo.boe and (rollItemInfo.rarity == 3 or rollItemInfo.rarity == 4)
-			if boeBlueOrEpic then
-				TyGearPrint("TyGear: "..(rollItemInfo.link or link).." "..(reason or "can't be used by this class")..", so leaving the roll for you.", 1)
-				return nil, rollItemInfo, reason
-			end
-			TyGearPrint("TyGear: "..(rollItemInfo.link or link).." "..(reason or "can't be used by this class")..", so rolling "..RED_FONT_COLOR_CODE.."GREED"..FONT_COLOR_CODE_CLOSE..".", 1)
-			return 2, rollItemInfo, reason
-		end
-		-- Cartilage Shapers and similar pieces (Skinning +4, Mining, Herbalism, …) stay a manual roll.
-		-- Need and greed lists still win, the same as any other item the player listed.
-		if rollItemInfo.professionSkillBonus and (not onNeedList) and (not onGreedList) then
-			TyGearPrint("TyGear: "..(rollItemInfo.link or link).." increases a profession skill, so not rolling.", 1)
-			return nil, rollItemInfo, reason
-		end
-		local wouldNeed = onNeedList or ((not onGreedList) and TyGearConsiderAllItems(lootRollItemID, rollItemInfo, true))
-		-- Always Need skips the upgrade test for green gear / BoE menus, but not an explicit greed-list item.
-		local alwaysNeedByMode = (not onNeedList) and (not onGreedList) and TyGearShouldAlwaysNeedByRollMode(rollItemInfo)
-		if (not onNeedList) and (not onGreedList) and TyGearAllValidGearSlotsProtected(rollItemInfo) then
-			TyGearPrint("TyGear: "..(rollItemInfo.link or link).." only fits ignored slots, so not rolling.", 1)
-			return nil, rollItemInfo, reason
-		end
-		if (TyGearDB.RollOnNonGearLoot == false)
-		and (not rollItemInfo.isGear)
-		and (not onNeedList)
-		and (not onGreedList) then
-			TyGearPrint("TyGear: "..rollItemInfo.link.." is not gear and \"Roll greed on non-gear loot\" is disabled, so not rolling.", 3)
-			--local rollDecision is nil, so no roll
-		elseif onGreedList then
-			rollDecision = 2 --greed; explicit greed-list items always greed
-		elseif (wouldNeed or alwaysNeedByMode) and canNeed then
-			if onNeedList then
-				rollDecision = 1 --need; explicit need-list items always need when possible
-			elseif alwaysNeedByMode and (not wouldNeed) then
-				rollDecision = 1 --need; menu is Always Need, even when it is not an upgrade
-				TyGearPrint("TyGear: "..(rollItemInfo.link or link).." is not an upgrade. Rolling is set to Always Need, so the roll is "..GREEN_FONT_COLOR_CODE.."NEED"..FONT_COLOR_CODE_CLOSE..".", 1)
-			elseif rollItemInfo.Within5levels or rollItemInfo.rollDespiteMissingWeaponSkill or (not rollItemInfo.unusable) then
-				local maxNumberOfCopiesAllowedToNeed = rollItemInfo.unique and 1
-					or rollItemInfo.numEquippable
-					or #rollItemInfo.validGearSlots
-				local numberOfCopiesOwned = GetItemCount(rollItemInfo.id, true)
-				if numberOfCopiesOwned >= maxNumberOfCopiesAllowedToNeed then
-					TyGearPrint("TyGear: "..rollItemInfo.link.." is an upgrade usable within 5 levels, but you already have "..tostring(numberOfCopiesOwned).." cop"..(numberOfCopiesOwned == 1 and "y" or "ies")..", so rolling "..RED_FONT_COLOR_CODE.."GREED"..FONT_COLOR_CODE_CLOSE..".",3)
-					rollDecision = 2 --greed
-				else
-					rollDecision = 1 --need
-				end
-			else
-				rollDecision = 1 --need
-			end
-		else
-			-- Main spec would greed. Optionally wait and NEED for secondary if bags lack a better piece.
-			if (not wouldNeed) and canNeed and rollItemInfo.isGear
-			and TyGearWouldAutoRollNeedForItem(rollItemInfo)
-			and TyGearIsSecondarySpecActive()
-			and TyGearIsSecondaryBagUpgrade(rollItemInfo) then
-				waitForOffspec = true
-			elseif (not wouldNeed) and (not alwaysNeedByMode) and TyGearShouldLeaveNonUpgradeByRollMode(rollItemInfo) then
-				-- BoE Need if upgrade: not an upgrade, so do not greed or pass automatically.
-				TyGearPrint("TyGear: "..(rollItemInfo.link or link).." is not an upgrade. Rolling is set to Need if upgrade, so leaving the roll for you.", 1)
-			else
-				rollDecision = 2 --greed
-				if ((wouldNeed or alwaysNeedByMode) and not canNeed) then
-					TyGearPrint("TyGear: Would roll NEED, but NEED is not an option for "..rollItemInfo.link..".", 1)
-				end
-			end
-		end
-		return rollDecision, rollItemInfo, reason, waitForOffspec
-	else
+	if not TyGearCurrentWeighting then
 		local localizedClass, class, spec = TyGearGetClassAndSpec()
 		TyGearPrint("TyGear: No weighting set for "..RAID_CLASS_COLORS[class]:WrapTextInColorCode(spec.." "..localizedClass)..".", 0)
+		return
 	end
+	local canNeed = 1
+	if lootRollID then
+		canNeed = select(6, TyGearGetLootRollItemInfoSafe and TyGearGetLootRollItemInfoSafe(lootRollID) or GetLootRollItemInfo(lootRollID)) or 1
+	end
+	local rollItemInfo = TyGearReadItemInfo(nil, nil, nil, nil, link)
+	local reason = rollItemInfo.reason or "(no reason set)"
+	local result = TyGearPreviewRollDecision(rollItemInfo, {
+		canNeed = canNeed and true or false,
+	})
+	TyGearPrintRollSanityDecision(link, result, rollItemInfo)
+	return result.rollType, rollItemInfo, reason, result.waitForOffspec
 end
 
 -- Chat only. The tooltip already draws the whole reason in red, and a |r in that
@@ -19016,7 +19603,12 @@ function TyGearMain()
 						local forceGreedFromList = (curAction.rollType == 2) and curAction.info and TyGearIsOnGreedList(curAction.info.id) and (not TyGearIsOnNeedList(curAction.info.id))
 						local mayAutoNeed = (TyGearDB.NeverAutoNeed ~= true) or forceNeedFromList
 						local autoRollEnabled = TyGearAutoRollEnabledForItem(curAction.info)
-						local willRoll = (mayAutoNeed or (curAction.rollType ~= 1)) and (autoRollEnabled or forceNeedFromList or forceGreedFromList)
+						local willRoll = TyGearRollSanityWillAutoRoll(curAction.rollType, {
+							onNeedList = forceNeedFromList,
+							onGreedList = forceGreedFromList,
+							neverAutoNeed = TyGearDB.NeverAutoNeed == true,
+							autoRollEnabled = autoRollEnabled,
+						})
 						local verbosity = TyGearDB and TyGearDB.AllowedVerbosity or 0
 						if verbosity >= 1 then
 							local offspecNote = curAction.offspec and (" ("..L["offspec"]..")") or ""
