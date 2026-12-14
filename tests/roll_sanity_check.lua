@@ -39,7 +39,7 @@ end
 eq(env.TyGearRollTypeNeed, 1, "NEED is roll type 1")
 eq(env.TyGearRollTypeGreed, 2, "GREED is roll type 2")
 eq(env.TyGearRollSanityDrawCount, 10, "each section draws 10 samples")
-eq(#env.TyGearRollSanityPools.trash > 0, true, "trash pool is populated")
+eq(env.TyGearRollSanityPools.trash == nil, true, "trash pool is removed")
 eq(#env.TyGearRollSanityPools.dungeon > 0, true, "dungeon pool is populated")
 eq(#env.TyGearRollSanityPools.raid > 0, true, "raid pool is populated")
 

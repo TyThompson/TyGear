@@ -9200,10 +9200,9 @@ end
 
 -- Roll Sanity Check: sample drops and what TyGear would roll, from current settings.
 function TyGearBuildRollSanityCheckPage(listMenu)
-	local help = L["Sample drops from trash, dungeon bosses, and raid bosses, and what TyGear would roll on each one with your current settings. Outcomes follow the Loot rolling options, Need List, Greed List, Ignored List, and soul-bind rarity gates. Upgrade checks use the gear you are wearing now."]
+	local help = L["Sample drops from dungeon bosses and raid bosses, and what TyGear would roll on each one with your current settings. Outcomes follow the Loot rolling options, Need List, Greed List, Ignored List, and soul-bind rarity gates. Upgrade checks use the gear you are wearing now."]
 	local rowHeight = 40
 	local sections = {
-		{ key = "trash", title = L["Trash"], pool = "trash" },
 		{ key = "dungeon", title = L["Dungeon Bosses"], pool = "dungeon" },
 		{ key = "raid", title = L["Raid Bosses"], pool = "raid" },
 	}
@@ -12743,29 +12742,8 @@ TyGearRollTypeNeed = 1
 TyGearRollTypeGreed = 2
 TyGearRollSanityDrawCount = 10
 
--- Vanilla/Forever items only, grouped the way a dungeon crawl sees them. Not GogoLoot's lists.
+-- Vanilla/Forever items only, grouped by boss kill type. Not GogoLoot's lists.
 TyGearRollSanityPools = {
-	trash = {
-		2589, --Linen Cloth
-		2592, --Wool Cloth
-		4304, --Thick Leather
-		2455, --Minor Mana Potion
-		1179, --Ice Cold Milk
-		2070, --Darnassian Bleu
-		1419, --Worn Leather Gloves
-		1201, --Dull Heater Shield
-		2632, --Curved Dagger
-		3645, --Seer's Gloves
-		2970, --Spellbinder Pants
-		2982, --Seer's Pants
-		4314, --Double-stitched Woolen Shoulders
-		4315, --Reinforced Woolen Shoulders
-		5766, --Lesser Wizard's Robe
-		5267, --Scarlet Kris
-		13019, --Harpyclaw Short Bow
-		4352, --Pattern: Boots of the Enchanter
-		7005, --Skinning Knife
-	},
 	dungeon = {
 		2169, --Buzzer Blade
 		1937, --Buzz Saw
