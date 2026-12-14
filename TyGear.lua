@@ -19395,6 +19395,104 @@ function TyGearGetTooltipScoreThisLabel(viewingEquippedItem, shouldShowCompariso
 	return " (this)"
 end
 
+-- Forever Leveling BiS weight system: one "Spec: value +x%" line instead of equipped/this pairs.
+function TyGearUsesSpecPercentTooltipFormat()
+	return TyGearGetStatWeightSystem() == TyGearStatWeightSystemForeverLevelingBIS
+end
+
+-- Rings and trinkets (two equal non-weapon slots). Not 1H dual-wield.
+function TyGearIsRingOrTrinketTooltipItem(info)
+	if not info or info.is1hWeaponOrOffHand or info.is2hWeapon then
+		return false
+	end
+	local n = info.numValidGearSlots or 0
+	if n < 2 or not info.validGearSlots then
+		return false
+	end
+	local slot = info.validGearSlots[1]
+	return slot == INVSLOT_FINGER1 or slot == INVSLOT_FINGER2
+		or slot == INVSLOT_TRINKET1 or slot == INVSLOT_TRINKET2
+end
+
+-- Worse (lower score) of the two equipped ring/trinket pieces; empty counts as 0.
+function TyGearGetWorseEquippedDualSlotScore(info)
+	local worst
+	for i = 1, (info and info.numValidGearSlots) or 0 do
+		local slot = info.validGearSlots[i]
+		local equippedHere = TyGearEquippedItems and TyGearEquippedItems[slot]
+		local score = 0
+		if equippedHere and equippedHere.info and not equippedHere.info.empty then
+			score = equippedHere.score or 0
+		end
+		if worst == nil or score < worst then
+			worst = score
+		end
+	end
+	return worst or 0
+end
+
+-- Comparison baseline for Spec: value +x% lines.
+-- Rings/trinkets: worse equipped piece. 1H and other slots: replacement target score
+-- (1H vs worn 2H uses that 2H score from TyGearGetTooltipScoreComparisonInfo).
+function TyGearGetSpecPercentTooltipCompareAgainst(info, lowestScoringEquippedItemScore)
+	if TyGearIsRingOrTrinketTooltipItem(info) then
+		return TyGearGetWorseEquippedDualSlotScore(info)
+	end
+	return lowestScoringEquippedItemScore or 0
+end
+
+-- Round percent like Forever Leveling BiS (nearest int; half away via ceil/floor).
+function TyGearRoundTooltipPercent(pct)
+	if pct < 0 then
+		return math.ceil(pct - 0.5)
+	end
+	return math.floor(pct + 0.5)
+end
+
+-- Right-hand text for Spec: value +x%. Delta uses green/red color codes when showDelta.
+-- Empty baseline (0) with a positive score omits the percent (fills an empty slot).
+function TyGearFormatSpecPercentTooltipValue(thisScore, compareAgainst, showDelta)
+	local valueText = tostring(thisScore or 0)
+	if not showDelta then
+		return valueText, nil
+	end
+	local this = thisScore or 0
+	local base = compareAgainst or 0
+	local delta = this - base
+	local green = GREEN_FONT_COLOR_CODE or "|cff00ff00"
+	local red = RED_FONT_COLOR_CODE or "|cffff0000"
+	local close = FONT_COLOR_CODE_CLOSE or "|r"
+	if base <= 0 then
+		if delta > 0 then
+			return valueText, green
+		elseif delta < 0 then
+			return valueText, red
+		end
+		return valueText, nil
+	end
+	local pct = TyGearRoundTooltipPercent(delta / base * 100)
+	local sign = (pct >= 0) and "+" or ""
+	local deltaText = sign..tostring(pct).."%"
+	if pct > 0 then
+		return valueText.." "..green..deltaText..close, green
+	elseif pct < 0 then
+		return valueText.." "..red..deltaText..close, red
+	end
+	return valueText.." "..deltaText, nil
+end
+
+-- Left label: colored evaluation spec name (TyGearSpecColors / class color).
+function TyGearGetSpecPercentTooltipSpecLabel()
+	local _, class, spec = TyGearGetClassAndSpec()
+	if not spec or spec == "" then
+		spec = "None"
+	end
+	if class and TyGearSpecColoredText then
+		return TyGearSpecColoredText(class, spec)
+	end
+	return spec
+end
+
 function TyGearTooltipHook(tooltip, tooltipData)
 	if (not TyGearDB.ScoreInTooltips) then return end
 	local tooltipName = tooltip:GetName()
@@ -19490,41 +19588,66 @@ function TyGearTooltipHook(tooltip, tooltipData)
 		local displayScore = usePairScore and scoreWithBestSet or score
 		local displayEquipped = usePairScore and equippedSetScore or lowestScoringEquippedItemScore
 		local scoreLinePrefix = TyGearGetTooltipScorePrefix()
-		if TyGearShouldShowEquippedTooltipScoreLine(equipped, shouldShowComparisonLine, shouldShowBestSet) then
-			local equippedLabel = "equipped"
-			if pairedAgainstTwoHand then
-				equippedLabel = "equipped (2h)"
-			elseif multiSlotNonWeapon then
-				equippedLabel = "equipped set"
+		if TyGearUsesSpecPercentTooltipFormat() then
+			-- One Spec: value +x% line. Rings/trinkets vs worse equipped; no equipped/this pairs.
+			-- Self-equipped: score only. Bag/loot: delta when a comparison line would have shown.
+			local showDelta = (not equipped) and (not isAComparisonTooltip)
+				and (shouldShowComparisonLine or multiSlotNonWeapon or pairedAgainstTwoHand)
+			local compareAgainst = TyGearGetSpecPercentTooltipCompareAgainst(info, lowestScoringEquippedItemScore)
+			compareAgainst = math.floor((compareAgainst or 0) * 1000) / 1000
+			local valueText = TyGearFormatSpecPercentTooltipValue(score, compareAgainst, showDelta)
+			if info.unusable == 1 then
+				valueText = (RED_FONT_COLOR_CODE or "").."(won't equip) "..(FONT_COLOR_CODE_CLOSE or "")..valueText
 			end
-			tooltip:AddDoubleLine(scoreLinePrefix.." score ("..equippedLabel.."):",
-			displayEquipped,
-			HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b,
-			HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b)
-		end
-		local thisLabel = TyGearGetTooltipScoreThisLabel(equipped, shouldShowComparisonLine, shouldShowBestSet, info.numValidGearSlots)
-		tooltip:AddDoubleLine(scoreLinePrefix.." score"..thisLabel..":",
-		(((info.unusable == 1) and (RED_FONT_COLOR_CODE.."(won't equip) "..FONT_COLOR_CODE_CLOSE) or "")..displayScore) or "nil",
-		HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b,
-		scoreColor.r, scoreColor.g, scoreColor.b)
-		if (TyGearDB.ReasonsInTooltips == true) and info.unusable then
-			tooltip:AddDoubleLine("TyGear: won't auto-equip",
-			info.reason,
-			RED_FONT_COLOR.r,RED_FONT_COLOR.g,RED_FONT_COLOR.b,
-			RED_FONT_COLOR.r,RED_FONT_COLOR.g,RED_FONT_COLOR.b)
-		end
-		if shouldShowBestSet then
-			local thisScore = math.floor(TyGearDetermineItemScore(info, scoreGearSlot) * 1000) / 1000
-			tooltip:AddDoubleLine(scoreLinePrefix.." score (this; "..info.link.."):",
-			tostring(thisScore or 0),
+			tooltip:AddDoubleLine(
+				TyGearGetSpecPercentTooltipSpecLabel()..":",
+				valueText,
+				HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b,
+				HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b
+			)
+			if (TyGearDB.ReasonsInTooltips == true) and info.unusable then
+				tooltip:AddDoubleLine("TyGear: won't auto-equip",
+				info.reason,
+				RED_FONT_COLOR.r,RED_FONT_COLOR.g,RED_FONT_COLOR.b,
+				RED_FONT_COLOR.r,RED_FONT_COLOR.g,RED_FONT_COLOR.b)
+			end
+		else
+			if TyGearShouldShowEquippedTooltipScoreLine(equipped, shouldShowComparisonLine, shouldShowBestSet) then
+				local equippedLabel = "equipped"
+				if pairedAgainstTwoHand then
+					equippedLabel = "equipped (2h)"
+				elseif multiSlotNonWeapon then
+					equippedLabel = "equipped set"
+				end
+				tooltip:AddDoubleLine(scoreLinePrefix.." score ("..equippedLabel.."):",
+				displayEquipped,
+				HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b,
+				HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b)
+			end
+			local thisLabel = TyGearGetTooltipScoreThisLabel(equipped, shouldShowComparisonLine, shouldShowBestSet, info.numValidGearSlots)
+			tooltip:AddDoubleLine(scoreLinePrefix.." score"..thisLabel..":",
+			(((info.unusable == 1) and (RED_FONT_COLOR_CODE.."(won't equip) "..FONT_COLOR_CODE_CLOSE) or "")..displayScore) or "nil",
 			HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b,
 			scoreColor.r, scoreColor.g, scoreColor.b)
-			for i=1,(#bestSet or 0) do
-				if bestSet[i] and bestSet[i].info then
-					tooltip:AddDoubleLine(scoreLinePrefix.." score (best "..((info.numValidGearSlots or 0) > 2 and "set item "..tostring(i) or "pairing").."; "..(bestSet[i].info.link or bestSet[i].info.name).."):",
-					tostring(math.floor((bestSet[i].score or 0) * 1000) / 1000),
-					HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b,
-					HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b)
+			if (TyGearDB.ReasonsInTooltips == true) and info.unusable then
+				tooltip:AddDoubleLine("TyGear: won't auto-equip",
+				info.reason,
+				RED_FONT_COLOR.r,RED_FONT_COLOR.g,RED_FONT_COLOR.b,
+				RED_FONT_COLOR.r,RED_FONT_COLOR.g,RED_FONT_COLOR.b)
+			end
+			if shouldShowBestSet then
+				local thisScore = math.floor(TyGearDetermineItemScore(info, scoreGearSlot) * 1000) / 1000
+				tooltip:AddDoubleLine(scoreLinePrefix.." score (this; "..info.link.."):",
+				tostring(thisScore or 0),
+				HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b,
+				scoreColor.r, scoreColor.g, scoreColor.b)
+				for i=1,(#bestSet or 0) do
+					if bestSet[i] and bestSet[i].info then
+						tooltip:AddDoubleLine(scoreLinePrefix.." score (best "..((info.numValidGearSlots or 0) > 2 and "set item "..tostring(i) or "pairing").."; "..(bestSet[i].info.link or bestSet[i].info.name).."):",
+						tostring(math.floor((bestSet[i].score or 0) * 1000) / 1000),
+						HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b,
+						HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b)
+					end
 				end
 			end
 		end
