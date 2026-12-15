@@ -1658,6 +1658,35 @@ function TyGearShouldAutoConfirmCrafted(rarity, db)
 	return db[option] == true
 end
 
+-- EQUIP_BIND_* candidate: unbound BoE with a maker line (same rules as the Crafted column).
+function TyGearIsUnboundCraftedBindCandidate(rarity, boe, madeBy)
+	if not boe then return false end
+	if type(madeBy) ~= "string" or madeBy == "" then return false end
+	return rarity == 2 or rarity == 3 or rarity == 4
+end
+
+-- Session tables mean TyGear already treated this item id as crafted BoE this login.
+function TyGearItemIDKnownAsCraftedSession(itemID)
+	itemID = TyGearCraftedGearItemID(itemID)
+	if not itemID then return false end
+	if TyGearCraftedGearEquipAllowed[itemID] then return true end
+	if TyGearCraftedGearLeftInBags[itemID] then return true end
+	if TyGearCraftedGearAnnounced[itemID] then return true end
+	return false
+end
+
+-- Pending equip bind confirm: crafted BoE uses the Crafted cell only, never BoE/BoP.
+-- Prompt "Equip" sets EquipAllowed and still confirms. Unchecked Crafted refuses even when BoE is on.
+function TyGearShouldAutoConfirmEquipBind(rarity, boe, bop, isUnboundCrafted, itemID, db)
+	if TyGearCraftedGearEquipIsAllowed(itemID) then
+		return true
+	end
+	if isUnboundCrafted then
+		return TyGearShouldAutoConfirmCrafted(rarity, db)
+	end
+	return TyGearShouldAutoConfirmBinding(rarity, boe, bop, db)
+end
+
 function TyGearCraftedGearWasLeftInBags(info)
 	local itemID = TyGearCraftedGearItemID(info)
 	return itemID and TyGearCraftedGearLeftInBags[itemID] and true or false
@@ -2014,6 +2043,31 @@ function TyGearBindFlagsFromLink(link)
 	end
 	if TyGearTooltip.Hide then TyGearTooltip:Hide() end
 	return boe, bop
+end
+
+-- Maker line lives on the bag/cursor instance, not a generic hyperlink. Scan every line.
+function TyGearMadeByFromItemLocation(location)
+	if not location or not TyGearTooltip or not TyGearTooltip.SetBagItem then return nil end
+	if not location.GetBagAndSlot then return nil end
+	local ok, bag, slot = pcall(function()
+		return location:GetBagAndSlot()
+	end)
+	if not ok or type(bag) ~= "number" or type(slot) ~= "number" then return nil end
+	TyGearTooltip:SetOwner(UIParent, "ANCHOR_NONE")
+	TyGearTooltip:ClearLines()
+	TyGearTooltip:SetBagItem(bag, slot)
+	local madeBy
+	local numLines = TyGearTooltip.NumLines and TyGearTooltip:NumLines() or 0
+	for i = 1, numLines do
+		local fontString = _G["TyGearTooltipTextLeft"..i]
+		local text = fontString and fontString.GetText and fontString:GetText()
+		if type(text) == "string" then
+			madeBy = TyGearMadeByNameFromText(text)
+			if madeBy then break end
+		end
+	end
+	if TyGearTooltip.Hide then TyGearTooltip:Hide() end
+	return madeBy
 end
 
 -- Talent tab info. WotLK-style returns id, name, description, icon, pointsSpent.
@@ -12422,9 +12476,12 @@ TyGearFrame:SetScript("OnEvent", function (this, event, arg1, arg2, arg3, arg4, 
 		local link = cursorItem.GetItemLink and cursorItem:GetItemLink()
 		local boe, bop = TyGearBindFlagsFromLink(link)
 		local cursorItemID = (type(link) == "string") and tonumber(string.match(link, "item:(%d+)")) or nil
-		if TyGearShouldAutoConfirmBinding(rarity, boe, bop)
-		or TyGearShouldAutoConfirmCrafted(rarity)
-		or TyGearCraftedGearEquipIsAllowed(cursorItemID) then
+		-- Crafted BoE must not fall through to the BoE cell. Maker line (or this-login
+		-- crafted session state) selects the Crafted column; prompt Equip still allows.
+		local madeBy = TyGearMadeByFromItemLocation and TyGearMadeByFromItemLocation(cursorLocation)
+		local isCrafted = TyGearIsUnboundCraftedBindCandidate(rarity, boe, madeBy)
+			or TyGearItemIDKnownAsCraftedSession(cursorItemID)
+		if TyGearShouldAutoConfirmEquipBind(rarity, boe, bop, isCrafted, cursorItemID) then
 			EquipPendingItem(arg1)
 		else
 			-- Soul-binding cell is off for this bind type. Skip the blocked piece in any
