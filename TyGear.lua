@@ -1688,8 +1688,10 @@ function TyGearCraftedGearEquipIsAllowed(info)
 end
 
 -- Ask only when the crafted cell is unchecked and this item id was not left in bags.
+-- Below the item's required level: no equip prompt (auto-equip waits for UnitLevel).
 function TyGearShouldPromptForCraftedGear(info, db)
 	if not TyGearItemIsUnboundCraftedGear(info) then return false end
+	if info.belowRequiredLevel or info.rollDespiteLevelRequirement then return false end
 	if TyGearCraftedGearWasLeftInBags(info) then return false end
 	if TyGearCraftedGearEquipIsAllowed(info) then return false end
 	if TyGearShouldAutoConfirmCrafted(info.rarity, db) then return false end
@@ -1700,8 +1702,10 @@ end
 -- (no bind-grid cell). Empty slots never equip. Already-soulbound untradeable rares and
 -- epics equip even when their cell is unchecked.
 -- Unbound crafted bind-on-equip gear uses the Crafted column instead of Bind on Equip.
+-- Below the item's required level never auto-equips (loot rolls still allowed).
 function TyGearShouldAutoEquipItem(info, db)
 	if not info or info.empty then return false end
+	if info.belowRequiredLevel or info.rollDespiteLevelRequirement then return false end
 	local rarity = info.rarity
 	if rarity == nil then return false end
 	if rarity <= 1 then return true end
@@ -1761,6 +1765,13 @@ function TyGearSelectAutoEquipBatchPieces(pieces, db)
 end
 
 function TyGearDescribeAutoEquipDecision(info, isLocked, lockedSlot, db)
+	if info and (info.belowRequiredLevel or info.rollDespiteLevelRequirement) then
+		local minLevel = info.itemMinLevel or info.requiredLevel
+		if minLevel then
+			return "Waiting until level "..tostring(minLevel).." to equip."
+		end
+		return "Waiting until you meet the item's level requirement to equip."
+	end
 	local asking = TyGearShouldPromptForCraftedGear(info, db)
 	if isLocked and (asking or TyGearShouldAutoEquipItem(info, db)) then
 		return "Would equip, but slot "..tostring(lockedSlot or "nil").." is locked."
@@ -4923,6 +4934,48 @@ function TyGearLineIsLevelRequirement(lowerText)
 	if not prefix or prefix == "" then return false end
 	if string.find(lowerText, prefix, 1, true) ~= 1 then return false end
 	return string.match(string.sub(lowerText, #prefix + 1), "^%s*%d+") ~= nil
+end
+
+-- Required character level digit from a lowered level-requirement line, or nil.
+function TyGearLevelRequirementFromLine(lowerText)
+	if not TyGearLineIsLevelRequirement(lowerText) then return nil end
+	local n = tonumber(string.match(lowerText, "(%d+)"))
+	if not n or n <= 0 then return nil end
+	return n
+end
+
+-- GetItemInfo's 5th return is itemMinLevel (required character level). Nil when unknown.
+function TyGearGetItemMinLevel(itemID, link)
+	if not GetItemInfo then return nil end
+	local minLevel = select(5, GetItemInfo(link or itemID))
+	minLevel = tonumber(minLevel)
+	if not minLevel or minLevel <= 0 then return nil end
+	return minLevel
+end
+
+-- Equip gate only: below itemMinLevel / requiredLevel marks unusable with a clear reason
+-- and rollDespiteLevelRequirement so loot rolls still consider the item. Does not use
+-- generic "found red text" — level-requirement tooltip lines stay ignored for that path.
+function TyGearApplyBelowRequiredLevelEquipGate(info)
+	if not info or info.unusable then return info end
+	local minLevel = tonumber(info.itemMinLevel) or tonumber(info.requiredLevel)
+	if not minLevel or minLevel <= 0 then
+		minLevel = TyGearGetItemMinLevel(info.id, info.link)
+	end
+	minLevel = tonumber(minLevel)
+	if not minLevel or minLevel <= 0 then return info end
+	info.itemMinLevel = minLevel
+	local playerLevel = UnitLevel and UnitLevel("player")
+	playerLevel = tonumber(playerLevel)
+	if not playerLevel or playerLevel >= minLevel then return info end
+	info.belowRequiredLevel = 1
+	if minLevel - playerLevel <= 5 then
+		info.Within5levels = 1
+	end
+	info.rollDespiteLevelRequirement = 1
+	info.unusable = 1
+	info.reason = "(requires level "..tostring(minLevel)..")"
+	return info
 end
 
 --true when this lowered tooltip line is an untrained weapon skill the class can still learn.
@@ -12879,7 +12932,7 @@ function TyGearExplainRollDecision(facts)
 		if alwaysNeedByMode and (not wouldNeed) then
 			return TyGearRollSanityResult(TyGearRollTypeNeed, "always_need", facts)
 		end
-		if info.Within5levels or info.rollDespiteMissingWeaponSkill or (not info.unusable) then
+		if info.Within5levels or info.rollDespiteMissingWeaponSkill or info.rollDespiteLevelRequirement or (not info.unusable) then
 			local maxCopies = TyGearRollSanityMaxCopies(info)
 			local owned = tonumber(facts.copiesOwned) or 0
 			if owned >= maxCopies then
@@ -13267,6 +13320,8 @@ function TyGearHandleLootRollCallback(link, lootRollID)
 			TyGearPrint("TyGear: Error: Could not read item info for "..(link and link or "the rollable loot")..".", 0)
 		elseif rollItemInfo.classCannotUseWeapon then
 			-- DecideRoll already reported GREED (or NEED from the Need List).
+		elseif rollItemInfo.rollDespiteLevelRequirement and rollDecision then
+			TyGearPrint("TyGear: "..link.." requires a higher level, so rolling but not equipping yet.", 1)
 		elseif rollItemInfo.rollDespiteMissingWeaponSkill and rollDecision then
 			TyGearPrint("TyGear: "..link.." needs a weapon skill this class can still learn, so rolling but not equipping yet.", 1)
 		elseif rollItemInfo.unusable then
@@ -16122,9 +16177,10 @@ function TyGearConsiderItem(info, bag, slot, rollOn)
 			return
 		end
 	end
-	-- Missing a learnable weapon skill still counts while deciding a loot roll.
-	-- Bag scans pass rollOn nil, so those weapons stay in bags until the skill is trained.
-	if (info.usable or (rollOn and (info.Within5levels or info.rollDespiteMissingWeaponSkill))) then
+	-- Missing a learnable weapon skill, or below the item's required level, still counts
+	-- while deciding a loot roll. Bag scans pass rollOn nil, so those stay in bags until
+	-- the skill is trained or the player reaches the required level.
+	if (info.usable or (rollOn and (info.Within5levels or info.rollDespiteMissingWeaponSkill or info.rollDespiteLevelRequirement))) then
 		if info.isGear and info.validGearSlots then
 			local targetSlot, score, currentScore, currentBestInfo = TyGearPickBestTargetGearSlot(info, TyGearBestItems, true)
 			-- every slot this item can use is ignored / incompatible with the rest of the set
@@ -17608,14 +17664,18 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 			if (not isInItemSetSection) and ((g==0 or r/g>3) and (b==0 or r/b>3) and math.abs(b-g)<0.1 and r>0.5 and textLeftText) then --this is red text
 				local leftLower = strlower(textLeftText)
 				-- An untrained weapon skill the class can still learn is not a hard reject.
-				-- Level-requirement red text is ignored for auto-equip / found-red-text gates.
-				-- Other red text (class, reputation, skill) still makes the item unusable.
+				-- Level-requirement red text is not generic found-red-text; equip is gated later
+				-- via item min level / requiredLevel vs UnitLevel. Other red text still blocks.
 				if TyGearLineIsLearnableWeaponSkillRequirement(info, leftLower) then
 					info.missingWeaponSkill = 1
 				elseif TyGearLineIsLevelRequirement(leftLower) then
-					-- Near-level gear still flags Within5levels for roll/upgrade helpers.
-					if (not info.unusable) and value - UnitLevel("player") <= 5 then
-						info.Within5levels = 1
+					local req = tonumber(value) or TyGearLevelRequirementFromLine(leftLower)
+					if req and req > 0 then
+						info.requiredLevel = req
+						-- Near-level gear still flags Within5levels for roll/upgrade helpers.
+						if (not info.unusable) and req - UnitLevel("player") <= 5 then
+							info.Within5levels = 1
+						end
 					end
 				else
 					--if Within5levels was already set but we found another red text, clear it, because we really can't use this
@@ -17639,7 +17699,12 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 					local rightLower = strlower(textRightText)
 					if TyGearLineIsLearnableWeaponSkillRequirement(info, rightLower) then
 						info.missingWeaponSkill = 1
-					elseif not TyGearLineIsLevelRequirement(rightLower) then
+					elseif TyGearLineIsLevelRequirement(rightLower) then
+						local req = TyGearLevelRequirementFromLine(rightLower)
+						if req and req > 0 then
+							info.requiredLevel = req
+						end
+					else
 						info.reason = "(found red text: \""..textRightText.."\")"
 						info.unusable = 1
 					end
@@ -17788,6 +17853,9 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 		info.unusable = 1
 		info.reason = "(weapon skill not learned yet)"
 	end
+
+	-- Below required level: same pattern — roll/score OK, auto-equip waits for UnitLevel.
+	TyGearApplyBelowRequiredLevelEquipGate(info)
 
 	info.equipped = not not inventoryID
 

@@ -1,4 +1,5 @@
--- Level-requirement red text must not gate auto-equip / found-red-text.
+-- Level-requirement red text must not set generic found-red-text / unusable.
+-- Equip is gated separately via item min level vs UnitLevel (see level_equip_gate.lua).
 -- Class and other requirement lines still count as blocking red text.
 -- Run with: lua5.1 tests/level_requirement_red_text.lua
 local sourcePath = arg[0] and arg[0]:match("^(.*)tests/") or "./"
@@ -94,8 +95,8 @@ eq(env.TyGearLineIsLevelRequirement("requires level 60"), true, "English fallbac
 -- Red-text gate must branch on TyGearLineIsLevelRequirement before marking unusable.
 assert(source:find("elseif TyGearLineIsLevelRequirement%(leftLower%) then", 1, false),
 	"left red-text gate must skip level requirements")
-assert(source:find("elseif not TyGearLineIsLevelRequirement%(rightLower%) then", 1, false),
-	"right red-text gate must skip level requirements")
+assert(source:find("elseif TyGearLineIsLevelRequirement%(rightLower%) then", 1, false),
+	"right red-text gate must skip level requirements (record requiredLevel, not found-red-text)")
 assert(not source:find('if %(not info%.unusable and strfind%(text, "requires level"', 1, false),
 	"old inline requires-level unusable branch must be gone")
 

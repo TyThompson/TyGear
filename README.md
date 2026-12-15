@@ -25,6 +25,7 @@ Install as `Interface/AddOns/TyGear`. Disable AutoGear while using TyGear — bo
 - Items you always want to **GREED** (for example a BoE you want for the auction house instead of needing) go on the **Greed List** tab. The Need List wins if an item is on both.
 - **Roll Sanity Check** (WoW Forever Settings tab, or `/tg sanity`) shows sample dungeon-boss and raid-boss drops and what TyGear would roll on each one with your current settings. **Pick New Drops** redraws the samples; opening the tab again re-scores the same items against the gear you are wearing now.
 - Weapons that are unusable because your class can never learn them are greeded, except BoE rares and BoE epics which stay a manual roll (Need List can still force NEED). Weapons the class can learn but you have not trained yet are still rolled on — need when they are an upgrade — and show a score with "(won't equip)" until the skill is learned. They are not equipped until then.
+- Gear above your level is still rolled on when it is an upgrade, but auto-equip and equip prompts wait until you meet the item's required level.
 - Mounts and crafting patterns are never rolled on automatically.
 - **Roll greed on non-gear loot** is off by default. If you turn it on, TyGear greeds non-gear loot (including crafting reagents). Need-list and greed-list items still roll even when that option is off.
 
