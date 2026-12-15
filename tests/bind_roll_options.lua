@@ -368,6 +368,28 @@ eq(env.TyGearShouldPromptForCraftedGear(craftedGreen, craftedOff), false, "a con
 env.TyGearClearCraftedGearEquipAllow(craftedGreen)
 eq(env.TyGearShouldAutoEquipItem(craftedGreen, craftedOff), false, "clearing the confirm returns to asking")
 
+-- EQUIP_BIND_* must not OR the BoE cell with Crafted. Unchecked Crafted refuses even when BoE is on.
+resetCraftedSession()
+eq(env.TyGearIsUnboundCraftedBindCandidate(2, true, "First Last"), true, "BoE green with a maker is a crafted bind candidate")
+eq(env.TyGearIsUnboundCraftedBindCandidate(2, true, nil), false, "BoE without a maker is not crafted for bind")
+eq(env.TyGearShouldAutoConfirmEquipBind(2, true, false, true, 4242, craftedOff), false, "unchecked Crafted refuses bind even when BoE greens is on")
+eq(env.TyGearShouldAutoConfirmEquipBind(2, true, false, false, 4242, craftedOff), true, "non-crafted BoE green still follows the BoE cell")
+eq(env.TyGearShouldAutoConfirmEquipBind(2, true, false, true, 4242, {
+	AutoConfirmBindingBoEGreens = false,
+	AutoConfirmBindingCraftedGreens = true,
+}), true, "checked Crafted confirms bind even when BoE is off")
+eq(env.TyGearShouldAutoConfirmEquipBind(2, true, false, false, 4242, {
+	AutoConfirmBindingBoEGreens = false,
+	AutoConfirmBindingCraftedGreens = true,
+}), false, "Crafted on does not confirm non-crafted BoE when BoE is off")
+env.TyGearAllowCraftedGearEquip(4242)
+eq(env.TyGearShouldAutoConfirmEquipBind(2, true, false, true, 4242, craftedOff), true, "prompt Equip still confirms bind with Crafted off")
+eq(env.TyGearItemIDKnownAsCraftedSession(4242), true, "allowed item id is known as crafted this login")
+resetCraftedSession()
+env.TyGearCraftedGearAnnounced[4242] = true
+eq(env.TyGearItemIDKnownAsCraftedSession(4242), true, "announced item id is known as crafted this login")
+eq(env.TyGearShouldAutoConfirmEquipBind(2, true, false, true, 4242, craftedOff), false, "announced crafted still refuses bind when Crafted is off")
+
 local noted = { rarity = 4, boe = 1 }
 env.TyGearNoteMadeByLine(noted, "<Made by First Last>")
 eq(noted.madeBy, "First Last", "tooltip maker line is stored")
