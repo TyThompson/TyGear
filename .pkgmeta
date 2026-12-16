@@ -7,3 +7,9 @@ ignore:
   - .pkgmeta
   - .gitignore
   - _definitions.lua
+  - .gazette
+  - CHANGELOG.md
+plain-copy:
+  - GazetteProvider.lua
+optional-dependencies:
+  - addon-gazette
