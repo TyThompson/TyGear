@@ -12,6 +12,10 @@ list stays within Addon Gazette API limits.
 
 ## [Unreleased]
 
+### Fixed
+
+- Trigger the upgrade scan after out-of-combat loot via hardened CHAT_MSG_LOOT classification, LOOT_CLOSED backup, and combat-end deferred flush.
+
 ## [3-0-15-release] - 2026-12-16
 
 headline: Gazette register folder name
