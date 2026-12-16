@@ -12,6 +12,13 @@ list stays within Addon Gazette API limits.
 
 ## [Unreleased]
 
+## [3-0-13-release] - 2026-12-16
+
+### Fixed
+
+- Fix GazetteProvider Forever TOC load; follow JustLevel checked-in Gazette pattern (#192 follow-up).
+
+
 ## [3-0-10-release] - 2026-12-16
 - Only run secondary bag scan when offspec decide path needs it. (#190)
 - Fix ignored loot calling ConsiderAllItems before resolve. (#189)

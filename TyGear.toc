@@ -7,20 +7,10 @@
 ## Version: @project-version@
 # Last commit time (POSIX seconds). The packager fills this in; settings shows the date.
 ## X-TyGear-Updated: @project-timestamp@
-## OptionalDeps: Pawn, ForeverLevelingBiS, AtlasLoot, AtlasLootClassic, Baganator, Bagnon, AddonGazette
-## X-AddonGazette: 1
-
-TaintLess.xml
-localization.core.lua
-localization.ru.lua
-localization.de.lua
-TyGearUnmeasurableGear.lua
-TyGearMythicSimWeights.lua
-TyGear.lua
-GazetteProvider.lua
 ## SavedVariables: TyGearDB
 ## SavedVariablesPerCharacter: TyGearDB, TyGearCharDB
-
+## OptionalDeps: Pawn, ForeverLevelingBiS, AtlasLoot, AtlasLootClassic, Baganator, Bagnon
+## X-AddonGazette: 1
 ## X-Curse-Project-ID: 1799929
 # AutoGear's CurseForge 39179 / WoWInterface 26415 are intentionally not used.
 # Optional later:
@@ -31,3 +21,13 @@ GazetteProvider.lua
 ## X-Original-Addon: AutoGear
 ## X-Original-Author: Synthetikaryote, BujuArena
 ## X-Original-Website: https://github.com/BujuArena/AutoGear
+
+# Gazette first (JustLevel pattern): optional notes provider before the rest of the addon.
+GazetteProvider.lua
+TaintLess.xml
+localization.core.lua
+localization.ru.lua
+localization.de.lua
+TyGearUnmeasurableGear.lua
+TyGearMythicSimWeights.lua
+TyGear.lua
