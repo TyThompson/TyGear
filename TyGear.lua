@@ -12172,6 +12172,8 @@ optionsTabs.menu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 		pcall(TyGearFrame.RegisterEvent,TyGearFrame,"START_LOOT_ROLL")
 		pcall(TyGearFrame.RegisterEvent,TyGearFrame,"CONFIRM_LOOT_ROLL")
 		pcall(TyGearFrame.RegisterEvent,TyGearFrame,"CHAT_MSG_LOOT")
+		pcall(TyGearFrame.RegisterEvent,TyGearFrame,"LOOT_CLOSED")                  --CHAT_MSG_LOOT can fail or skip; bags are settled when loot closes
+		pcall(TyGearFrame.RegisterEvent,TyGearFrame,"PLAYER_REGEN_ENABLED")         --flush upgrade scans deferred while in combat
 		pcall(TyGearFrame.RegisterEvent,TyGearFrame,"EQUIP_BIND_CONFIRM")
 		pcall(TyGearFrame.RegisterEvent,TyGearFrame,"EQUIP_BIND_TRADEABLE_CONFIRM") --Fires when the player tries to equip a soulbound item that can still be traded to eligible players
 		pcall(TyGearFrame.RegisterEvent,TyGearFrame,"MERCHANT_SHOW")
@@ -12450,6 +12452,12 @@ TyGearFrame:SetScript("OnEvent", function (this, event, arg1, arg2, arg3, arg4, 
 		TyGearMarkBestItemsDirty()
 		TyGearQueueVendorJunkRefresh()
 		TyGearQueueUpgradeRefresh()
+	elseif event == "LOOT_CLOSED" then
+		-- Backup for loot that never yields a usable CHAT_MSG_LOOT (secret/tainted classify failures,
+		-- Forever loot UI quirks). Coalesces with any scan already requested from CHAT_MSG_LOOT.
+		TyGearRequestUpgradeScan()
+	elseif event == "PLAYER_REGEN_ENABLED" then
+		TyGearFlushPendingUpgradeScan()
 	elseif event == "MERCHANT_CLOSED" or event == "PLAYER_LEVEL_UP" then
 		if event == "MERCHANT_CLOSED" then
 			TyGearStopSellingGreys()
@@ -12464,7 +12472,7 @@ TyGearFrame:SetScript("OnEvent", function (this, event, arg1, arg2, arg3, arg4, 
 			TyGearMarkBestItemsDirty()
 		end
 		-- Scan after the merchant closes (not during selling, so bag slots stay stable) and after leveling up.
-		TyGearQueueScan()
+		TyGearRequestUpgradeScan()
 	elseif event == "UI_ERROR_MESSAGE" then
 		--in client versions before the original 7.0.3, the message is the only arg; in later mainline clients, and in classic clients since 1.13.2, a message type is the first arg
 		TyGearHandleSellingError((type(arg1) == "string") and arg1 or arg2)
@@ -12477,54 +12485,14 @@ TyGearFrame:SetScript("OnEvent", function (this, event, arg1, arg2, arg3, arg4, 
 		local message = arg1
 		-- Track greed/need/pass from others while waiting on an offspec NEED opportunity.
 		if TyGearHandleLootRollDecisionMessage then
-			TyGearHandleLootRollDecisionMessage(message)
+			pcall(TyGearHandleLootRollDecisionMessage, message)
 		end
-		--loot messages are secret values in dungeons, raids and encounters under the Midnight addon restrictions
-		--(Retail 12, WoW Forever); they can't be matched then, so just scan the bags for the new item
-		if issecretvalue and issecretvalue(message) then
-			TyGearMarkBestItemsDirty()
-			TyGearQueueScan()
-			return
-		end
-		local patterns = TyGearGetLootPatterns()
-		local link, quantity = message:match(patterns[1])
-		if not link then
-			link, quantity = message:match(patterns[2])
-			if not link then
-				link, quantity = message:match(patterns[3])
-				if not link then
-					link, quantity = message:match(patterns[4]), 1
-					if not link then
-						link, quantity = message:match(patterns[5]), 1
-						if not link then
-							link, quantity = message:match(patterns[6]), 1
-						end
-					end
-				end
-			end
-		end
-
-		local linkInvType
-		if link then
-			linkInvType = C_Item.GetItemInventoryTypeByID(link)
-			if linkInvType then
-				-- if it's not gear, return early to avoid scanning for upgrades
-				-- fishing gear stays worn: the scan may still run, and equip actions skip those slots
-				if (linkInvType == Enum.InventoryType.IndexNonEquipType) then
-					TyGearPrint("TyGear: Skipping scan because looted item "..link.." is not equippable gear.", 3)
-					TyGearQueueVendorJunkRefresh()
-					TyGearQueueUpgradeRefresh()
-					return
-				end
-			else
-				TyGearPrint("TyGear: No inventory type was found for looted item "..link.." from CHAT_MSG_LOOT event message \""..message.."\". Scanning anyway in case it was gear.", 3)
-			end
+		if TyGearLootChatShouldRequestUpgradeScan(message) then
+			TyGearRequestUpgradeScan()
 		else
-			TyGearPrint("TyGear: No item link was found in CHAT_MSG_LOOT event message \""..message.."\". Scanning anyway in case the looted item was gear.", 3)
+			TyGearQueueVendorJunkRefresh()
+			TyGearQueueUpgradeRefresh()
 		end
-
-		TyGearMarkBestItemsDirty()
-		TyGearQueueScan()
 	elseif (event == "EQUIP_BIND_CONFIRM") or
 	(event == "EQUIP_BIND_REFUNDABLE_CONFIRM") or
 	(event == "EQUIP_BIND_TRADEABLE_CONFIRM") then
@@ -20016,6 +19984,95 @@ function TyGearQueueScan()
 		TyGearQueueAction({ action = "scan", t = GetTime() + 0.5 })
 	end
 end
+
+-- tygear-loot-upgrade-scan:begin
+TyGearPendingUpgradeScan = nil
+
+function TyGearShouldDeferUpgradeScan()
+	if UnitAffectingCombat and UnitAffectingCombat("player") then
+		return true
+	end
+	if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then
+		return true
+	end
+	return false
+end
+
+-- Queue a bag upgrade scan now, or remember one until combat/death ends.
+function TyGearRequestUpgradeScan()
+	TyGearMarkBestItemsDirty()
+	if TyGearShouldDeferUpgradeScan() then
+		TyGearPendingUpgradeScan = true
+		return "deferred"
+	end
+	TyGearPendingUpgradeScan = nil
+	if TyGearQueueScan then TyGearQueueScan() end
+	return "queued"
+end
+
+function TyGearFlushPendingUpgradeScan()
+	if not TyGearPendingUpgradeScan then return end
+	if TyGearShouldDeferUpgradeScan() then return end
+	TyGearPendingUpgradeScan = nil
+	TyGearMarkBestItemsDirty()
+	if TyGearQueueScan then TyGearQueueScan() end
+	return true
+end
+
+local function TyGearMatchSelfLootLink(message)
+	if type(message) ~= "string" or message == "" then return end
+	if TyGearIsSecret and TyGearIsSecret(message) then return end
+	local patterns = TyGearGetLootPatterns and TyGearGetLootPatterns()
+	if type(patterns) ~= "table" then return end
+	for i = 1, #patterns do
+		local pattern = patterns[i]
+		if type(pattern) == "string" then
+			local ok, link = pcall(string.match, message, pattern)
+			if ok and link then
+				return link
+			end
+		end
+	end
+end
+
+local function TyGearLootLinkInventoryType(link)
+	if not link or (TyGearIsSecret and TyGearIsSecret(link)) then return end
+	if TyGearCallItemAPI and C_Item and C_Item.GetItemInventoryTypeByID then
+		return TyGearCallItemAPI(C_Item.GetItemInventoryTypeByID, link)
+	end
+	if C_Item and C_Item.GetItemInventoryTypeByID then
+		local ok, invType = pcall(C_Item.GetItemInventoryTypeByID, link)
+		if ok then return invType end
+	end
+end
+
+-- true → request an upgrade scan; false → known non-gear loot (junk/consumable refresh only).
+function TyGearLootChatShouldRequestUpgradeScan(message)
+	-- Secret loot chat cannot be classified; scan bags for whatever arrived.
+	if TyGearIsSecret and TyGearIsSecret(message) then
+		return true
+	end
+	if type(message) ~= "string" or message == "" then
+		-- Unknown payload (including non-string secret proxies without issecretvalue): scan to be safe.
+		return true
+	end
+	local link = TyGearMatchSelfLootLink(message)
+	if not link then
+		-- Unmatched self-loot / win / other loot chat: scan rather than miss an upgrade.
+		return true
+	end
+	local linkInvType = TyGearLootLinkInventoryType(link)
+	if linkInvType == nil then
+		-- Inventory type unavailable or call failed: scan anyway in case it was gear.
+		return true
+	end
+	local nonEquip = Enum and Enum.InventoryType and Enum.InventoryType.IndexNonEquipType
+	if nonEquip ~= nil and linkInvType == nonEquip then
+		return false
+	end
+	return true
+end
+-- tygear-loot-upgrade-scan:end
 
 function TyGearMain()
 	if (#TyGearActionQueue == 0) then
