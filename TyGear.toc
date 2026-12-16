@@ -8,6 +8,7 @@
 # Last commit time (POSIX seconds). The packager fills this in; settings shows the date.
 ## X-TyGear-Updated: @project-timestamp@
 ## OptionalDeps: Pawn, ForeverLevelingBiS, AtlasLoot, AtlasLootClassic, Baganator, Bagnon
+## X-AddonGazette: 1
 
 TaintLess.xml
 localization.core.lua
@@ -16,6 +17,7 @@ localization.de.lua
 TyGearUnmeasurableGear.lua
 TyGearMythicSimWeights.lua
 TyGear.lua
+GazetteProvider.lua
 ## SavedVariables: TyGearDB
 ## SavedVariablesPerCharacter: TyGearDB, TyGearCharDB
 

@@ -2,6 +2,12 @@ name: Package and Release
 
 # Packages and publishes on version tags. Secrets are optional until upload
 # targets are configured; without them the zip and GitHub Release still work.
+#
+# Addon Gazette (API v1.1):
+# 1) BigWigs -d -z writes the commit changelog without a ZIP
+# 2) Gazette generates GazetteProvider.lua (sequence IDs on gazette-state/TyGear)
+# 3) BigWigs -d packages; Gazette verify-zip checks the artifact
+# 4) BigWigs publishes (rebuilds, then uploads)
 on:
   push:
     tags:
@@ -15,6 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     concurrency:
       group: packager
+      cancel-in-progress: false
 
     # CF_API_KEY is configured. Optional later:
     #   WOWI_API_TOKEN  https://www.wowinterface.com/downloads/filecpl.php?action=apitokens
@@ -32,6 +39,52 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Build BigWigs commit changelog
+        uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0
+        with:
+          args: -d -z
+
+      - name: Generate Addon Gazette provider
+        uses: simonjacknine/addongazette@v1.4.0
+        with:
+          mode: generate
+          packager: bigwigs
+          source: bigwigs
+          changelog: .release/TyGear/CHANGELOG.md
+          addon-name: TyGear
+          optional-dependency: 'true'
+          content-locale: enUS
+          id-strategy: sequence
+          state-branch: auto
+          tag: ${{ github.ref_name }}
+
+      - name: Package without publishing
+        uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0
+        with:
+          args: -d
+
+      - name: Verify Gazette provider in the ZIP
+        uses: simonjacknine/addongazette@v1.4.0
+        with:
+          mode: verify-zip
+          packager: bigwigs
+          addon-name: TyGear
+          optional-dependency: 'true'
+          locale: enUS
+          archive: '.release/*.zip'
+          tag: ${{ github.ref_name }}
 
       - name: Package and release
         uses: BigWigsMods/packager@v2
