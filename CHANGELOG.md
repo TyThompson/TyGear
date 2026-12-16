@@ -103,7 +103,7 @@ list stays within Addon Gazette API limits.
 
 ## [2-0-13-release] - 2026-11-30
 - Use quality names for rarity labels and shorten tooltip options. (#133)
-- Show soul-binding as a rarity × BoP/BoE checkbox grid. (#132)
+- Show soul-binding as a rarity x BoP/BoE checkbox grid. (#132)
 
 ## [2-0-12-release] - 2026-11-29
 - Greed green Need if upgrade rolls that are not upgrades. (#131)
@@ -176,7 +176,7 @@ list stays within Addon Gazette API limits.
 - Move setting descriptions onto compact info hover buttons. (#96)
 - Fix settings block row hover and truncated descriptions. (#95)
 - Waypoint-style section blocks for settings (no sidebar) (#94)
-- Revert Waypoint-style settings menu (PRs #90–#92) (#93)
+- Revert Waypoint-style settings menu (PRs #90-#92) (#93)
 - Build list settings tabs on first show with real sizes. (#92)
 - Fix empty settings tabs, footer gap, and bottom clipping. (#91)
 - Restyle the settings menu after Waypoint UI. (#90)

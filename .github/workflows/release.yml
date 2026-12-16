@@ -6,8 +6,9 @@ name: Package and Release
 # Addon Gazette (API v1.1):
 # 1) BigWigs -d -z writes the commit changelog without a ZIP
 # 2) Gazette generates GazetteProvider.lua (sequence IDs on gazette-state/TyGear)
-# 3) BigWigs -d packages; Gazette verify-zip checks the artifact
-# 4) BigWigs publishes (rebuilds, then uploads)
+# 3) Harden the generated adapter so Forever TOC load stays safe without Gazette
+# 4) BigWigs -d packages; Gazette verify-zip checks the artifact
+# 5) BigWigs publishes (rebuilds, then uploads)
 on:
   push:
     tags:
@@ -69,6 +70,11 @@ jobs:
           id-strategy: sequence
           state-branch: auto
           tag: ${{ github.ref_name }}
+
+      - name: Harden Gazette provider for Forever TOC load
+        run: |
+          python3 tools/harden_gazette_provider.py GazetteProvider.lua
+          git add -- GazetteProvider.lua
 
       - name: Package without publishing
         uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0
