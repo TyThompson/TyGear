@@ -13156,7 +13156,13 @@ function TyGearPreviewRollDecision(info, extras)
 		onGreedList = (not onNeedList) and TyGearIsOnGreedList(itemID)
 	end
 	local wouldNeed = extras.wouldNeed
-	local skipUpgrade = extras.ignored or info.isMount or info.isPattern
+	-- Resolve ignored before skipUpgrade so TyGearIsItemIgnored loot never
+	-- runs TyGearConsiderAllItems (which resets BestItems / score cache).
+	local ignored = extras.ignored
+	if ignored == nil then
+		ignored = TyGearIsItemIgnored(info) and true or false
+	end
+	local skipUpgrade = ignored or info.isMount or info.isPattern
 		or (info.classCannotUseWeapon and info.unusable and (not onNeedList))
 		or (info.professionSkillBonus and (not onNeedList) and (not onGreedList))
 	if wouldNeed == nil and (not skipUpgrade) and TyGearConsiderAllItems then
@@ -13197,10 +13203,6 @@ function TyGearPreviewRollDecision(info, extras)
 	local rollOnNonGearLoot = extras.rollOnNonGearLoot
 	if rollOnNonGearLoot == nil then
 		rollOnNonGearLoot = not (db and db.RollOnNonGearLoot == false)
-	end
-	local ignored = extras.ignored
-	if ignored == nil then
-		ignored = TyGearIsItemIgnored(info) and true or false
 	end
 	local noWeights = extras.noWeights
 	if noWeights == nil then
