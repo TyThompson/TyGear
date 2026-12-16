@@ -74,7 +74,7 @@ do
 	eq(type(env.AddonGazettePendingV1), "table", "pending queue created")
 	eq(#env.AddonGazettePendingV1, 1, "one queued provider")
 	eq(env.AddonGazettePendingV1[1][1], "TyGear", "queued addon name")
-	eq(env.AddonGazettePendingV1[1][2].currentVersion, "3-0-13-release", "current version")
+	eq(env.AddonGazettePendingV1[1][2].currentVersion, "3-0-14-release", "current version")
 	eq(env.AddonGazettePendingV1[1][2].schemaVersion, 1.1, "schema 1.1")
 end
 

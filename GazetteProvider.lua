@@ -11,6 +11,18 @@ local releases = {
     {
         ["changes"] = {
             {
+                ["text"] = "Now wired for patch notes via Addon Gazette (optional; TyGear still loads without it).",
+                ["type"] = "added",
+            },
+        },
+        ["date"] = "2026-12-16",
+        ["headline"] = "Wired for Addon Gazette patch notes",
+        ["id"] = 51,
+        ["version"] = "3-0-14-release",
+    },
+    {
+        ["changes"] = {
+            {
                 ["text"] = "Fix GazetteProvider Forever TOC load when Gazette is optional (#192).",
                 ["type"] = "fixed",
             },
