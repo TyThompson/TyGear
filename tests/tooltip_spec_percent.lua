@@ -1,4 +1,4 @@
--- Forever Leveling BiS tooltips: Spec: value +x%; rings vs worse equipped.
+-- Spec tooltips for all weight modes: Spec: value +x%; rings vs worse equipped.
 -- Run with: lua5.1 tests/tooltip_spec_percent.lua
 local sourcePath = arg[0] and arg[0]:match("^(.*)tests/") or "./"
 if sourcePath == "" then sourcePath = "./" end
@@ -102,7 +102,15 @@ eq(env.TyGearUsesSpecPercentTooltipFormat(), true, "FLB uses spec percent format
 env.TyGearGetStatWeightSystem = function()
 	return "MythicSim"
 end
-eq(env.TyGearUsesSpecPercentTooltipFormat(), false, "MythicSim keeps legacy tooltip lines")
+eq(env.TyGearUsesSpecPercentTooltipFormat(), true, "MythicSim uses spec percent format")
+env.TyGearGetStatWeightSystem = function()
+	return "Pawn"
+end
+eq(env.TyGearUsesSpecPercentTooltipFormat(), true, "Pawn uses spec percent format")
+env.TyGearGetStatWeightSystem = function()
+	return "Personal"
+end
+eq(env.TyGearUsesSpecPercentTooltipFormat(), true, "Personal uses spec percent format")
 
 local ring = {
 	numValidGearSlots = 2,

@@ -19498,9 +19498,10 @@ function TyGearGetTooltipScoreThisLabel(viewingEquippedItem, shouldShowCompariso
 	return " (this)"
 end
 
--- Forever Leveling BiS weight system: one "Spec: value +x%" line instead of equipped/this pairs.
+-- One "Spec: value +x%" line instead of equipped/this pairs.
+-- Same tooltip view for every WeightMode / ScoreMode (MythicSim, Pawn, FLB, Personal).
 function TyGearUsesSpecPercentTooltipFormat()
-	return TyGearGetStatWeightSystem() == TyGearStatWeightSystemForeverLevelingBIS
+	return true
 end
 
 -- Rings and trinkets (two equal non-weapon slots). Not 1H dual-wield.
