@@ -2919,6 +2919,51 @@ function TyGearFooterIncludesBinding(byKey, key, binding)
 	end
 	return false
 end
+
+-- GetObjectType kinds that settings canvas widgets should mark for smart navigation.
+-- Buttons/EditBoxes are usually auto-focusable; DropdownButton and Slider are not.
+function TyGearOptionsGamepadFocusableKind(kind)
+	return kind == "Button"
+		or kind == "CheckButton"
+		or kind == "EditBox"
+		or kind == "DropdownButton"
+		or kind == "Slider"
+end
+
+-- Forever maps the right stick to the "Camera" config name in OnGamepadStick.
+function TyGearOptionsGamepadIsRightStick(stick)
+	if type(stick) ~= "string" or stick == "" then return false end
+	return stick == "Camera" or stick == GAMEPAD_STICK_RIGHT
+end
+
+-- Deadzone keeps a resting stick from creeping the options page.
+function TyGearOptionsGamepadStickScrollSpeed(stickY, maxSpeed, deadzone)
+	stickY = tonumber(stickY) or 0
+	maxSpeed = tonumber(maxSpeed) or 0
+	deadzone = tonumber(deadzone) or 0.15
+	if deadzone < 0 then deadzone = 0 end
+	if stickY > -deadzone and stickY < deadzone then return 0 end
+	return stickY * maxSpeed
+end
+
+-- scrollSpeed is stickY * maxSpeed (Forever SmartNavigation style). Positive speed
+-- moves the view up, so the classic ScrollFrame offset decreases.
+function TyGearOptionsGamepadScrollOffset(current, scrollSpeed, elapsed, maxOffset)
+	current = tonumber(current) or 0
+	scrollSpeed = tonumber(scrollSpeed) or 0
+	elapsed = tonumber(elapsed) or 0
+	maxOffset = tonumber(maxOffset) or 0
+	if maxOffset < 0 then maxOffset = 0 end
+	if elapsed <= 0 or scrollSpeed == 0 then
+		if current < 0 then return 0 end
+		if current > maxOffset then return maxOffset end
+		return current
+	end
+	local nextOffset = current - (scrollSpeed * elapsed)
+	if nextOffset < 0 then return 0 end
+	if nextOffset > maxOffset then return maxOffset end
+	return nextOffset
+end
 -- tygear-gamepad:end
 
 function TyGearFormatBindingKey(key)
@@ -7511,6 +7556,11 @@ local function newOptionsPage(optionsMenu)
 			end
 		end
 		self:UpdateHeight()
+		-- Relayout can create or reshuffle controls while the page stays shown; re-mark
+		-- so Forever's canvas focus pass sees DropdownButton / Slider widgets too.
+		if TyGearMarkOptionsGamepadFocus and TyGearGamepadUIEnabled and TyGearGamepadUIEnabled() then
+			TyGearMarkOptionsGamepadFocus(page, 0)
+		end
 	end
 
 	function optionsPage:AddHeader(label, isMajor)
@@ -20487,6 +20537,7 @@ function TyGearMain()
 end
 
 
+-- tygear-gamepad-options:begin
 function TyGearMarkOptionsGamepadFocus(frame, depth, seen)
 	if type(frame) ~= "table" or (depth or 0) > 8 then return end
 	seen = seen or {}
@@ -20494,7 +20545,7 @@ function TyGearMarkOptionsGamepadFocus(frame, depth, seen)
 	seen[frame] = true
 	if frame.GetObjectType and SmartNavigation_MarkFrameFocusable then
 		local ok, kind = pcall(frame.GetObjectType, frame)
-		if ok and (kind == "Button" or kind == "CheckButton" or kind == "EditBox") then
+		if ok and TyGearOptionsGamepadFocusableKind(kind) then
 			pcall(SmartNavigation_MarkFrameFocusable, frame)
 		end
 	end
@@ -20529,24 +20580,72 @@ function TyGearMarkOptionsGamepadFocus(frame, depth, seen)
 	end
 end
 
+-- Right-stick scroll for Settings canvas pages. Do not point Forever's smart-nav
+-- scroll target at an addon ScrollFrame: that stores a tainted frame on the panel
+-- info and bag close then hits SetPreferredGamepadInteractTarget.
 function TyGearBindOptionsScrollToGamepad(scrollFrame)
 	if type(scrollFrame) ~= "table" or not scrollFrame.HookScript then return end
 	if scrollFrame.tyGearGamepadScroll then return end
 	scrollFrame.tyGearGamepadScroll = true
-	-- Mark buttons focusable only. Pointing the gamepad cursor's scroll target at
-	-- this frame writes the smart-navigation object from addon code. Bag close
-	-- then reads that object while deactivating bindings and calls
-	-- SetPreferredGamepadInteractTarget.
-	local function bind()
+	scrollFrame.tyGearStickScrollSpeed = 0
+
+	local function markFocus()
 		if not TyGearGamepadUIEnabled() then return end
 		local child = scrollFrame.GetScrollChild and scrollFrame:GetScrollChild()
 		TyGearMarkOptionsGamepadFocus(child or scrollFrame, 0)
 	end
-	scrollFrame:HookScript("OnShow", bind)
+
+	local function maxStickSpeed()
+		if GetCVarNumberOrDefault then
+			local ok, value = pcall(GetCVarNumberOrDefault, "SmartNavigationScrollSpeed")
+			if ok and type(value) == "number" and value > 0 then return value end
+		end
+		return 600
+	end
+
+	local function onStick(self, stick, x, y)
+		if not TyGearGamepadUIEnabled() then
+			self.tyGearStickScrollSpeed = 0
+			return true
+		end
+		if not TyGearOptionsGamepadIsRightStick(stick) then
+			return true
+		end
+		self.tyGearStickScrollSpeed = TyGearOptionsGamepadStickScrollSpeed(y, maxStickSpeed())
+		-- false = handled, so Forever's camera zoom does not also eat the stick while settings are open.
+		return false
+	end
+
+	local function onUpdate(self, elapsed)
+		local speed = self.tyGearStickScrollSpeed
+		if not speed or speed == 0 then return end
+		if not (self.GetVerticalScroll and self.SetVerticalScroll and self.GetVerticalScrollRange) then
+			return
+		end
+		local current = self:GetVerticalScroll() or 0
+		local maxOffset = self:GetVerticalScrollRange() or 0
+		local nextOffset = TyGearOptionsGamepadScrollOffset(current, speed, elapsed, maxOffset)
+		if nextOffset ~= current then
+			self:SetVerticalScroll(nextOffset)
+		end
+	end
+
+	if scrollFrame.EnableGamePadStick then
+		pcall(scrollFrame.EnableGamePadStick, scrollFrame, true)
+	end
+	if scrollFrame.SetScript then
+		scrollFrame:SetScript("OnGamepadStick", onStick)
+	end
+	scrollFrame:HookScript("OnUpdate", onUpdate)
+	scrollFrame:HookScript("OnShow", markFocus)
+	scrollFrame:HookScript("OnHide", function(self)
+		self.tyGearStickScrollSpeed = 0
+	end)
 	if scrollFrame.IsShown and scrollFrame:IsShown() then
-		bind()
+		markFocus()
 	end
 end
+-- tygear-gamepad-options:end
 
 function TyGearSetupGamepad()
 	if not IS_WOW_FOREVER then return end
