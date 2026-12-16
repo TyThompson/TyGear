@@ -246,6 +246,20 @@ eq(env.TyGearMayAutoEquipWithoutBlockedBind({ rarity = 2, bop = 1 }, mixedDb), t
 eq(env.TyGearMayAutoEquipWithoutBlockedBind({ rarity = 3, bop = 1 }, mixedDb), false, "BoP blue is blocked when its soulbind cell is off")
 eq(env.TyGearMayAutoEquipWithoutBlockedBind({ rarity = 3, soulbound = 1, bop = 1, tradeable = 1 }, mixedDb), false, "tradeable BoP blue stays blocked when its cell is off")
 eq(env.TyGearMayAutoEquipWithoutBlockedBind({ rarity = 3, soulbound = 1, bop = 1 }, mixedDb), true, "soulbound untradeable blue still equips without a bind dialog")
+-- Poor/common always auto-equip (no soulbind cell). BoE greys must not be dropped by the
+-- bind-batch gate, or chat says "Equipping." while the piece never enters equipbatch.
+eq(env.TyGearItemWouldNeedEquipBindConfirm({ rarity = 0, boe = 1 }), true, "BoE grey needs an equip-bind confirm")
+eq(env.TyGearMayAutoEquipWithoutBlockedBind({ rarity = 0, boe = 1 }, mixedDb), true, "BoE grey still auto-equips with no soulbind cell")
+eq(env.TyGearMayAutoEquipWithoutBlockedBind({ rarity = 1, boe = 1 }, mixedDb), true, "BoE white still auto-equips with no soulbind cell")
+eq(env.TyGearMayAutoEquipWithoutBlockedBind({ rarity = 0, bop = 1 }, off), true, "BoP grey equips even when every bind cell is off")
+eq(env.TyGearDescribeAutoEquipDecision({ rarity = 0, boe = 1 }, false, 3, mixedDb), "Equipping.", "BoE grey chat matches the equipbatch gate")
+eq(env.TyGearShouldAutoConfirmEquipBind(0, true, false, false, 1744, mixedDb), true, "EQUIP_BIND_* confirms for BoE greys")
+eq(env.TyGearShouldAutoConfirmEquipBind(1, true, false, false, 8, mixedDb), true, "EQUIP_BIND_* confirms for BoE whites")
+eq(env.TyGearShouldAutoConfirmBinding(0, true, nil, mixedDb), false, "soulbind grid still has no grey cell")
+local greyPiece = { info = { id = 1744, rarity = 0, boe = 1 }, replaceSlot = 3 }
+local keptGrey = env.TyGearSelectAutoEquipBatchPieces({ greyPiece }, mixedDb)
+eq(#keptGrey, 1, "equipbatch keeps a BoE grey upgrade")
+eq(keptGrey[1], greyPiece, "kept piece is the BoE grey")
 local greenPiece = { info = { id = 100, rarity = 2, bop = 1 }, replaceSlot = 5 }
 local bluePiece = { info = { id = 200, rarity = 3, bop = 1 }, replaceSlot = 6 }
 local tradeableBlue = { info = { id = 201, rarity = 3, soulbound = 1, bop = 1, tradeable = 1 }, replaceSlot = 7 }
