@@ -1,6 +1,6 @@
 {
   "addon": "TyGear",
-  "checksum": "f26e47271feb64b5d0258297eca9948575b1add3e74a342bd104a9efaa72f254",
+  "checksum": "536a514ff4053c1a550e59b13fe3a16c3094e851608a588077f626d61e186091",
   "entries": [
     {
       "id": 1,
@@ -867,6 +867,24 @@
         "enUS": "6762252e61fd39d4145b44022a76b98338539a7341000db4f2246c9d50d7f399"
       },
       "version": "3-0-10-release"
+    },
+    {
+      "id": 49,
+      "notes": {
+        "enUS": {
+          "changes": [
+            {
+              "text": "Add Addon Gazette API v1.1 patch notes provider. (#191)",
+              "type": "changed"
+            }
+          ],
+          "date": "2026-12-16"
+        }
+      },
+      "sha256": {
+        "enUS": "0efbce5ab5b0f17285f09c257645eb6c8866a9d103b24cf3dc17c791eb07348c"
+      },
+      "version": "3-0-11-release"
     }
   ],
   "fallback": "enUS",
