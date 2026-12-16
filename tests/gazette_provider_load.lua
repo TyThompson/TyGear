@@ -13,10 +13,10 @@ local function eq(actual, expected, label)
 	end
 end
 
-local function loadProvider(env)
+local function loadProvider(env, name)
 	local chunk = assert(loadstring(source, "@GazetteProvider.lua"))
 	setfenv(chunk, env)
-	return chunk("TyGear"), env
+	return chunk(name or "TyGear"), env
 end
 
 local function baseEnv()
@@ -53,6 +53,9 @@ do
 		GetAddOnEnableState = function()
 			return 0
 		end,
+		GetAddOnInfo = function(name)
+			return name
+		end,
 	}
 	local ret = loadProvider(env)
 	eq(ret, nil, "no Gazette early-returns")
@@ -69,12 +72,15 @@ do
 		GetAddOnEnableState = function()
 			return 2
 		end,
+		GetAddOnInfo = function(name)
+			return name
+		end,
 	}
 	loadProvider(env)
 	eq(type(env.AddonGazettePendingV1), "table", "pending queue created")
 	eq(#env.AddonGazettePendingV1, 1, "one queued provider")
 	eq(env.AddonGazettePendingV1[1][1], "TyGear", "queued addon name")
-	eq(env.AddonGazettePendingV1[1][2].currentVersion, "3-0-14-release", "current version")
+	eq(env.AddonGazettePendingV1[1][2].currentVersion, "3-0-15-release", "current version")
 	eq(env.AddonGazettePendingV1[1][2].schemaVersion, 1.1, "schema 1.1")
 end
 
@@ -97,6 +103,9 @@ do
 		GetAddOnEnableState = function()
 			return 2
 		end,
+		GetAddOnInfo = function(name)
+			return name
+		end,
 	}
 	local ret = loadProvider(env)
 	eq(ret, true, "Register success returns true")
@@ -105,6 +114,79 @@ do
 	local batch = registered.provider.getReleases(nil)
 	eq(type(batch), "table", "full batch is a table")
 	eq(#batch >= 1, true, "full batch is non-empty")
+end
+
+-- Forever folder case: ... may be TyGear while the installed folder is tygear.
+do
+	local env = baseEnv()
+	local registered
+	env.AddonGazette = {
+		apiVersion = 1,
+		apiMinorVersion = 1,
+		Register = function(name, provider)
+			registered = { name = name, provider = provider }
+			return true
+		end,
+	}
+	env.C_AddOns = {
+		DoesAddOnExist = function()
+			return true
+		end,
+		GetAddOnEnableState = function()
+			return 2
+		end,
+		GetAddOnInfo = function(nameOrIndex)
+			if nameOrIndex == "TyGear" or nameOrIndex == "tygear" then
+				return "tygear"
+			end
+			if nameOrIndex == 1 then
+				return "tygear"
+			end
+		end,
+		GetNumAddOns = function()
+			return 1
+		end,
+	}
+	local ret = loadProvider(env, "TyGear")
+	eq(ret, true, "canonical folder Register returns true")
+	eq(registered.name, "tygear", "Register uses Forever installed folder case")
+end
+
+-- Case-insensitive scan when GetAddOnInfo(hint) misses.
+do
+	local env = baseEnv()
+	local registered
+	env.AddonGazette = {
+		apiVersion = 1,
+		apiMinorVersion = 1,
+		Register = function(name, provider)
+			registered = { name = name, provider = provider }
+			return true
+		end,
+	}
+	env.C_AddOns = {
+		DoesAddOnExist = function()
+			return true
+		end,
+		GetAddOnEnableState = function()
+			return 2
+		end,
+		GetAddOnInfo = function(nameOrIndex)
+			if type(nameOrIndex) == "number" then
+				if nameOrIndex == 1 then
+					return "tygear"
+				end
+				return
+			end
+			-- String lookup misses; scan must recover the folder case.
+		end,
+		GetNumAddOns = function()
+			return 1
+		end,
+	}
+	local ret = loadProvider(env, "TyGear")
+	eq(ret, true, "scan fallback Register returns true")
+	eq(registered.name, "tygear", "scan fallback uses installed folder case")
 end
 
 -- TOC: GazetteProvider first, SavedVariables before files, optional Gazette.
