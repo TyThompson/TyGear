@@ -9,6 +9,7 @@ ignore:
   - _definitions.lua
   - .gazette
   - CHANGELOG.md
+  - tools
 plain-copy:
   - GazetteProvider.lua
 optional-dependencies:

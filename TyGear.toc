@@ -7,7 +7,7 @@
 ## Version: @project-version@
 # Last commit time (POSIX seconds). The packager fills this in; settings shows the date.
 ## X-TyGear-Updated: @project-timestamp@
-## OptionalDeps: Pawn, ForeverLevelingBiS, AtlasLoot, AtlasLootClassic, Baganator, Bagnon
+## OptionalDeps: Pawn, ForeverLevelingBiS, AtlasLoot, AtlasLootClassic, Baganator, Bagnon, AddonGazette
 ## X-AddonGazette: 1
 
 TaintLess.xml
