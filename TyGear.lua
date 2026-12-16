@@ -15172,7 +15172,7 @@ end
 
 -- GetItemInfoInstant's first return is the item id, not the name.
 -- Returns name, itemSubType, classID, subclassID, equipLoc.
-function TyGearItemIdentity(itemID)
+function TyGearItemIdentity(itemID, skipName)
 	if not itemID or not GetItemInfoInstant then return end
 	local ok, _, _, itemSubType, equipLoc, _, classID, subclassID = pcall(GetItemInfoInstant, itemID)
 	if not ok then return end
@@ -15183,7 +15183,7 @@ function TyGearItemIdentity(itemID)
 		if issecretvalue(subclassID) then subclassID = nil end
 	end
 	local name
-	if C_Item and C_Item.GetItemNameByID then
+	if not skipName and C_Item and C_Item.GetItemNameByID then
 		local nameOk, itemName = pcall(C_Item.GetItemNameByID, itemID)
 		if nameOk and type(itemName) == "string" and itemName ~= "" and not (issecretvalue and issecretvalue(itemName)) then
 			name = itemName
@@ -15197,15 +15197,18 @@ function TyGearWalkBagGear(visitor)
 	if type(visitor) ~= "function" then return end
 	for bag = 0, TyGearGetLastBagToScan() do
 		local slotMax = GetContainerNumSlots(bag) or 0
-		for slot = 0, slotMax do
+		for slot = 1, slotMax do
 			local itemID = GetContainerItemID and GetContainerItemID(bag, slot)
 			if itemID then
-				local invType = C_Item.GetItemInventoryTypeByID(itemID) or 0
-				local _, _, classID, subclassID, equipLoc = TyGearItemIdentity(itemID)
-				local isReagentBag = TyGearIsDedicatedReagentBag(classID, subclassID, equipLoc)
-				local isProfessionBag = TyGearIsProfessionOrSoulBag(classID, subclassID)
-				if (invType > 0) or isReagentBag or isProfessionBag then
-					local info = TyGearReadItemInfo(nil, nil, bag, slot, nil, nil, true)
+				local isGear = (C_Item.GetItemInventoryTypeByID(itemID) or 0) > 0
+				if not isGear then
+					-- Special bags can lack an inventory type. Only their class data matters here.
+					local _, _, classID, subclassID, equipLoc = TyGearItemIdentity(itemID, true)
+					isGear = TyGearIsDedicatedReagentBag(classID, subclassID, equipLoc)
+						or TyGearIsProfessionOrSoulBag(classID, subclassID)
+				end
+				if isGear then
+					local info = TyGearReadItemInfo(nil, nil, bag, slot, nil, nil, true, itemID)
 					visitor(info, bag, slot)
 				end
 			end
@@ -17175,7 +17178,7 @@ end
 
 -- reuseScratch: fill TyGearScratchItemInfo instead of allocating. Callers that keep the
 -- result (BestItems, equipped cache, actions) must clone before the next scratch read.
-function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tooltipData, reuseScratch)
+function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tooltipData, reuseScratch, bagItemID)
 	local strfind = string.find
 	local strlower = string.lower
 	local gsub = string.gsub
@@ -17193,9 +17196,7 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 		if not info.link and GetContainerItemLink then
 			info.link = GetContainerItemLink(container, slot)
 		end
-		if not info.id and GetContainerItemID then
-			info.id = GetContainerItemID(container, slot)
-		end
+		info.id = bagItemID or (GetContainerItemID and GetContainerItemID(container, slot))
 		if not info.id then
 			info.empty = 1
 			info.name = "nothing"
@@ -17273,6 +17274,24 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 		)
 		return info
 	end
+
+	-- A complete link parse already has the static metadata. Keep this copy's live
+	-- item and location across the cache copy, then refresh location-dependent flags.
+	if info.link then
+		local liveItem, liveLoc, liveId = info.item, info.itemLocation, info.id
+		if TyGearCacheGetItemInfo(info.link, info) then
+			info.item, info.itemLocation, info.id = liveItem, liveLoc, liveId
+			info.equipped = not not inventoryID
+			if liveItem and liveItem.GetItemGUID then
+				local ok, guid = pcall(liveItem.GetItemGUID, liveItem)
+				if ok then info.guid = guid end
+			end
+			if liveLoc then TyGearRefreshOwnedBindFromLocation(info) end
+			TyGearAssignReagentBagSlots(info)
+			return TyGearApplyIgnoreAndProtectedFlags(info)
+		end
+	end
+
 	local itemName, itemSubType, classID, subclassID, equipLoc = TyGearItemIdentity(info.id)
 	info.classID, info.subclassID = classID, subclassID
 	if TyGearIsFishingPole(info.classID, info.subclassID) then
@@ -17375,34 +17394,6 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 		local coloredClass = (RAID_CLASS_COLORS[realClass] and RAID_CLASS_COLORS[realClass]:WrapTextInColorCode(realLocalizedClass)) or realLocalizedClass
 		info.reason = "("..coloredClass.." can't use this weapon)"
 		return info
-	end
-
-	-- Reuse a complete parse of this link (scan → junk marks → upgrade marks → tooltips).
-	if info.link then
-		local liveItem, liveLoc, liveLink, liveId = info.item, info.itemLocation, info.link, info.id
-		local cached
-		if reuseScratch then
-			-- Copy into scratch; preserve live Item/location across the wipe inside CopyItemInfoInto.
-			cached = TyGearCacheGetItemInfo(liveLink, info, false)
-		else
-			cached = TyGearCacheGetItemInfo(liveLink)
-		end
-		if cached then
-			cached.item = liveItem
-			cached.itemLocation = liveLoc
-			cached.link = liveLink
-			cached.id = liveId or cached.id
-			cached.equipped = not not inventoryID
-			if cached.item and cached.item.GetItemGUID then
-				local ok, guid = pcall(cached.item.GetItemGUID, cached.item)
-				if ok then cached.guid = guid end
-			end
-			if cached.itemLocation then
-				TyGearRefreshOwnedBindFromLocation(cached)
-			end
-			TyGearAssignReagentBagSlots(cached)
-			return TyGearApplyIgnoreAndProtectedFlags(cached)
-		end
 	end
 
 	-- Deferred tooltip fill: only gear reaches here
