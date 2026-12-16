@@ -1,5 +1,7 @@
 -- Addon Gazette generated provider v1.1 / SHA256 checked-in-justlevel-pattern
 -- Checked-in provider (JustLevel pattern): stock adapter, short history, TOC-first load.
+-- Forever may keep an on-disk folder case that differs from package-as (e.g. tygear vs TyGear).
+-- Register must use C_AddOns' canonical folder name so /gazette check matches.
 local profile = {
     ["title"] = "TyGear",
     ["category"] = "utility",
@@ -8,6 +10,18 @@ local profile = {
     ["locale"] = "enUS",
 }
 local releases = {
+    {
+        ["changes"] = {
+            {
+                ["text"] = "Register Addon Gazette with Forever's exact installed folder name (case-accurate).",
+                ["type"] = "fixed",
+            },
+        },
+        ["date"] = "2026-12-16",
+        ["headline"] = "Gazette register folder name",
+        ["id"] = 52,
+        ["version"] = "3-0-15-release",
+    },
     {
         ["changes"] = {
             {
@@ -44,22 +58,31 @@ local releases = {
         ["id"] = 49,
         ["version"] = "3-0-11-release",
     },
-    {
-        ["lines"] = {
-            "Only run secondary bag scan when offspec decide path needs it. (#190)",
-            "Fix ignored loot calling ConsiderAllItems before resolve. (#189)",
-            "Fix poor/common upgrades printing Equipping without swapping. (#188)",
-        },
-        ["date"] = "2026-12-16",
-        ["id"] = 48,
-        ["version"] = "3-0-10-release",
-    },
 }
 
 -- Addon Gazette API v1.1. The host addon also works without Gazette.
 -- Structured changes follow Keep a Changelog 1.1.0 (https://keepachangelog.com/en/1.1.0/).
 -- Use added, changed, deprecated, removed, fixed or security. Gazette also supports important.
 local addonName = ...
+-- Resolve the installed AddOns folder name Forever actually uses (case-sensitive).
+if type(addonName) == "string" and addonName ~= "" and C_AddOns and C_AddOns.GetAddOnInfo then
+    local canonical = C_AddOns.GetAddOnInfo(addonName)
+    if type(canonical) ~= "string" or canonical == "" then
+        if C_AddOns.GetNumAddOns then
+            local needle = addonName:lower()
+            for index = 1, C_AddOns.GetNumAddOns() do
+                local name = C_AddOns.GetAddOnInfo(index)
+                if type(name) == "string" and name:lower() == needle then
+                    canonical = name
+                    break
+                end
+            end
+        end
+    end
+    if type(canonical) == "string" and canonical ~= "" then
+        addonName = canonical
+    end
+end
 local api = _G.AddonGazette
 if api == nil and C_AddOns and C_AddOns.DoesAddOnExist then
     if not C_AddOns.DoesAddOnExist("AddonGazette") then return end

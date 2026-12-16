@@ -12,6 +12,14 @@ list stays within Addon Gazette API limits.
 
 ## [Unreleased]
 
+## [3-0-15-release] - 2026-12-16
+
+headline: Gazette register folder name
+
+### Fixed
+
+- Register Addon Gazette with Forever's exact installed folder name (case-accurate).
+
 ## [3-0-14-release] - 2026-12-16
 
 headline: Wired for Addon Gazette patch notes
