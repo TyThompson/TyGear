@@ -12,6 +12,14 @@ list stays within Addon Gazette API limits.
 
 ## [Unreleased]
 
+## [3-0-14-release] - 2026-12-16
+
+headline: Wired for Addon Gazette patch notes
+
+### Added
+
+- Now wired for patch notes via Addon Gazette (optional; TyGear still loads without it).
+
 ## [3-0-13-release] - 2026-12-16
 
 ### Fixed
