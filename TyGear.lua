@@ -13176,10 +13176,6 @@ function TyGearPreviewRollDecision(info, extras)
 	if slotsProtected == nil then
 		slotsProtected = TyGearAllValidGearSlotsProtected(info)
 	end
-	local offspecBagUpgrade = extras.offspecBagUpgrade
-	if offspecBagUpgrade == nil and TyGearIsSecondaryBagUpgrade then
-		offspecBagUpgrade = TyGearIsSecondaryBagUpgrade(info) and true or false
-	end
 	local secondarySpecActive = extras.secondarySpecActive
 	if secondarySpecActive == nil and TyGearIsSecondarySpecActive then
 		secondarySpecActive = TyGearIsSecondarySpecActive() and true or false
@@ -13211,6 +13207,20 @@ function TyGearPreviewRollDecision(info, extras)
 	local canNeed = extras.canNeed
 	if canNeed == nil then
 		canNeed = true
+	end
+	-- TyGearIsSecondaryBagUpgrade scans bags and wipes TyGearItemInfoByLink.
+	-- Only pay that cost when Explain could still choose waitForOffspec.
+	local offspecBagUpgrade = extras.offspecBagUpgrade
+	if offspecBagUpgrade == nil then
+		offspecBagUpgrade = false
+		if (not wouldNeed) and canNeed and info.isGear
+		and autoRollEnabled and (not neverAutoNeed)
+		and secondarySpecActive and (not alwaysNeedByMode)
+		and (not onGreedList) and (not ignored) and (not noWeights)
+		and (not skipUpgrade)
+		and TyGearIsSecondaryBagUpgrade then
+			offspecBagUpgrade = TyGearIsSecondaryBagUpgrade(info) and true or false
+		end
 	end
 	return TyGearExplainRollDecision({
 		info = info,
