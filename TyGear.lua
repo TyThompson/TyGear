@@ -1677,8 +1677,12 @@ end
 
 -- Pending equip bind confirm: crafted BoE uses the Crafted cell only, never BoE/BoP.
 -- Prompt "Equip" sets EquipAllowed and still confirms. Unchecked Crafted refuses even when BoE is on.
+-- Poor/common always auto-equip (no soulbind cell), so their bind dialogs confirm too.
 function TyGearShouldAutoConfirmEquipBind(rarity, boe, bop, isUnboundCrafted, itemID, db)
 	if TyGearCraftedGearEquipIsAllowed(itemID) then
+		return true
+	end
+	if rarity ~= nil and rarity <= 1 then
 		return true
 	end
 	if isUnboundCrafted then
@@ -1764,8 +1768,11 @@ end
 -- Auto-equip is allowed only when the soul-binding cell covers this piece, including
 -- confirming the bind dialog when one will appear. Used to drop blocked BoP blues from
 -- a mixed equipbatch so greens and other allowed upgrades still equip.
+-- Poor/common always auto-equip (no bind-grid cell), even when equipping opens a bind dialog.
 function TyGearMayAutoEquipWithoutBlockedBind(info, db)
 	if not TyGearShouldAutoEquipItem(info, db) then return false end
+	local rarity = info.rarity
+	if rarity ~= nil and rarity <= 1 then return true end
 	if not TyGearItemWouldNeedEquipBindConfirm(info) then return true end
 	db = db or TyGearDB
 	if TyGearCraftedGearEquipIsAllowed(info) then return true end
@@ -1808,7 +1815,9 @@ function TyGearDescribeAutoEquipDecision(info, isLocked, lockedSlot, db)
 	if asking then
 		return "Asking before equipping this crafted bind-on-equip item."
 	end
-	if not TyGearShouldAutoEquipItem(info, db) then
+	-- Match the equipbatch gate (May), not only Should, so chat never says Equipping
+	-- for a piece that bind-filtering will drop.
+	if not TyGearMayAutoEquipWithoutBlockedBind(info, db) then
 		if TyGearItemIsUnboundCraftedGear(info) and TyGearCraftedGearWasLeftInBags(info) then
 			return "Staying in your bags for this login."
 		end
@@ -1821,7 +1830,7 @@ end
 -- for "Equipping."; both staying gated keeps the bind-cell message.
 function TyGearDescribePairAutoEquipDecision(mainInfo, offInfo, isLocked, lockedSlot, db)
 	local asking = TyGearShouldPromptForCraftedGear(mainInfo, db) or TyGearShouldPromptForCraftedGear(offInfo, db)
-	if TyGearShouldAutoEquipItem(mainInfo, db) or TyGearShouldAutoEquipItem(offInfo, db) then
+	if TyGearMayAutoEquipWithoutBlockedBind(mainInfo, db) or TyGearMayAutoEquipWithoutBlockedBind(offInfo, db) then
 		if isLocked then
 			return "Would equip, but slot "..tostring(lockedSlot or "nil").." is locked."
 		end
