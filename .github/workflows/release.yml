@@ -3,12 +3,9 @@ name: Package and Release
 # Packages and publishes on version tags. Secrets are optional until upload
 # targets are configured; without them the zip and GitHub Release still work.
 #
-# Addon Gazette (API v1.1):
-# 1) BigWigs -d -z writes the commit changelog without a ZIP
-# 2) Gazette generates GazetteProvider.lua (sequence IDs on gazette-state/TyGear)
-# 3) Harden the generated adapter so Forever TOC load stays safe without Gazette
-# 4) BigWigs -d packages; Gazette verify-zip checks the artifact
-# 5) BigWigs publishes (rebuilds, then uploads)
+# Addon Gazette 1.4.0 · Provider API v1.1 (checked-in GazetteProvider.lua).
+# Same pattern as JustLevel: validate the committed provider, then BigWigs
+# dry-run, verify-zip, and publish. Gazette stays optional via pkgmeta.
 on:
   push:
     tags:
@@ -52,29 +49,15 @@ jobs:
         with:
           node-version: '24'
 
-      - name: Build BigWigs commit changelog
-        uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0
-        with:
-          args: -d -z
-
-      - name: Generate Addon Gazette provider
+      - name: Validate Gazette provider and prepare pkgmeta
         uses: simonjacknine/addongazette@v1.4.0
         with:
-          mode: generate
+          mode: validate
           packager: bigwigs
-          source: bigwigs
-          changelog: .release/TyGear/CHANGELOG.md
           addon-name: TyGear
           optional-dependency: 'true'
-          content-locale: enUS
-          id-strategy: sequence
-          state-branch: auto
+          locale: enUS
           tag: ${{ github.ref_name }}
-
-      - name: Harden Gazette provider for Forever TOC load
-        run: |
-          python3 tools/harden_gazette_provider.py GazetteProvider.lua
-          git add -- GazetteProvider.lua
 
       - name: Package without publishing
         uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0

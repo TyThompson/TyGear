@@ -1,4 +1,4 @@
--- GazetteProvider.lua must TOC-load cleanly with and without Addon Gazette.
+-- GazetteProvider.lua must TOC-load with the stock JustLevel-style adapter.
 -- Run with: lua5.1 tests/gazette_provider_load.lua
 local sourcePath = arg[0] and arg[0]:match("^(.*)tests/") or "./"
 if sourcePath == "" then sourcePath = "./" end
@@ -16,10 +16,7 @@ end
 local function loadProvider(env)
 	local chunk = assert(loadstring(source, "@GazetteProvider.lua"))
 	setfenv(chunk, env)
-	-- Forever TOC load must succeed even if a loader asserts the chunk return.
-	local results = { chunk("TyGear") }
-	assert(results[1], "GazetteProvider chunk returned a falsey value")
-	return results[1], env
+	return chunk("TyGear"), env
 end
 
 local function baseEnv()
@@ -46,7 +43,7 @@ local function baseEnv()
 	return env
 end
 
--- Without Addon Gazette: early exit, no pending queue, truthy return.
+-- Without Addon Gazette: stock adapter returns early (nil).
 do
 	local env = baseEnv()
 	env.C_AddOns = {
@@ -58,11 +55,11 @@ do
 		end,
 	}
 	local ret = loadProvider(env)
-	eq(ret, true, "no Gazette returns true")
+	eq(ret, nil, "no Gazette early-returns")
 	eq(env.AddonGazettePendingV1, nil, "no Gazette does not queue")
 end
 
--- Gazette folder present but API not ready yet: queue for later drain.
+-- Gazette present but API not ready: queue for later drain.
 do
 	local env = baseEnv()
 	env.C_AddOns = {
@@ -73,16 +70,15 @@ do
 			return 2
 		end,
 	}
-	local ret = loadProvider(env)
-	eq(ret, true, "pending Gazette returns true")
+	loadProvider(env)
 	eq(type(env.AddonGazettePendingV1), "table", "pending queue created")
 	eq(#env.AddonGazettePendingV1, 1, "one queued provider")
 	eq(env.AddonGazettePendingV1[1][1], "TyGear", "queued addon name")
-	eq(type(env.AddonGazettePendingV1[1][2]), "table", "queued provider table")
+	eq(env.AddonGazettePendingV1[1][2].currentVersion, "3-0-13-release", "current version")
 	eq(env.AddonGazettePendingV1[1][2].schemaVersion, 1.1, "schema 1.1")
 end
 
--- Gazette API ready: Register is called; false/error must not fail TOC load.
+-- Gazette API ready: Register is called.
 do
 	local env = baseEnv()
 	local registered
@@ -91,7 +87,7 @@ do
 		apiMinorVersion = 1,
 		Register = function(name, provider)
 			registered = { name = name, provider = provider }
-			return false, "invalid_batch"
+			return true
 		end,
 	}
 	env.C_AddOns = {
@@ -103,46 +99,49 @@ do
 		end,
 	}
 	local ret = loadProvider(env)
-	eq(ret, true, "Register false still returns true")
+	eq(ret, true, "Register success returns true")
 	eq(registered.name, "TyGear", "Register received addon name")
 	eq(type(registered.provider.getReleases), "function", "provider has getReleases")
+	local batch = registered.provider.getReleases(nil)
+	eq(type(batch), "table", "full batch is a table")
+	eq(#batch >= 1, true, "full batch is non-empty")
 end
 
-do
-	local env = baseEnv()
-	env.AddonGazette = {
-		apiVersion = 1,
-		apiMinorVersion = 1,
-		Register = function()
-			error("register boom")
-		end,
-	}
-	env.C_AddOns = {
-		DoesAddOnExist = function()
-			return true
-		end,
-		GetAddOnEnableState = function()
-			return 2
-		end,
-	}
-	local ret = loadProvider(env)
-	eq(ret, true, "Register error still returns true")
-end
-
--- TOC must list the provider exactly once and keep Gazette optional.
+-- TOC: GazetteProvider first, SavedVariables before files, optional Gazette.
 do
 	local toc = assert(io.open(sourcePath .. "TyGear.toc", "r"))
 	local tocText = toc:read("*a")
 	toc:close()
-	local count = 0
+	local files = {}
 	for line in tocText:gmatch("[^\r\n]+") do
-		if line:match("^%s*GazetteProvider%.lua%s*$") then
+		if line:match("^%s*[^#].+") and not line:match("^%s*##") then
+			files[#files + 1] = line:match("^%s*(.-)%s*$")
+		end
+	end
+	eq(files[1], "GazetteProvider.lua", "GazetteProvider.lua is first TOC file")
+	local count = 0
+	for _, name in ipairs(files) do
+		if name == "GazetteProvider.lua" then
 			count = count + 1
 		end
 	end
 	eq(count, 1, "TOC lists GazetteProvider.lua once")
 	assert(tocText:find("X%-AddonGazette:%s*1"), "TOC has X-AddonGazette marker")
-	assert(tocText:find("OptionalDeps:.-AddonGazette"), "AddonGazette is an OptionalDep")
+	local svPos = tocText:find("## SavedVariables:")
+	local gpPos = tocText:find("\nGazetteProvider%.lua") or tocText:find("^GazetteProvider%.lua")
+	assert(svPos and gpPos and svPos < gpPos, "SavedVariables appear before GazetteProvider.lua")
+	local optionalLine = tocText:match("## OptionalDeps:[^\r\n]*")
+	assert(optionalLine and not optionalLine:find("AddonGazette", 1, true), "AddonGazette is not a hard OptionalDep")
+end
+
+-- Keep the provider small like JustLevel (short checked-in history).
+do
+	local ids = {}
+	for id in source:gmatch('%["id"%]%s*=%s*(%d+)') do
+		ids[#ids + 1] = tonumber(id)
+	end
+	eq(#ids <= 5, true, "at most five bundled releases")
+	eq(#ids >= 1, true, "at least one bundled release")
 end
 
 print("gazette provider load: ok")
