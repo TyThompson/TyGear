@@ -50,3 +50,7 @@ Esc → Key Bindings → TyGear: the **ignore list** key keeps the hovered item 
 ## Note
 
 TyGear is for leveling convenience. MythicSim weights are raid-reference EP values and a strong default for Forever; they are still a guide, not a substitute for your own sim.
+
+## Bag scan benchmark
+
+Run `lua5.1 tests/bag_scan_performance.lua` from the repository root. It scans 100 simulated slots with a warm item cache, checks gear selection and API call counts, and reports median CPU time per scan. Compare timings on the same machine. The benchmark uses mock WoW APIs and excludes tooltip parsing and scoring.
