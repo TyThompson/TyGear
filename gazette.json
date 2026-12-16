@@ -1,0 +1,879 @@
+{
+  "addon": "TyGear",
+  "checksum": "f26e47271feb64b5d0258297eca9948575b1add3e74a342bd104a9efaa72f254",
+  "entries": [
+    {
+      "id": 1,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-12",
+          "lines": [
+            "Wire CurseForge project ID 1799929 into the packager TOC. (#19)",
+            "Set up BigWigs Packager for TyGear releases. (#18)",
+            "Prevent options dropdowns from changing selection on mouse wheel. (#17)",
+            "Skip Forever weapons the player's class can never learn. (#16)",
+            "Mark items TyGear would vendor-sell as junk in bags. (#15)",
+            "Improve TyGear hot-path performance around scans and tooltips. (#14)",
+            "Add keybindings to toggle hovered items on keep and ignore lists (#13)",
+            "Equip reagent bags in the reagent bag slot when they hold more slots. (#10)",
+            "Play a confirmation chime when an upgrade finishes equipping. (#12)",
+            "Move unmeasurable Forever gear to a read-only Ignored gear tab. (#11)",
+            "Never auto-roll on mounts (#9)",
+            "Group vendor selling options and use one keep list. (#8)",
+            "Tighten Ignore gear-slot picks and give greys a Keep section. (#7)",
+            "Remove Quests & Party auto-accept/complete options (#6)",
+            "add an ignore tab so chosen equipment slots and items are left out of rolling, scoring, and equipping, and pre-ignore new wow forever gear that has no scored stats (#5)",
+            "color override specs by identity and hide classes WoW Forever does not have (#4)",
+            "add options to sell unsuitable whites and all white gear (#3)",
+            "Show all options on one scrolling page and save spec overrides per character. (#2)",
+            "Rename the addon from AutoGear to TyGear. (#1)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "4bfca8ec227aae055e50dafc51733c154399e7e13c9103e65ede8f71f691bc61"
+      },
+      "version": "1-0-0-release"
+    },
+    {
+      "id": 2,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-12",
+          "lines": [
+            "One sale line per item; rebuild upgrades for junk marks. (#45)",
+            "List each sold vendor item on its own line. (#44)",
+            "Link sold items in the vendor sale summary. (#43)",
+            "Fix Forever bag reads so white gear can be marked as junk. (#42)",
+            "Fix junk marks for bag white gear after equipping better pieces. (#41)",
+            "Drop enchanting rods from keep list; clarify white gear selling. (#40)",
+            "Drop non-gear whites from the default keep list. (#39)",
+            "Move the keep list onto the ignore list (#38)",
+            "Show OOB ignored items without checkboxes again. (#37)",
+            "Improve list tabs: names, no OOB checkboxes, name entry. (#36)",
+            "Distinguish duplicate Finger and Trinket slot labels. (#35)",
+            "Remove options panel section jump shortcuts. (#34)",
+            "Remove duplicate Ignored gear add-by-ID box. (#33)",
+            "Hide Forever override specs that are not talent trees. (#32)",
+            "Drop unused fishing poles from the default keep list. (#31)",
+            "Add need list and move Ignore / Keep unbound onto their tabs (#30)",
+            "Equip Forever Warlock soul bags in the reagent bag slot. (#29)",
+            "Stop evaluating shirts for upgrades and locks. (#28)",
+            "Exclude tabard and bags from locked gear slots. (#27)",
+            "Put Scan Bags above Evaluation and add Ignored gear items. (#26)",
+            "Drop the master lock-slots toggle; checked slots are locked. (#25)",
+            "Add Forever Keep list tab and drop non-Forever crafting tools. (#23)",
+            "Show locked gear slots as a compact checkbox grid. (#24)",
+            "Fix duplicate TYGEAR binding header warning. (#22)",
+            "Stop Override Pawn scale from cycling on mouse wheel. (#21)",
+            "Rewrite README for WoW Forever players (#20)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "3752ebbbee480f736240e2eb242de6632aab7d5ef5418783b487858188d41c05"
+      },
+      "version": "1-0-1-release"
+    },
+    {
+      "id": 3,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-13",
+          "lines": [
+            "Recognize every WoW Forever reagent bag. (#51)",
+            "Equip reagent bags with PutItemInBag(35). (#50)",
+            "Move a reagent bag into the reagent bag slot on /tg scan. (#49)",
+            "Equip reagent bags into the reagent bag slot (#48)",
+            "Equip reagent bags in the reagent bag slot. (#47)",
+            "Limit TOC Interface to WoW Forever 16001. (#46)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "c6fe082ac2a02eb0248e04175db169ca76ce87b5182c3769472a7fa7503a9b93"
+      },
+      "version": "1-0-2-release"
+    },
+    {
+      "id": 4,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-13",
+          "lines": [
+            "Hide Pawn scale options unless Pawn is the selected system. (#55)",
+            "Give MythicSim profiles a tiny Armor weight for low-level upgrades. (#54)",
+            "Add MythicSim stat weights with selectable Pawn fallback. (#53)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "eebaa9a78eb5f96d3cb3882d60f76952df1a97d678cf0feb96f5514d17659e1a"
+      },
+      "version": "1-0-3-release"
+    },
+    {
+      "id": 5,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-13",
+          "lines": [
+            "Print bag scores as \"6 slots\" instead of bare numbers. (#57)",
+            "Fix profession bag slot counts and print bag scores as integers. (#56)",
+            "Detect reagent bags via item class APIs, not names or IDs. (#52)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "f3129b82c48e995f5fd554ec31a3f705b7e4e68e3236ed11a1d1a0c1516d0775"
+      },
+      "version": "1-0-4-release"
+    },
+    {
+      "id": 6,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-13",
+          "lines": [
+            "Collapse empty weapon pairing text to a single \"nothing\". (#62)",
+            "Say \"better than nothing\" without a \"(0 slots)\" score. (#61)",
+            "Allow shields into an empty off-hand on Forever None profiles. (#60)",
+            "Only use weapon pairing scores against two-handers. (#59)",
+            "Fix offhand shield scoring when armor/block are missing from tooltips. (#58)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "f33e04e1ed9957c6fe18a6fd0a8023de48eb331489387f2789eb05cdcf8abf43"
+      },
+      "version": "1-0-5-release"
+    },
+    {
+      "id": 7,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-13",
+          "lines": [
+            "Floor unused primary weights so jewelry scores above 0. (#66)",
+            "Fix rings scoring as 0 from partial secret tooltips. (#65)",
+            "Score weapons from tooltip damage/speed with offline swing EP. (#64)",
+            "Weight weapon DPS for melee MythicSim profiles. (#63)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "801bb530117911d8040376acabb81acc0282f5138affae9b77711aa85247fec4"
+      },
+      "version": "1-0-6-release"
+    },
+    {
+      "id": 8,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-14",
+          "lines": [
+            "Fix import box Enter misalignment and drop bogus spec count. (#72)",
+            "Detect the Feral talent tree from trait points. (#71)",
+            "Show the active talent spec and move equip gear under Loot. (#70)",
+            "Show MythicSim values in personal weights and add a reset. (#69)",
+            "Start personal weights from MythicSim and shorten import/export. (#68)",
+            "Add Personal Stat Weights as a third scoring system. (#67)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "738b5f557c0264079241403096cc5ff2c7dd72226c59d827f286814694b2c2f9"
+      },
+      "version": "1-0-7-release"
+    },
+    {
+      "id": 9,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-14",
+          "lines": [
+            "Treat Pawn as optional in the stat weight UI. (#73)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "d4e4b0b17022f324e42f009793e2ac872731c2f6b6d57d57dcdbeafc5a0cc69f"
+      },
+      "version": "1-0-8-release"
+    },
+    {
+      "id": 10,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-15",
+          "lines": [
+            "Add Forever Leveling BiS as an optional stat weight engine. (#74)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "46b2aa54a7f627a2d39537af1039f3551bddeba5b7a2dcfa3824fa9a0904d7a8"
+      },
+      "version": "1-0-9-release"
+    },
+    {
+      "id": 11,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-15",
+          "lines": [
+            "Fix NEED rolls on gear that scores worse than what you are wearing. (#77)",
+            "Keep profession tools out of the editable keep-list box. (#76)",
+            "Always keep profession weapon tools from being sold. (#75)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "43a9a6a5a67d1e73131fef7d7bda7a90f5dcd25698bd1c32f784c1d0f6686c59"
+      },
+      "version": "1-0-10-release"
+    },
+    {
+      "id": 12,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-15",
+          "lines": [
+            "Fix tooltip crash on ammo and stop scoring non-gear slots. (#78)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "ddd91dabf1bfe738afa0e8caf7d400de7f0587bb9d09f193b497daef0f7e249b"
+      },
+      "version": "1-0-11-release"
+    },
+    {
+      "id": 13,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-15",
+          "lines": [
+            "Stop shield specs from ranking a slow weapon above higher DPS. (#82)",
+            "Mark sellable white gear as junk even when GetItemInfo is empty. (#81)",
+            "Mark bag upgrades in Baganator like vendor junk. (#80)",
+            "Never score gear below zero; fix ranged speed handling (#79)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "547a0a0dcfbecef303a076fac8e37188098bdf55f44aee3dab3c3cae9cbbf32b"
+      },
+      "version": "1-0-12-release"
+    },
+    {
+      "id": 14,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-16",
+          "lines": [
+            "Let keep-list gear fill empty slots. (#84)",
+            "Keep Novice's Practice Wand from being sold. (#83)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "8da071f7f109d81a39027cec1cc581f18a4099964e53634a38038206ef9a0664"
+      },
+      "version": "1-0-13-release"
+    },
+    {
+      "id": 15,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-17",
+          "lines": [
+            "Add chat verbosity and an upgrade-chime toggle to the options menu. (#85)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "78acff44fac78648134f83cc400b2697e98c744ea596c7ea7bb1b357dc0112f9"
+      },
+      "version": "1-0-14-release"
+    },
+    {
+      "id": 16,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-17",
+          "lines": [
+            "Play MapPing by file id from Blizzard's play icon. (#88)",
+            "Play MagicClick.ogg from a triangle button (#87)",
+            "Add a Play button next to the upgrade chime setting. (#86)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "4d834ef3f430315a9694282149edb7f128457bc09f988224ea3d196cc122b455"
+      },
+      "version": "1-0-15-release"
+    },
+    {
+      "id": 17,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-18",
+          "lines": [
+            "Put upgrade-sound preview left of the info button. (#98)",
+            "Style Ignored, Need, and Personal tabs like the main settings blocks. (#97)",
+            "Move setting descriptions onto compact info hover buttons. (#96)",
+            "Fix settings block row hover and truncated descriptions. (#95)",
+            "Waypoint-style section blocks for settings (no sidebar) (#94)",
+            "Revert Waypoint-style settings menu (PRs #90–#92) (#93)",
+            "Build list settings tabs on first show with real sizes. (#92)",
+            "Fix empty settings tabs, footer gap, and bottom clipping. (#91)",
+            "Restyle the settings menu after Waypoint UI. (#90)",
+            "Keep a soulbound bag equipped when an equal bag can be unequipped. (#89)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "d84a9f9703fe9c47f60e5887d5ff9a9e5c0a144117aa4c0230a08508c71a3634"
+      },
+      "version": "1-0-16-release"
+    },
+    {
+      "id": 18,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-18",
+          "lines": [
+            "Align options scrollbars into the content gutter. (#99)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "b843d77b1396edd260003980dd954e128e2294100e8e6980b6e2971a6729ee49"
+      },
+      "version": "1-0-17-release"
+    },
+    {
+      "id": 19,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-19",
+          "lines": [
+            "Allow 2h specs to put a shield in an empty off-hand. (#102)",
+            "Compare a lone 1H swap against the equipped 2H, not nothing. (#101)",
+            "Allow 2h specs to equip a better one-hander over a junk two-hander. (#100)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "4861648de4ac7ccc2b5fcd9b68a0d5d6ee2f02b6b6b8911d394334d5996c73de"
+      },
+      "version": "1-0-18-release"
+    },
+    {
+      "id": 20,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-19",
+          "lines": [
+            "Pick multi-slot gear by score improvement, not lowest absolute score. (#103)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "17ad4ee984aad338c1f6dd510bb49baf4a51302cbd403beb9520cd5f6bf27d00"
+      },
+      "version": "1-0-19-release"
+    },
+    {
+      "id": 21,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-20",
+          "lines": [
+            "Show only the player's class specs in specialization dropdowns. (#106)",
+            "Shorten secondary-spec option label to (offspec). (#105)",
+            "Add optional secondary-spec offspec rolling. (#104)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "4e4dce77a33aeb5a58883f423430fe2b82f0e212834ee28cf1cf60de7fd5e80e"
+      },
+      "version": "2-0-0-release"
+    },
+    {
+      "id": 22,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-20",
+          "lines": [
+            "Fix offspec loot-roll chat pattern building on Forever. (#107)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "081644c39d952a59f04c7845d242b66d208eb27f48726cb18dc29f928b1e8557"
+      },
+      "version": "2-0-1-release"
+    },
+    {
+      "id": 23,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-21",
+          "lines": [
+            "Add option to hide key binding hint lines in tooltips. (#108)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "eedef67b4c6dbd4ea355587ef54424549c01b76be286bb7352877af4b0bbe9d2"
+      },
+      "version": "2-0-2-release"
+    },
+    {
+      "id": 24,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-21",
+          "lines": [
+            "Stop adding Item ID lines to item tooltips. (#109)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "d96bf46a7631c04326bb9287499f58bf3e7cb3fc387b9bc2a2934e690f141a48"
+      },
+      "version": "2-0-3-release"
+    },
+    {
+      "id": 25,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-21",
+          "lines": [
+            "Treat caster off-hand frills as valid for Shadow Priest and other 1H+OH setups. (#110)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "0fc75e1d938d73f37842ff2bc2631cf8cd2784a92110815acdd71a0bec31d13f"
+      },
+      "version": "2-0-4-release"
+    },
+    {
+      "id": 26,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-21",
+          "lines": [
+            "Stop FLB wand rangedDps from marking caster frills invalid. (#111)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "d0844cda75c19c2fe88bac88056634154c0136ca9b888e61230d8a2a31ccdf61"
+      },
+      "version": "2-0-5-release"
+    },
+    {
+      "id": 27,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-21",
+          "lines": [
+            "Split Keep onto its own tab and add a Greed List. (#113)",
+            "Reorder Ignored List so ignored items follow the add box. (#112)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "dcb6461607b00d2b2a901e3e829e90a2a8639009a6288c03e3f516daec0db1c5"
+      },
+      "version": "2-0-6-release"
+    },
+    {
+      "id": 28,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-21",
+          "lines": [
+            "Leave crafting patterns for manual rolls, the same as mounts."
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "0fc8af987d3830845eb598b9c84273a2cf6dd84e8273ad8ae02480e5f9f5870e"
+      },
+      "version": "2-0-7-release"
+    },
+    {
+      "id": 29,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-22",
+          "lines": [
+            "Keep worn fishing gear from being replaced by higher-scoring gear. (#114)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "566d65647f59afbfc799352777209b78dc35087877133f2ff4234a4d46b683bc"
+      },
+      "version": "2-0-8-release"
+    },
+    {
+      "id": 30,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-22",
+          "lines": [
+            "Equip both weapon hands in one pass without staggered refresh. (#116)",
+            "Swap worn weapons into the correct hands during scan. (#115)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "890804912c569223d538ee7b4cb107bad1fb36675ad09996b56e018a737a1c0c"
+      },
+      "version": "2-0-9-release"
+    },
+    {
+      "id": 31,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-29",
+          "lines": [
+            "Apply secondary spec changes from the options menu. (#123)",
+            "Keep the chosen secondary specialization across sessions. (#122)",
+            "Apply starting weights immediately and color the active spec. (#121)",
+            "Let personal stat weights start from a chosen source. (#120)",
+            "Roll on weapons the class can still learn before the skill is trained. (#119)",
+            "Leave profession-skill gear for manual loot rolls. (#118)",
+            "Split automatic rolling for greens and BoP blues. (#117)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "41c983ec6a7782db84305b7c569c73cd2e7075b8d535cd88d6c30880ecc92ccd"
+      },
+      "version": "2-0-10-release"
+    },
+    {
+      "id": 32,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-29",
+          "lines": [
+            "Clean up loot and vendor option labels and menus. (#130)",
+            "Add the three-way roll menu for green gear. (#128)",
+            "Leave BoE Need if upgrade rolls open when the item is not an upgrade. (#127)",
+            "Replace BoE roll checkboxes with a three-way menu. (#126)",
+            "Fix BoE roll menus so Always Need can be selected. (#125)",
+            "Split epic rolls and soul-binding by bind type, and add a BoE Need menu. (#124)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "18d993be98f320e13635477ece8281d699c6ec112002da4a2cdb7fe2cc04f989"
+      },
+      "version": "2-0-11-release"
+    },
+    {
+      "id": 33,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-29",
+          "lines": [
+            "Greed green Need if upgrade rolls that are not upgrades. (#131)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "51fd57ead85bdb92f453448f34518c252baa6e065da70722e0b612860339c005"
+      },
+      "version": "2-0-12-release"
+    },
+    {
+      "id": 34,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-30",
+          "lines": [
+            "Use quality names for rarity labels and shorten tooltip options. (#133)",
+            "Show soul-binding as a rarity × BoP/BoE checkbox grid. (#132)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "b5d42cfada1f458effeb8a105df38ce57a241cdce6ea8ce6726180003a20d7ac"
+      },
+      "version": "2-0-13-release"
+    },
+    {
+      "id": 35,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-30",
+          "lines": [
+            "Greed unlearnable weapons, but leave BoE rare and epic rolls. (#137)",
+            "Drive auto-equip from the soul-binding grid cells. (#136)",
+            "Move Automatically equip gear into the Soul-binding grid. (#135)",
+            "Greed BoE uncommon gear when it is not an upgrade. (#134)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "c05dd6326e63b16c00ec948aef5c22bf8904fff4db49c802850d5f89bbdacd0e"
+      },
+      "version": "2-0-14-release"
+    },
+    {
+      "id": 36,
+      "notes": {
+        "enUS": {
+          "date": "2026-11-30",
+          "lines": [
+            "Equip already-soulbound untradeable rares and epics. (#138)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "5f6ab7143f814c43cf0d7beb051105aa24c038d2c2090e1bc6805f7c939a47dd"
+      },
+      "version": "2-0-15-release"
+    },
+    {
+      "id": 37,
+      "notes": {
+        "enUS": {
+          "date": "2026-12-01",
+          "lines": [
+            "Match the settings version line to TooltipReclaimer. (#143)",
+            "Ignore ranged weapon damage for rogues and warriors. (#142)",
+            "Show the last-updated date on source checkouts. (#141)",
+            "Prefer a rogue's +1 weapon damage over +12 ranged attack power. (#140)",
+            "Show the addon version on the settings screen (#139)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "2823cb6b3cbbe64cb78554f60893314cbf4282f923a4356249e6343bccaabf3f"
+      },
+      "version": "2-0-16-release"
+    },
+    {
+      "id": 38,
+      "notes": {
+        "enUS": {
+          "date": "2026-12-02",
+          "lines": [
+            "Stamp the source checkout date for 3.0.0.",
+            "Batch gear upgrades into one equip pass. (#146)",
+            "Fix main-chunk local limit by making the item-info cache global. (#145)",
+            "Cache parsed gear info and skip duplicate bag tooltip scans. (#144)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "ca894df2c0de8458591c77167c8e6681ee9eca4afca2dbe9806e480674f1d974"
+      },
+      "version": "3-0-0-release"
+    },
+    {
+      "id": 39,
+      "notes": {
+        "enUS": {
+          "date": "2026-12-02",
+          "lines": [
+            "Compare held off-hands to the worn rogue off-hand. (#148)",
+            "Stamp the source checkout date for 3.0.0. (#147)",
+            "Batch gear upgrades into one equip pass. (#146)",
+            "Fix main-chunk local limit by making the item-info cache global. (#145)",
+            "Cache parsed gear info and skip duplicate bag tooltip scans. (#144)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "2214310af41c2f29ecad1f3685df0e8d6d6c0ede5ccf8022b3d144acd07d8df2"
+      },
+      "version": "3-0-1-release"
+    },
+    {
+      "id": 40,
+      "notes": {
+        "enUS": {
+          "date": "2026-12-05",
+          "lines": [
+            "Ask before equipping crafted bind-on-equip upgrades. (#151)",
+            "Print a vendor sale total as the last message. (#150)",
+            "Color the word red and the quoted tooltip text in chat. (#149)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "c918979487003f90abaf7a6e34014cc9a46051530cf58ffa53e5e73843f94651"
+      },
+      "version": "3-0-2-release"
+    },
+    {
+      "id": 41,
+      "notes": {
+        "enUS": {
+          "date": "2026-12-07",
+          "lines": [
+            "Show TyGear as its own keybinding category. (#153)",
+            "Guard equipped GUID lookup before the gear scan. (#152)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "0927261cc3799922a6fc5b27fbd55a1224d0e149a1429493172afd1d538449f8"
+      },
+      "version": "3-0-3-release"
+    },
+    {
+      "id": 42,
+      "notes": {
+        "enUS": {
+          "date": "2026-12-08",
+          "lines": [
+            "Add gamepad controls for lists, options, and vendor selling. (#155)",
+            "Avoid gamepad taint on crafted equip confirm. (#154)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "ad60347cb85fe2beabb181f2a7cb8b0f421dfe497bdbfff455871eb5f7d15cfa"
+      },
+      "version": "3-0-4-release"
+    },
+    {
+      "id": 43,
+      "notes": {
+        "enUS": {
+          "date": "2026-12-09",
+          "lines": [
+            "Remove the gamepad Y list menu. (#170)",
+            "Open TyGear's own list on Y. (#169)",
+            "Keep the Y menu on the gamepad cursor. (#168)",
+            "Stop options scrolling from tainting smart navigation. (#167)",
+            "Keep gamepad setup off the settings-load event. (#166)",
+            "Keep the Y menu off the gamepad binding set. (#165)",
+            "Make the fakedrop toast draggable. (#164)",
+            "Stop Blizzard templates from instantly hiding fakedrop. (#163)",
+            "Keep fakedrop toast open for inspection. (#162)",
+            "Open the gamepad need, greed, and ignore menu from Y. (#161)",
+            "Build fakedrop from Forever's MKBGroupLootFrameTemplate. (#160)",
+            "Keep fakedrop off the gamepad focus manager. (#159)",
+            "Make fakedrop use Forever's real GroupLootFrame UI. (#158)",
+            "Add /tg fakedrop to simulate group loot rolls for testing. (#157)",
+            "Restore gamepad controls on the crafted equip prompt. (#156)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "def290e4ef346e2b65dfbecdf11232cc8edc56b71a428880b09489033937496e"
+      },
+      "version": "3-0-5-release"
+    },
+    {
+      "id": 44,
+      "notes": {
+        "enUS": {
+          "date": "2026-12-09",
+          "lines": [
+            "Fix equipped cache wiping live slot info to nothing. (#174)",
+            "Fix TyGearPrintItem nil-concat on sparse equipped info. (#173)",
+            "Hide redundant equipped score on self tooltips. (#172)",
+            "Reduce Lua 5.1 GC and widget thrash on bag/equip hot paths. (#171)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "ae93406629ed01f8c39b66170154a39fd7f058d0fccaa00d66368bda96a73201"
+      },
+      "version": "3-0-6-release"
+    },
+    {
+      "id": 45,
+      "notes": {
+        "enUS": {
+          "date": "2026-12-11",
+          "lines": [
+            "Skip bind-blocked BoP blues without failing equip batches. (#175)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "ef1a5feb9ed1f1a6553f0fdcf90168206f0253cb739231df05a75f331e953013"
+      },
+      "version": "3-0-7-release"
+    },
+    {
+      "id": 46,
+      "notes": {
+        "enUS": {
+          "date": "2026-12-14",
+          "lines": [
+            "Remove trash samples from Roll Sanity Check. (#182)",
+            "Show Forever Leveling BiS tooltips as Spec: value +x%. (#181)",
+            "Ignore level-requirement red text for auto-equip gates. (#180)",
+            "Keep Roll Sanity Check reasons clear of the outcome column. (#179)",
+            "Guard Item:CreateFrom* against nil and non-string links. (#178)",
+            "Keep TyGear.lua under Lua 5.1's 200-local limit. (#177)",
+            "Add Roll Sanity Check for sample loot-roll outcomes. (#176)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "0f4d88f72f30c85186c59ede6176703683aca76e7480ca57d5b6520ed552c6cf"
+      },
+      "version": "3-0-8-release"
+    },
+    {
+      "id": 47,
+      "notes": {
+        "enUS": {
+          "date": "2026-12-16",
+          "lines": [
+            "Avoid redundant item lookups during bag scans and benchmark warm reads (#185)",
+            "Fix Forever gamepad options focus and stick scroll safely. (#187)",
+            "Apply Spec Name tooltip format for all weight modes. (#186)",
+            "Enforce Crafted soulbind cell on EQUIP_BIND_*. (#184)",
+            "Gate auto-equip on item min level vs UnitLevel. (#183)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "b8109fbd3e2ed273bff3eeaff13d3adbd5feea59dd180b37796d30f20aaafd0e"
+      },
+      "version": "3-0-9-release"
+    },
+    {
+      "id": 48,
+      "notes": {
+        "enUS": {
+          "date": "2026-12-16",
+          "lines": [
+            "Only run secondary bag scan when offspec decide path needs it. (#190)",
+            "Fix ignored loot calling ConsiderAllItems before resolve. (#189)",
+            "Fix poor/common upgrades printing Equipping without swapping. (#188)"
+          ]
+        }
+      },
+      "sha256": {
+        "enUS": "6762252e61fd39d4145b44022a76b98338539a7341000db4f2246c9d50d7f399"
+      },
+      "version": "3-0-10-release"
+    }
+  ],
+  "fallback": "enUS",
+  "languages": [
+    "enUS"
+  ],
+  "profiles": {},
+  "schema": 1,
+  "strategy": "sequence"
+}
