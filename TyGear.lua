@@ -19487,12 +19487,34 @@ function TyGearGetEquippedSlotFromItemGUID(guid)
 	-- Quest-log item tooltips run before the first gear scan, when this table is still nil.
 	if (not guid) or (not TyGearEquippedItems) then return end
 	for slot,item in pairs(TyGearEquippedItems) do
-		if item.info and (item.info.guid == guid) and item.equipped then return slot end
+		-- 2H weapons live on the virtual tabard slot after SyncTwoHandTabardSlot; MH.equipped
+		-- is cleared. Match GUID on any non-empty worn parse, including that tabard copy.
+		if item.info and (not item.info.empty) and item.info.guid == guid then
+			if item.equipped or slot == INVSLOT_TABARD then
+				return slot
+			end
+		end
+	end
+end
+
+-- ShoppingTooltip / hyperlink parses often have no GUID. Match worn gear by link,
+-- including the virtual 2H tabard slot. Do not match bare item id (bag duplicates).
+function TyGearGetEquippedSlotFromItemIdentity(guid, link)
+	if guid then
+		local slot = TyGearGetEquippedSlotFromItemGUID(guid)
+		if slot then return slot end
+	end
+	if (not TyGearEquippedItems) or (not link) then return end
+	for slot, item in pairs(TyGearEquippedItems) do
+		local worn = item and item.info
+		if worn and (not worn.empty) and worn.link == link and (item.equipped or slot == INVSLOT_TABARD) then
+			return slot
+		end
 	end
 end
 
 -- Tooltip is for the item already worn in that slot (character panel, or equivalent).
--- Prefer an equipped-slot result; fall back to GameTooltip:IsEquippedItem and GUID match.
+-- Prefer an equipped-slot result; fall back to GameTooltip:IsEquippedItem and GUID/link match.
 function TyGearIsTooltipViewingEquippedItem(equippedSlot, guid, info, tooltip)
 	if equippedSlot then
 		return equippedSlot
@@ -19500,10 +19522,10 @@ function TyGearIsTooltipViewingEquippedItem(equippedSlot, guid, info, tooltip)
 	if tooltip and tooltip.IsEquippedItem and tooltip:IsEquippedItem(tooltip) then
 		return true
 	end
-	local checkGuid = guid or (info and info.guid)
-	if checkGuid then
-		return TyGearGetEquippedSlotFromItemGUID(checkGuid)
-	end
+	return TyGearGetEquippedSlotFromItemIdentity(
+		guid or (info and info.guid),
+		info and info.link
+	)
 end
 
 -- Do not print the (equipped) comparison line when the tooltip target is that same item.
@@ -19628,13 +19650,21 @@ function TyGearGetSpecPercentTooltipSpecLabel()
 end
 
 -- "(won't equip)" belongs on the item TyGear will not put on — never on gear already
--- worn (ShoppingTooltip / paperdoll). Unusable candidates still get it; Spec comparison
--- also tags a worse non-upgrade so the label sits on the losing side, not the equipped win.
+-- worn (ShoppingTooltip / paperdoll). Same rules for armor and weapons (including 2H):
+-- never on the better/equipped side; only on a worse non-upgrade or an unusable candidate.
+-- Unusable + score >= equipped baseline only labels when this is a candidate comparison
+-- (showComparisonOutcome): covers unusable upgrades without re-labeling the worn winner
+-- when 2H equipped detection or ShoppingTooltip naming misses.
 function TyGearShouldShowWontEquipTooltipLabel(info, viewingEquipped, isShoppingTooltip, thisScore, compareAgainst, showComparisonOutcome)
 	if viewingEquipped or isShoppingTooltip then
 		return false
 	end
+	local beatsOrTies = thisScore ~= nil and compareAgainst ~= nil and thisScore >= compareAgainst
 	if info and info.unusable == 1 then
+		if beatsOrTies then
+			-- Unusable upgrade candidate only (bag/loot compare), not the worn winner.
+			return showComparisonOutcome == true
+		end
 		return true
 	end
 	if showComparisonOutcome and thisScore ~= nil and compareAgainst ~= nil then
@@ -19646,10 +19676,11 @@ end
 function TyGearTooltipHook(tooltip, tooltipData)
 	if (not TyGearDB.ScoreInTooltips) then return end
 	local tooltipName = tooltip:GetName()
+	local isShoppingTooltip = tooltipName == "ShoppingTooltip1" or tooltipName == "ShoppingTooltip2"
+		or (type(tooltipName) == "string" and string.find(tooltipName, "ShoppingTooltip", 1, true) ~= nil)
 	if (not (
 		tooltipName=="GameTooltip"
-		or tooltipName=="ShoppingTooltip1"
-		or tooltipName=="ShoppingTooltip2"
+		or isShoppingTooltip
 		or tooltipName=="ItemRefTooltip"
 		or tooltipName=="AtlasLootTooltip"
 	)) then
@@ -19657,7 +19688,6 @@ function TyGearTooltipHook(tooltip, tooltipData)
 	end
 	if (not TyGearCurrentWeighting) then TyGearSetStatWeights() end
 	local isAComparisonTooltip = (tooltipName ~= "GameTooltip") and (tooltipName ~= "AtlasLootTooltip")
-	local isShoppingTooltip = tooltipName == "ShoppingTooltip1" or tooltipName == "ShoppingTooltip2"
 	local name, link, equipped, guid
 	if tooltip.GetPrimaryTooltipData or tooltip.GetTooltipData then
 		if not tooltipData then
@@ -19667,12 +19697,14 @@ function TyGearTooltipHook(tooltip, tooltipData)
 		guid = tooltipData.guid or ((not isAComparisonTooltip) and TyGearDetectHoveredItemGUID())
 		name = tooltipData.lines[1].leftText
 		link = tooltipData.hyperlink or (guid and C_Item.GetItemLinkByGUID(guid))
-		-- Same equipped detection as the legacy GetItem path (GUID alone often misses paperdoll).
-		equipped = (tooltip.IsEquippedItem and tooltip:IsEquippedItem(tooltip)) or (guid and TyGearGetEquippedSlotFromItemGUID(guid))
+		-- Same equipped detection as the legacy GetItem path (GUID alone often misses paperdoll / 2H tabard).
+		equipped = (tooltip.IsEquippedItem and tooltip:IsEquippedItem(tooltip))
+			or TyGearGetEquippedSlotFromItemIdentity(guid, link)
 	elseif tooltip.GetItem then
 		name, link = tooltip:GetItem()
 		guid = (not isAComparisonTooltip) and TyGearDetectHoveredItemGUID()
-		equipped = tooltip.IsEquippedItem and tooltip:IsEquippedItem(tooltip) or (guid and TyGearGetEquippedSlotFromItemGUID(guid))
+		equipped = (tooltip.IsEquippedItem and tooltip:IsEquippedItem(tooltip))
+			or TyGearGetEquippedSlotFromItemIdentity(guid, link)
 	end
 	if not link then
 		if not guid then
@@ -19691,7 +19723,9 @@ function TyGearTooltipHook(tooltip, tooltipData)
 	if (not isAComparisonTooltip) and (not info.guid) then
 		info.guid = guid
 	end
-	-- Re-check after ReadItemInfo may have filled info.guid from the item object.
+	-- Re-check after ReadItemInfo may have filled info.guid / id from the item object.
+	-- 2H compares especially need link/id match: ShoppingTooltip often has no GUID, and the
+	-- worn parse lives on INVSLOT_TABARD after SyncTwoHandTabardSlot.
 	equipped = TyGearIsTooltipViewingEquippedItem(equipped, guid, info, tooltip)
 	local pawnScaleName
 	local pawnScaleLocalizedName
