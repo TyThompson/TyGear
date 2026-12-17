@@ -9723,7 +9723,7 @@ local function TyGearAddonVersionLabel()
 		version = getMetadata("TyGear", "Version")
 		updated = getMetadata("TyGear", "X-TyGear-Updated")
 	end
-	return TyGearVersionHeader(version, updated, date, "2026-12-13") -- tygear-source-updated
+	return TyGearVersionHeader(version, updated, date, "2026-12-17") -- tygear-source-updated
 end
 
 local function optionsSetup(optionsMenu)
@@ -19627,6 +19627,22 @@ function TyGearGetSpecPercentTooltipSpecLabel()
 	return spec
 end
 
+-- "(won't equip)" belongs on the item TyGear will not put on — never on gear already
+-- worn (ShoppingTooltip / paperdoll). Unusable candidates still get it; Spec comparison
+-- also tags a worse non-upgrade so the label sits on the losing side, not the equipped win.
+function TyGearShouldShowWontEquipTooltipLabel(info, viewingEquipped, isShoppingTooltip, thisScore, compareAgainst, showComparisonOutcome)
+	if viewingEquipped or isShoppingTooltip then
+		return false
+	end
+	if info and info.unusable == 1 then
+		return true
+	end
+	if showComparisonOutcome and thisScore ~= nil and compareAgainst ~= nil then
+		return thisScore < compareAgainst
+	end
+	return false
+end
+
 function TyGearTooltipHook(tooltip, tooltipData)
 	if (not TyGearDB.ScoreInTooltips) then return end
 	local tooltipName = tooltip:GetName()
@@ -19641,6 +19657,7 @@ function TyGearTooltipHook(tooltip, tooltipData)
 	end
 	if (not TyGearCurrentWeighting) then TyGearSetStatWeights() end
 	local isAComparisonTooltip = (tooltipName ~= "GameTooltip") and (tooltipName ~= "AtlasLootTooltip")
+	local isShoppingTooltip = tooltipName == "ShoppingTooltip1" or tooltipName == "ShoppingTooltip2"
 	local name, link, equipped, guid
 	if tooltip.GetPrimaryTooltipData or tooltip.GetTooltipData then
 		if not tooltipData then
@@ -19666,7 +19683,10 @@ function TyGearTooltipHook(tooltip, tooltipData)
 	end
 	-- Link cache inside ReadItemInfo avoids re-parsing; remember last link for diagnostics.
 	TyGearLastTooltipScoreLink = link
-	local info = TyGearReadItemInfo(nil,nil,nil,nil,link,tooltipData)
+	-- Parse from a clean hyperlink tooltip, not the live Game/ShoppingTooltip data.
+	-- Comparison coloring paints worse stats red; feeding that into ReadItemInfo falsely
+	-- marks items unusable and can put "(won't equip)" on the equipped ShoppingTooltip side.
+	local info = TyGearReadItemInfo(nil,nil,nil,nil,link,nil)
 
 	if (not isAComparisonTooltip) and (not info.guid) then
 		info.guid = guid
@@ -19730,7 +19750,10 @@ function TyGearTooltipHook(tooltip, tooltipData)
 			local compareAgainst = TyGearGetSpecPercentTooltipCompareAgainst(info, lowestScoringEquippedItemScore)
 			compareAgainst = math.floor((compareAgainst or 0) * 1000) / 1000
 			local valueText = TyGearFormatSpecPercentTooltipValue(score, compareAgainst, showDelta)
-			if info.unusable == 1 then
+			local showWontEquip = TyGearShouldShowWontEquipTooltipLabel(
+				info, equipped, isShoppingTooltip, score, compareAgainst, showDelta
+			)
+			if showWontEquip then
 				valueText = (RED_FONT_COLOR_CODE or "").."(won't equip) "..(FONT_COLOR_CODE_CLOSE or "")..valueText
 			end
 			tooltip:AddDoubleLine(
@@ -19739,7 +19762,7 @@ function TyGearTooltipHook(tooltip, tooltipData)
 				HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b,
 				HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b
 			)
-			if (TyGearDB.ReasonsInTooltips == true) and info.unusable then
+			if (TyGearDB.ReasonsInTooltips == true) and showWontEquip and info.unusable then
 				tooltip:AddDoubleLine("TyGear: won't auto-equip",
 				info.reason,
 				RED_FONT_COLOR.r,RED_FONT_COLOR.g,RED_FONT_COLOR.b,
@@ -19759,11 +19782,15 @@ function TyGearTooltipHook(tooltip, tooltipData)
 				HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b)
 			end
 			local thisLabel = TyGearGetTooltipScoreThisLabel(equipped, shouldShowComparisonLine, shouldShowBestSet, info.numValidGearSlots)
+			local showWontEquip = TyGearShouldShowWontEquipTooltipLabel(
+				info, equipped, isShoppingTooltip, displayScore, displayEquipped,
+				shouldShowComparisonLine or shouldShowBestSet
+			)
 			tooltip:AddDoubleLine(scoreLinePrefix.." score"..thisLabel..":",
-			(((info.unusable == 1) and (RED_FONT_COLOR_CODE.."(won't equip) "..FONT_COLOR_CODE_CLOSE) or "")..displayScore) or "nil",
+			((showWontEquip and (RED_FONT_COLOR_CODE.."(won't equip) "..FONT_COLOR_CODE_CLOSE) or "")..displayScore) or "nil",
 			HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b,
 			scoreColor.r, scoreColor.g, scoreColor.b)
-			if (TyGearDB.ReasonsInTooltips == true) and info.unusable then
+			if (TyGearDB.ReasonsInTooltips == true) and showWontEquip and info.unusable then
 				tooltip:AddDoubleLine("TyGear: won't auto-equip",
 				info.reason,
 				RED_FONT_COLOR.r,RED_FONT_COLOR.g,RED_FONT_COLOR.b,
