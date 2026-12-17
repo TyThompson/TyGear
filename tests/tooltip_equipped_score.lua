@@ -68,7 +68,11 @@ local function loadFn(pattern)
 	chunk()
 end
 
+env.INVSLOT_TABARD = 19
+env.INVSLOT_MAINHAND = 16
+
 loadFn("function TyGearGetEquippedSlotFromItemGUID%(guid%)")
+loadFn("function TyGearGetEquippedSlotFromItemIdentity%(guid, link%)")
 loadFn("function TyGearIsTooltipViewingEquippedItem%(equippedSlot, guid, info, tooltip%)")
 loadFn("function TyGearShouldShowEquippedTooltipScoreLine%(viewingEquippedItem, shouldShowComparisonLine, shouldShowBestSet%)")
 loadFn("function TyGearGetTooltipScoreThisLabel%(viewingEquippedItem, shouldShowComparisonLine, shouldShowBestSet, numValidGearSlots%)")
@@ -104,6 +108,37 @@ local tooltipBag = {
 	IsEquippedItem = function() return false end,
 }
 eq(env.TyGearIsTooltipViewingEquippedItem(nil, nil, nil, tooltipBag), nil, "bag tooltip is not viewing equipped")
+
+-- 2H: SyncTwoHandTabardSlot parks the weapon on tabard and clears MH.equipped.
+local greathammerLink = "|cffa335ee|Hitem:279895::::::::16:::::::|h[Ironforge Greathammer]|h|r"
+local greathammerGuid = "Item-2H-GREATHAMMER"
+env.TyGearEquippedItems = {
+	[env.INVSLOT_MAINHAND] = { info = { empty = 1 }, equipped = nil, score = 0 },
+	[env.INVSLOT_TABARD] = {
+		info = { guid = greathammerGuid, link = greathammerLink, id = 279895 },
+		equipped = 1,
+		score = 195.68,
+	},
+}
+eq(
+	env.TyGearGetEquippedSlotFromItemGUID(greathammerGuid),
+	env.INVSLOT_TABARD,
+	"2H guid resolves via tabard slot"
+)
+eq(
+	env.TyGearGetEquippedSlotFromItemIdentity(nil, greathammerLink),
+	env.INVSLOT_TABARD,
+	"2H ShoppingTooltip without guid matches worn link on tabard"
+)
+eqTruthy(
+	env.TyGearIsTooltipViewingEquippedItem(nil, nil, { link = greathammerLink, id = 279895 }, tooltipBag),
+	"2H hyperlink tooltip is viewing equipped via tabard link"
+)
+eq(
+	env.TyGearIsTooltipViewingEquippedItem(nil, nil, { link = "|cffffffff|Hitem:15397|h[Oakthrush Staff]|h|r", id = 15397 }, tooltipBag),
+	nil,
+	"2H bag staff is not viewing equipped"
+)
 
 -- Self-equipped: never show the (equipped) line; always label (this).
 eq(env.TyGearShouldShowEquippedTooltipScoreLine(true, true, false), false, "self: hide equipped even if comparison would show")

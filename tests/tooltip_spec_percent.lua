@@ -211,5 +211,27 @@ eq(
 	false,
 	"no comparison outcome: worse alone is not won't-equip"
 )
+-- 2H weapon compare: better equipped side (Greathammer 195 vs staff 90) must not get the
+-- label when equipped/shopping detection misses but score still wins/ties the baseline.
+eq(
+	env.TyGearShouldShowWontEquipTooltipLabel({ unusable = 1 }, false, false, 195.68, 195.68, false),
+	false,
+	"2H better side with false unusable and no candidate compare: no won't-equip"
+)
+eq(
+	env.TyGearShouldShowWontEquipTooltipLabel({ unusable = 1 }, false, false, 195.68, 90.037, false),
+	false,
+	"2H better score than baseline without candidate compare: no won't-equip"
+)
+eq(
+	env.TyGearShouldShowWontEquipTooltipLabel({}, false, false, 90.037, 195.68, true),
+	true,
+	"2H worse staff candidate gets won't-equip from score compare"
+)
+eq(
+	env.TyGearShouldShowWontEquipTooltipLabel({ unusable = 1 }, false, false, 90.037, 195.68, true),
+	true,
+	"2H worse unusable staff candidate gets won't-equip"
+)
 
 print("tooltip spec percent: ok")
