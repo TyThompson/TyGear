@@ -14,6 +14,7 @@ list stays within Addon Gazette API limits.
 
 ### Fixed
 
+- Do not cancel player-initiated equip-bind / soulbind dialogs when a soul-binding cell is off; only refuse binds from TyGear's own auto-equip path.
 - Trigger the upgrade scan after out-of-combat loot via hardened CHAT_MSG_LOOT classification, LOOT_CLOSED backup, and combat-end deferred flush.
 
 ## [3-0-16-release] - 2026-12-16

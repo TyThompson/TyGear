@@ -12511,14 +12511,12 @@ TyGearFrame:SetScript("OnEvent", function (this, event, arg1, arg2, arg3, arg4, 
 		if TyGearShouldAutoConfirmEquipBind(rarity, boe, bop, isCrafted, cursorItemID) then
 			EquipPendingItem(arg1)
 		else
-			-- Soul-binding cell is off for this bind type. Skip the blocked piece in any
-			-- active equipbatch so greens and other allowed upgrades still finish, then
-			-- cancel the pending equip so the cursor is not stuck on the bind dialog.
-			if TyGearSkipEquipBatchPiecesNeedingBind then
-				TyGearSkipEquipBatchPiecesNeedingBind(cursorItemID, link, rarity, boe, bop)
-			end
-			if TyGearCancelPendingEquipBind then
-				TyGearCancelPendingEquipBind(event)
+			-- Soul-binding cell is off for this bind type. Drop matching TyGear equips so
+			-- the rest of an equipbatch can finish. Only hide the Blizzard dialog when
+			-- TyGear itself owns the pending equip — player clicks / drag-equip keep the
+			-- confirmation so they can Accept and soulbind manually.
+			if TyGearHandleRefusedEquipBind then
+				TyGearHandleRefusedEquipBind(cursorItemID, link, rarity, boe, bop, event)
 			end
 		end
 	elseif event == "MERCHANT_SHOW" then
@@ -18908,14 +18906,17 @@ end
 
 -- When EQUIP_BIND_* is refused, drop matching pieces from the active equipbatch so the
 -- rest of the batch (greens, other allowed upgrades) can still finish.
+-- Returns true when at least one TyGear equip matched (addon owns this pending bind).
 function TyGearSkipEquipBatchPiecesNeedingBind(itemID, link, rarity, boe, bop)
-	if not TyGearActionQueue then return end
+	if not TyGearActionQueue then return false end
+	local matched = false
 	for _, action in ipairs(TyGearActionQueue) do
 		if action and action.t and action.action == "equipbatch" then
 			if action.pieces then
 				local kept = {}
 				for _, spec in ipairs(action.pieces) do
 					if TyGearSpecMatchesBindItem(spec, itemID, link) then
+						matched = true
 						TyGearMarkSpecBindSkipped(spec, rarity, boe, bop)
 					else
 						kept[#kept + 1] = spec
@@ -18924,24 +18925,44 @@ function TyGearSkipEquipBatchPiecesNeedingBind(itemID, link, rarity, boe, bop)
 				action.pieces = kept
 			end
 			if action.weapon and TyGearSpecMatchesBindItem(action.weapon, itemID, link) then
+				matched = true
 				TyGearMarkSpecBindSkipped(action.weapon, rarity, boe, bop)
 				action.weapon = nil
 			elseif action.weapon and action.weapon.pairOffHand
 			and TyGearSpecMatchesBindItem(action.weapon.pairOffHand, itemID, link) then
+				matched = true
 				TyGearMarkSpecBindSkipped(action.weapon.pairOffHand, rarity, boe, bop)
 				action.weapon.pairOffHand = nil
 			end
 		elseif action and action.t and action.action == "equip" then
 			if TyGearSpecMatchesBindItem(action, itemID, link) then
+				matched = true
 				TyGearMarkSpecBindSkipped(action, rarity, boe, bop)
 				action.t = nil
 			elseif action.pairOffHand and TyGearSpecMatchesBindItem(action.pairOffHand, itemID, link) then
+				matched = true
 				TyGearMarkSpecBindSkipped(action.pairOffHand, rarity, boe, bop)
 				action.pairOffHand = nil
 			end
 		end
 	end
+	return matched
 end
+
+-- tygear-equip-bind-refuse:begin
+-- Soulbind cell off: skip matching TyGear equips, but only cancel Blizzard's dialog when
+-- TyGear owns the pending equip. Player-initiated binds keep the StaticPopup.
+function TyGearHandleRefusedEquipBind(itemID, link, rarity, boe, bop, event)
+	local matched = false
+	if TyGearSkipEquipBatchPiecesNeedingBind then
+		matched = TyGearSkipEquipBatchPiecesNeedingBind(itemID, link, rarity, boe, bop) and true or false
+	end
+	if matched and TyGearCancelPendingEquipBind then
+		TyGearCancelPendingEquipBind(event)
+	end
+	return matched
+end
+-- tygear-equip-bind-refuse:end
 
 -- Hide the equip-bind popup and clear a stuck cursor so later batch pieces can place.
 function TyGearCancelPendingEquipBind(event)
