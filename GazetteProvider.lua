@@ -1,5 +1,8 @@
 -- Addon Gazette generated provider v1.1 / SHA256 checked-in-justlevel-pattern
--- Checked-in provider (JustLevel pattern): stock adapter, short history, TOC-first load.
+-- Checked-in provider (JustLevel pattern): short history, TOC-first load.
+-- Forever TOC load treats a nil/false chunk return as "Error loading …/GazetteProvider.lua".
+-- Stock adapter early-returns nil without Gazette and returns Register's false on failure.
+-- TyGear keeps JustLevel's data shape but always returns true from this TOC chunk.
 -- Forever may keep an on-disk folder case that differs from package-as (e.g. tygear vs TyGear).
 -- Register must use C_AddOns' canonical folder name so /gazette check matches.
 local profile = {
@@ -10,6 +13,18 @@ local profile = {
     ["locale"] = "enUS",
 }
 local releases = {
+    {
+        ["changes"] = {
+            {
+                ["text"] = "Forever TOC load no longer fails on GazetteProvider when Gazette is absent or Register returns false.",
+                ["type"] = "fixed",
+            },
+        },
+        ["date"] = "2026-12-16",
+        ["headline"] = "Gazette provider loads cleanly on Forever",
+        ["id"] = 53,
+        ["version"] = "3-0-16-release",
+    },
     {
         ["changes"] = {
             {
@@ -46,117 +61,142 @@ local releases = {
         ["id"] = 50,
         ["version"] = "3-0-13-release",
     },
-    {
-        ["changes"] = {
-            {
-                ["text"] = "Add Addon Gazette API v1.1 patch notes provider (#191).",
-                ["type"] = "added",
-            },
-        },
-        ["date"] = "2026-12-16",
-        ["headline"] = "Patch notes in Addon Gazette",
-        ["id"] = 49,
-        ["version"] = "3-0-11-release",
-    },
 }
 
 -- Addon Gazette API v1.1. The host addon also works without Gazette.
 -- Structured changes follow Keep a Changelog 1.1.0 (https://keepachangelog.com/en/1.1.0/).
 -- Use added, changed, deprecated, removed, fixed or security. Gazette also supports important.
+--
+-- Forever-safe adapter (JustLevel data + truthy TOC return):
+-- 1) Always return true from this TOC chunk (nil/false is a Forever load failure).
+-- 2) pcall name resolution, Gazette probes, Register, and pending queue writes.
 local addonName = ...
--- Resolve the installed AddOns folder name Forever actually uses (case-sensitive).
-if type(addonName) == "string" and addonName ~= "" and C_AddOns and C_AddOns.GetAddOnInfo then
-    local canonical = C_AddOns.GetAddOnInfo(addonName)
-    if type(canonical) ~= "string" or canonical == "" then
-        if C_AddOns.GetNumAddOns then
-            local needle = addonName:lower()
-            for index = 1, C_AddOns.GetNumAddOns() do
-                local name = C_AddOns.GetAddOnInfo(index)
-                if type(name) == "string" and name:lower() == needle then
-                    canonical = name
-                    break
+
+pcall(function()
+    if type(addonName) == "string" and addonName ~= "" and C_AddOns and C_AddOns.GetAddOnInfo then
+        local canonical
+        local okInfo, info = pcall(C_AddOns.GetAddOnInfo, addonName)
+        if okInfo and type(info) == "string" and info ~= "" then
+            canonical = info
+        elseif C_AddOns.GetNumAddOns then
+            local okNum, total = pcall(C_AddOns.GetNumAddOns)
+            if okNum and type(total) == "number" then
+                local needle = addonName:lower()
+                for index = 1, total do
+                    local okName, name = pcall(C_AddOns.GetAddOnInfo, index)
+                    if okName and type(name) == "string" and name:lower() == needle then
+                        canonical = name
+                        break
+                    end
                 end
             end
         end
-    end
-    if type(canonical) == "string" and canonical ~= "" then
-        addonName = canonical
-    end
-end
-local api = _G.AddonGazette
-if api == nil and C_AddOns and C_AddOns.DoesAddOnExist then
-    if not C_AddOns.DoesAddOnExist("AddonGazette") then return end
-    if C_AddOns.GetAddOnEnableState and C_AddOns.GetAddOnEnableState("AddonGazette") == 0 then return end
-end
-
-local installed
--- A generator can prefill IDs of withdrawn releases outside the bundled history.
-local yankedIds = {}
-local count, last = 0, 0
-for index, release in pairs(releases) do
-    count = count + 1
-    if type(index) ~= "number" or index < 1 or index % 1 ~= 0 then
-        last = math.huge
-    elseif index > last then
-        last = index
-    end
-    if type(release) ~= "table" or type(release.id) ~= "number" then
-        installed = nil
-        break
-    end
-    if release.yanked then yankedIds[#yankedIds + 1] = release.id end
-    if not installed or release.id > installed.id then installed = release end
-end
-
--- Derive a plain text fallback only when the author did not supply one.
-local function addFallback(release)
-    if release.lines ~= nil then return end
-    local items = release.changes or release.blocks
-    local lines = {}
-    if type(items) == "table" then
-        for i, item in ipairs(items) do
-            if type(item) == "table" then lines[i] = item.text end
-        end
-    elseif type(release.markdown) == "string" then
-        for raw in release.markdown:gmatch("[^\r\n]+") do
-            local line = raw:gsub("\t", " "):gsub("^#+ +", ""):gsub("%*%*([^*]+)%*%*", "%1")
-            if line:find("%S") then lines[#lines+1] = line end
+        if type(canonical) == "string" and canonical ~= "" then
+            addonName = canonical
         end
     end
-    release.lines = lines
-end
 
-local provider = {
-    profile = profile,
-    yankedIds = yankedIds,
-    schemaVersion = 1.1,
-    currentReleaseId = installed and installed.id,
-    currentVersion = installed and installed.version,
-    getReleases = function(after)
-        -- Let Gazette report invalid array keys instead of truncating at a gap.
-        if count ~= last then return releases end
-        local result = {}
-        for _, release in ipairs(releases) do
-            if after == nil or release.id > after then
-                addFallback(release)
-                result[#result + 1] = release
+    local function gazettePresent()
+        local ok, exists = pcall(function()
+            return C_AddOns and C_AddOns.DoesAddOnExist and C_AddOns.DoesAddOnExist("AddonGazette")
+        end)
+        if not ok or not exists then
+            return false
+        end
+        local okState, state = pcall(function()
+            if not (C_AddOns and C_AddOns.GetAddOnEnableState) then
+                return 2
+            end
+            return C_AddOns.GetAddOnEnableState("AddonGazette")
+        end)
+        if not okState then
+            return true
+        end
+        local none = Enum and Enum.AddOnEnableState and Enum.AddOnEnableState.None
+        if none ~= nil then
+            return state ~= none
+        end
+        return state ~= 0
+    end
+
+    local api = rawget(_G, "AddonGazette")
+    if api == nil and not gazettePresent() then
+        return
+    end
+
+    local installed
+    -- A generator can prefill IDs of withdrawn releases outside the bundled history.
+    local yankedIds = {}
+    local count, last = 0, 0
+    for index, release in pairs(releases) do
+        count = count + 1
+        if type(index) ~= "number" or index < 1 or index % 1 ~= 0 then
+            last = math.huge
+        elseif index > last then
+            last = index
+        end
+        if type(release) ~= "table" or type(release.id) ~= "number" then
+            installed = nil
+            break
+        end
+        if release.yanked then yankedIds[#yankedIds + 1] = release.id end
+        if not installed or release.id > installed.id then installed = release end
+    end
+
+    -- Derive a plain text fallback only when the author did not supply one.
+    local function addFallback(release)
+        if release.lines ~= nil then return end
+        local items = release.changes or release.blocks
+        local lines = {}
+        if type(items) == "table" then
+            for i, item in ipairs(items) do
+                if type(item) == "table" then lines[i] = item.text end
+            end
+        elseif type(release.markdown) == "string" then
+            for raw in release.markdown:gmatch("[^\r\n]+") do
+                local line = raw:gsub("\t", " "):gsub("^#+ +", ""):gsub("%*%*([^*]+)%*%*", "%1")
+                if line:find("%S") then lines[#lines+1] = line end
             end
         end
-        return result
-    end,
-}
-
-if type(api) == "table" and api.apiVersion == 1 and (api.apiMinorVersion or 0) >= 1
-    and type(api.Register) == "function" then
-    return api.Register(addonName, provider)
-elseif api == nil then
-    local queue = _G.AddonGazettePendingV1
-    if queue == nil then
-        queue = {}
-        _G.AddonGazettePendingV1 = queue
+        release.lines = lines
     end
-    if type(queue) == "table" then queue[#queue + 1] = {addonName, provider} end
-end
+
+    local provider = {
+        profile = profile,
+        yankedIds = yankedIds,
+        schemaVersion = 1.1,
+        currentReleaseId = installed and installed.id,
+        currentVersion = installed and installed.version,
+        getReleases = function(after)
+            -- Let Gazette report invalid array keys instead of truncating at a gap.
+            if count ~= last then return releases end
+            local result = {}
+            for _, release in ipairs(releases) do
+                if after == nil or release.id > after then
+                    addFallback(release)
+                    result[#result + 1] = release
+                end
+            end
+            return result
+        end,
+    }
+
+    if type(api) == "table" and api.apiVersion == 1 and (api.apiMinorVersion or 0) >= 1
+        and type(api.Register) == "function" then
+        pcall(api.Register, addonName, provider)
+    elseif api == nil then
+        local pending = rawget(_G, "AddonGazettePendingV1")
+        if pending == nil then
+            pending = {}
+            rawset(_G, "AddonGazettePendingV1", pending)
+        end
+        if type(pending) == "table" then
+            pending[#pending + 1] = {addonName, provider}
+        end
+    end
+end)
+
+return true
 
 --[[
 MIT License

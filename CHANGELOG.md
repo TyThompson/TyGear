@@ -16,6 +16,14 @@ list stays within Addon Gazette API limits.
 
 - Trigger the upgrade scan after out-of-combat loot via hardened CHAT_MSG_LOOT classification, LOOT_CLOSED backup, and combat-end deferred flush.
 
+## [3-0-16-release] - 2026-12-16
+
+headline: Gazette provider loads cleanly on Forever
+
+### Fixed
+
+- Forever TOC load no longer fails on GazetteProvider when Gazette is absent or Register returns false.
+
 ## [3-0-15-release] - 2026-12-16
 
 headline: Gazette register folder name
