@@ -88,6 +88,7 @@ loadFn("function TyGearGetSpecPercentTooltipCompareAgainst%(info, lowestScoringE
 loadFn("function TyGearRoundTooltipPercent%(pct%)")
 loadFn("function TyGearFormatSpecPercentTooltipValue%(thisScore, compareAgainst, showDelta%)")
 loadFn("function TyGearGetSpecPercentTooltipSpecLabel%(%)")
+loadFn("function TyGearShouldShowWontEquipTooltipLabel%(info, viewingEquipped, isShoppingTooltip, thisScore, compareAgainst, showComparisonOutcome%)")
 
 local function eq(actual, expected, label)
 	if actual ~= expected then
@@ -171,5 +172,44 @@ env.TyGearSpecColoredText = function(class, spec)
 	return "|"..class.."|"..spec.."|"
 end
 eq(env.TyGearGetSpecPercentTooltipSpecLabel(), "|PALADIN|Retribution|", "spec label uses TyGearSpecColoredText")
+
+-- Equipped / ShoppingTooltip side must never show "(won't equip)" even if unusable was
+-- falsely set from comparison-colored red stats (Skeletal Gauntlets vs Shucking Gloves).
+eq(
+	env.TyGearShouldShowWontEquipTooltipLabel({ unusable = 1 }, true, false, 10.95, 3.37, false),
+	false,
+	"equipped better piece never gets won't-equip"
+)
+eq(
+	env.TyGearShouldShowWontEquipTooltipLabel({ unusable = 1 }, true, true, 10.95, 3.37, false),
+	false,
+	"shopping tooltip for equipped never gets won't-equip"
+)
+eq(
+	env.TyGearShouldShowWontEquipTooltipLabel({ unusable = 1 }, false, true, 10.95, 3.37, false),
+	false,
+	"shopping tooltip alone never gets won't-equip"
+)
+-- Worse / non-upgrade candidate gets the label from comparison outcome.
+eq(
+	env.TyGearShouldShowWontEquipTooltipLabel({}, false, false, 3.37, 10.95, true),
+	true,
+	"worse candidate gets won't-equip from score compare"
+)
+eq(
+	env.TyGearShouldShowWontEquipTooltipLabel({}, false, false, 12, 10.95, true),
+	false,
+	"upgrade candidate without unusable has no won't-equip"
+)
+eq(
+	env.TyGearShouldShowWontEquipTooltipLabel({ unusable = 1 }, false, false, 12, 10.95, true),
+	true,
+	"unusable upgrade candidate still gets won't-equip"
+)
+eq(
+	env.TyGearShouldShowWontEquipTooltipLabel({}, false, false, 3.37, 10.95, false),
+	false,
+	"no comparison outcome: worse alone is not won't-equip"
+)
 
 print("tooltip spec percent: ok")
