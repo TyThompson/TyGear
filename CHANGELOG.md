@@ -12,6 +12,10 @@ list stays within Addon Gazette API limits.
 
 ## [Unreleased]
 
+### Fixed
+
+- Print each unique locked-slot upgrade suggestion at most once every 15 minutes. Repeat scans no longer spam the same "Would equip, but slot N is locked" warning.
+
 ## [3-0-16-release] - 2026-12-23
 
 headline: Loot, tooltip, and soulbind fixes
