@@ -12,7 +12,7 @@ list stays within Addon Gazette API limits.
 
 ## [Unreleased]
 
-## [3-0-15-release] - 2026-12-23
+## [3-0-16-release] - 2026-12-23
 
 headline: Loot, tooltip, and soulbind fixes
 
@@ -25,6 +25,7 @@ headline: Loot, tooltip, and soulbind fixes
 - Forever TOC load no longer fails on GazetteProvider when Gazette is absent or Register returns false. (#197)
 - Trigger the upgrade scan after out-of-combat loot via hardened CHAT_MSG_LOOT classification, LOOT_CLOSED backup, and combat-end deferred flush. (#196)
 - Register Addon Gazette with Forever's exact installed folder name (case-accurate). (#195)
+- Keep GazetteProvider loadable in Addon Gazette's release validator.
 
 ## [3-0-14-release] - 2026-12-16
 
