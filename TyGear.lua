@@ -15352,6 +15352,94 @@ function TyGearUpgradeAnnouncementIsQuiet(info, other)
 	return one(info)
 end
 
+-- Bind-cell upgrade suggestions reprint on every bag or loot scan. Remember each
+-- unique candidate + equipped comparison + rarity/bind gate and print that warning
+-- at most once per 15 minutes. A different unique warning still prints immediately.
+-- tygear-bind-upgrade-throttle:begin
+TyGearBindUpgradeSuggestionInterval = 15 * 60
+TyGearBindUpgradeSuggestionPrintedAt = TyGearBindUpgradeSuggestionPrintedAt or {}
+TyGearBindCellBlockedEquipMessage = "Would equip if automatic equipping for this rarity and bind type was enabled."
+
+function TyGearUpgradeSuggestionItemToken(info)
+	if not info or info.empty then return "empty" end
+	if info.guid and info.guid ~= "" then return "g:"..tostring(info.guid) end
+	if info.link and info.link ~= "" then return "l:"..tostring(info.link) end
+	if info.id then return "i:"..tostring(info.id) end
+	if info.name and info.name ~= "" then return "n:"..tostring(info.name) end
+	return "?"
+end
+
+function TyGearUpgradeSuggestionBindGateToken(info)
+	if not info or info.empty then return "empty" end
+	local bind = "u"
+	if info.soulbound then
+		bind = "s"
+	elseif info.bop then
+		bind = "p"
+	elseif info.boe then
+		bind = "e"
+	end
+	if info.tradeable then
+		bind = bind.."t"
+	elseif info.tradeableUnknown then
+		bind = bind.."?"
+	end
+	local crafted = "0"
+	if TyGearItemIsUnboundCraftedGear and TyGearItemIsUnboundCraftedGear(info) then
+		crafted = "1"
+	end
+	return tostring(info.rarity or "")..":"..bind..":"..crafted
+end
+
+function TyGearBindUpgradeSuggestionKey(candidate, equipped, otherCandidate, otherEquipped, slot, decision)
+	local key = tostring(slot or "")
+		.."|"..TyGearUpgradeSuggestionItemToken(candidate)
+		..">"..TyGearUpgradeSuggestionItemToken(equipped)
+		.."|"..TyGearUpgradeSuggestionBindGateToken(candidate)
+	if otherCandidate or otherEquipped then
+		key = key
+			.."+"..TyGearUpgradeSuggestionItemToken(otherCandidate)
+			..">"..TyGearUpgradeSuggestionItemToken(otherEquipped)
+			.."|"..TyGearUpgradeSuggestionBindGateToken(otherCandidate)
+	end
+	return key.."|"..tostring(decision or "")
+end
+
+function TyGearShouldPrintBindUpgradeSuggestion(key, now)
+	if type(TyGearBindUpgradeSuggestionPrintedAt) ~= "table" then
+		TyGearBindUpgradeSuggestionPrintedAt = {}
+	end
+	if type(key) ~= "string" or key == "" then return true end
+	if now == nil then
+		now = (GetTime and GetTime()) or 0
+	end
+	local interval = TyGearBindUpgradeSuggestionInterval or (15 * 60)
+	local last = TyGearBindUpgradeSuggestionPrintedAt[key]
+	if type(last) == "number" and (now - last) < interval then
+		return false
+	end
+	for printedKey, printedAt in pairs(TyGearBindUpgradeSuggestionPrintedAt) do
+		if type(printedAt) ~= "number" or (now - printedAt) >= interval then
+			TyGearBindUpgradeSuggestionPrintedAt[printedKey] = nil
+		end
+	end
+	TyGearBindUpgradeSuggestionPrintedAt[key] = now
+	return true
+end
+
+function TyGearShouldAnnounceUpgradeSuggestion(candidate, equipped, otherCandidate, otherEquipped, slot, decision)
+	if TyGearUpgradeAnnouncementIsQuiet(candidate, otherCandidate) then
+		return false
+	end
+	if decision == TyGearBindCellBlockedEquipMessage then
+		return TyGearShouldPrintBindUpgradeSuggestion(
+			TyGearBindUpgradeSuggestionKey(candidate, equipped, otherCandidate, otherEquipped, slot, decision)
+		)
+	end
+	return true
+end
+-- tygear-bind-upgrade-throttle:end
+
 function TyGearAcceptCraftedGearPrompt()
 	local pending = TyGearCraftedGearPromptPiece
 	TyGearCraftedGearPromptPiece = nil
@@ -15533,8 +15621,9 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 					local equippedInfo = equippedSlot.info
 					local equippedScore = equippedSlot.score
 						anythingBetter = 1
-						if not TyGearUpgradeAnnouncementIsQuiet(TyGearBestItems[invSlot].info) then
-							TyGearPrint("TyGear: "..TyGearFormatItemWithScore(TyGearBestItems[invSlot].info, TyGearBestItems[invSlot].score).." was determined to be better than "..TyGearFormatItemWithScore(equippedInfo, equippedScore)..".  "..TyGearDescribeAutoEquipDecision(TyGearBestItems[invSlot].info, isSlotLocked, invSlot), 1)
+						local decision = TyGearDescribeAutoEquipDecision(TyGearBestItems[invSlot].info, isSlotLocked, invSlot)
+						if TyGearShouldAnnounceUpgradeSuggestion(TyGearBestItems[invSlot].info, equippedInfo, nil, nil, invSlot, decision) then
+							TyGearPrint("TyGear: "..TyGearFormatItemWithScore(TyGearBestItems[invSlot].info, TyGearBestItems[invSlot].score).." was determined to be better than "..TyGearFormatItemWithScore(equippedInfo, equippedScore)..".  "..decision, 1)
 							TyGearPrintItem(TyGearBestItems[invSlot].info)
 							TyGearPrintItem(equippedInfo)
 						end
@@ -15638,8 +15727,9 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 					if (TyGearIsTwoHandEquipped()) then
 						local equippedMain = TyGearEquippedItems[INVSLOT_TABARD].info
 						local mainScore = TyGearEquippedItems[INVSLOT_TABARD].score
-						if not TyGearUpgradeAnnouncementIsQuiet(TyGearBestItems[INVSLOT_MAINHAND].info, TyGearBestItems[INVSLOT_OFFHAND].info) then
-							TyGearPrint("TyGear: "..TyGearFormatItemWithScore(TyGearBestItems[INVSLOT_MAINHAND].info, TyGearBestItems[INVSLOT_MAINHAND].score).." combined with "..TyGearFormatItemWithScore(TyGearBestItems[INVSLOT_OFFHAND].info, TyGearBestItems[INVSLOT_OFFHAND].score).." was determined to be better than "..TyGearFormatItemWithScore(equippedMain, mainScore)..".  "..TyGearDescribePairAutoEquipDecision(TyGearBestItems[INVSLOT_MAINHAND].info, TyGearBestItems[INVSLOT_OFFHAND].info, isMainHandSlotLocked or isOffHandSlotLocked, (isMainHandSlotLocked and INVSLOT_MAINHAND or INVSLOT_OFFHAND)), 1)
+						local decision = TyGearDescribePairAutoEquipDecision(TyGearBestItems[INVSLOT_MAINHAND].info, TyGearBestItems[INVSLOT_OFFHAND].info, isMainHandSlotLocked or isOffHandSlotLocked, (isMainHandSlotLocked and INVSLOT_MAINHAND or INVSLOT_OFFHAND))
+						if TyGearShouldAnnounceUpgradeSuggestion(TyGearBestItems[INVSLOT_MAINHAND].info, equippedMain, TyGearBestItems[INVSLOT_OFFHAND].info, nil, INVSLOT_TABARD, decision) then
+							TyGearPrint("TyGear: "..TyGearFormatItemWithScore(TyGearBestItems[INVSLOT_MAINHAND].info, TyGearBestItems[INVSLOT_MAINHAND].score).." combined with "..TyGearFormatItemWithScore(TyGearBestItems[INVSLOT_OFFHAND].info, TyGearBestItems[INVSLOT_OFFHAND].score).." was determined to be better than "..TyGearFormatItemWithScore(equippedMain, mainScore)..".  "..decision, 1)
 							TyGearPrintItem(TyGearBestItems[INVSLOT_MAINHAND].info)
 							TyGearPrintItem(TyGearBestItems[INVSLOT_OFFHAND].info)
 							TyGearPrintItem(equippedMain)
@@ -15649,8 +15739,9 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 						local mainScore = TyGearEquippedItems[INVSLOT_MAINHAND].score
 						local equippedOff = TyGearEquippedItems[INVSLOT_OFFHAND].info
 						local offScore = TyGearEquippedItems[INVSLOT_OFFHAND].score
-						if not TyGearUpgradeAnnouncementIsQuiet(TyGearBestItems[INVSLOT_MAINHAND].info, TyGearBestItems[INVSLOT_OFFHAND].info) then
-							TyGearPrint("TyGear: "..TyGearFormatPairingWithScores(TyGearBestItems[INVSLOT_MAINHAND].info, TyGearBestItems[INVSLOT_MAINHAND].score, TyGearBestItems[INVSLOT_OFFHAND].info, TyGearBestItems[INVSLOT_OFFHAND].score).." was determined to be better than "..TyGearFormatPairingWithScores(equippedMain, mainScore, equippedOff, offScore)..".  "..TyGearDescribePairAutoEquipDecision(TyGearBestItems[INVSLOT_MAINHAND].info, TyGearBestItems[INVSLOT_OFFHAND].info, isMainHandSlotLocked or isOffHandSlotLocked, (isMainHandSlotLocked and INVSLOT_MAINHAND or INVSLOT_OFFHAND)), 1)
+						local decision = TyGearDescribePairAutoEquipDecision(TyGearBestItems[INVSLOT_MAINHAND].info, TyGearBestItems[INVSLOT_OFFHAND].info, isMainHandSlotLocked or isOffHandSlotLocked, (isMainHandSlotLocked and INVSLOT_MAINHAND or INVSLOT_OFFHAND))
+						if TyGearShouldAnnounceUpgradeSuggestion(TyGearBestItems[INVSLOT_MAINHAND].info, equippedMain, TyGearBestItems[INVSLOT_OFFHAND].info, equippedOff, INVSLOT_MAINHAND, decision) then
+							TyGearPrint("TyGear: "..TyGearFormatPairingWithScores(TyGearBestItems[INVSLOT_MAINHAND].info, TyGearBestItems[INVSLOT_MAINHAND].score, TyGearBestItems[INVSLOT_OFFHAND].info, TyGearBestItems[INVSLOT_OFFHAND].score).." was determined to be better than "..TyGearFormatPairingWithScores(equippedMain, mainScore, equippedOff, offScore)..".  "..decision, 1)
 							TyGearPrintItem(TyGearBestItems[INVSLOT_MAINHAND].info)
 							TyGearPrintItem(TyGearBestItems[INVSLOT_OFFHAND].info)
 							TyGearPrintItem(equippedMain)
@@ -15673,8 +15764,9 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 						equippedInfo = TyGearEquippedItems[invSlot].info
 						equippedScore = TyGearEquippedItems[invSlot].score
 					end
-					if not TyGearUpgradeAnnouncementIsQuiet(TyGearBestItems[invSlot].info) then
-						TyGearPrint("TyGear: "..TyGearFormatItemWithScore(TyGearBestItems[invSlot].info, TyGearBestItems[invSlot].score).." was determined to be better than "..TyGearFormatItemWithScore(equippedInfo, equippedScore)..".  "..TyGearDescribeAutoEquipDecision(TyGearBestItems[invSlot].info, ((invSlot == INVSLOT_MAINHAND and isMainHandSlotLocked) or (invSlot == INVSLOT_OFFHAND and isOffHandSlotLocked)), (isMainHandSlotLocked and INVSLOT_MAINHAND or INVSLOT_OFFHAND)), 1)
+					local decision = TyGearDescribeAutoEquipDecision(TyGearBestItems[invSlot].info, ((invSlot == INVSLOT_MAINHAND and isMainHandSlotLocked) or (invSlot == INVSLOT_OFFHAND and isOffHandSlotLocked)), (isMainHandSlotLocked and INVSLOT_MAINHAND or INVSLOT_OFFHAND))
+					if TyGearShouldAnnounceUpgradeSuggestion(TyGearBestItems[invSlot].info, equippedInfo, nil, nil, invSlot, decision) then
+						TyGearPrint("TyGear: "..TyGearFormatItemWithScore(TyGearBestItems[invSlot].info, TyGearBestItems[invSlot].score).." was determined to be better than "..TyGearFormatItemWithScore(equippedInfo, equippedScore)..".  "..decision, 1)
 						TyGearPrintItem(TyGearBestItems[invSlot].info)
 						TyGearPrintItem(equippedInfo)
 					end
@@ -15695,8 +15787,9 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 				local mainScore = TyGearEquippedItems[mainSlot].score
 				local equippedOff = TyGearEquippedItems[INVSLOT_OFFHAND].info
 				local offScore = TyGearEquippedItems[INVSLOT_OFFHAND].score
-				if not TyGearUpgradeAnnouncementIsQuiet(TyGearBestItems[INVSLOT_TABARD].info) then
-					TyGearPrint("TyGear: "..TyGearFormatItemWithScore(TyGearBestItems[INVSLOT_TABARD].info, TyGearBestItems[INVSLOT_TABARD].score).." was determined to be better than "..(showBothSlots and TyGearFormatPairingWithScores(equippedMain, mainScore, equippedOff, offScore) or TyGearFormatItemWithScore(equippedMain, mainScore))..".  "..TyGearDescribeAutoEquipDecision(TyGearBestItems[INVSLOT_TABARD].info, isMainHandSlotLocked or isOffHandSlotLocked, (isMainHandSlotLocked and INVSLOT_MAINHAND or INVSLOT_OFFHAND)), 1)
+				local decision = TyGearDescribeAutoEquipDecision(TyGearBestItems[INVSLOT_TABARD].info, isMainHandSlotLocked or isOffHandSlotLocked, (isMainHandSlotLocked and INVSLOT_MAINHAND or INVSLOT_OFFHAND))
+				if TyGearShouldAnnounceUpgradeSuggestion(TyGearBestItems[INVSLOT_TABARD].info, equippedMain, nil, showBothSlots and equippedOff or nil, INVSLOT_TABARD, decision) then
+					TyGearPrint("TyGear: "..TyGearFormatItemWithScore(TyGearBestItems[INVSLOT_TABARD].info, TyGearBestItems[INVSLOT_TABARD].score).." was determined to be better than "..(showBothSlots and TyGearFormatPairingWithScores(equippedMain, mainScore, equippedOff, offScore) or TyGearFormatItemWithScore(equippedMain, mainScore))..".  "..decision, 1)
 					TyGearPrintItem(TyGearBestItems[INVSLOT_TABARD].info)
 					TyGearPrintItem(equippedMain)
 					if showBothSlots then TyGearPrintItem(equippedOff) end

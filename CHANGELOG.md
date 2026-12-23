@@ -14,6 +14,7 @@ list stays within Addon Gazette API limits.
 
 ### Fixed
 
+- Print each unique rarity/bind auto-equip suggestion at most once every 15 minutes. Repeat scans no longer spam the same "Would equip if automatic equipping for this rarity and bind type was enabled" warning.
 - Do not cancel player-initiated equip-bind / soulbind dialogs when a soul-binding cell is off; only refuse binds from TyGear's own auto-equip path.
 - Trigger the upgrade scan after out-of-combat loot via hardened CHAT_MSG_LOOT classification, LOOT_CLOSED backup, and combat-end deferred flush.
 
