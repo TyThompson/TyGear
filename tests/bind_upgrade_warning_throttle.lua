@@ -97,7 +97,8 @@ eq(env.TyGearShouldAnnounceUpgradeSuggestion(gloves, riveted, nil, nil, 10, bloc
 eq(env.TyGearShouldAnnounceUpgradeSuggestion(gloves, riveted, nil, nil, 10, blocked), false, "reprint is throttled for another 15 minutes")
 
 eq(env.TyGearShouldAnnounceUpgradeSuggestion(gloves, riveted, nil, nil, 10, "Equipping."), true, "Equipping is not throttled")
-eq(env.TyGearShouldAnnounceUpgradeSuggestion(gloves, riveted, nil, nil, 10, "Would equip, but slot 10 is locked."), true, "locked-slot warnings are not this throttle")
+eq(env.TyGearShouldAnnounceUpgradeSuggestion(gloves, riveted, nil, nil, 10, "Would equip, but slot 10 is locked."), true, "first locked-slot warning prints")
+eq(env.TyGearShouldAnnounceUpgradeSuggestion(gloves, riveted, nil, nil, 10, "Would equip, but slot 10 is locked."), false, "same locked-slot warning is silent inside 15 minutes")
 eq(env.TyGearShouldAnnounceUpgradeSuggestion(gloves, riveted, nil, nil, 10, "Equipping."), true, "Equipping still prints on the next scan")
 
 env._quiet = true

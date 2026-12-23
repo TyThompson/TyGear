@@ -15352,13 +15352,16 @@ function TyGearUpgradeAnnouncementIsQuiet(info, other)
 	return one(info)
 end
 
--- Bind-cell upgrade suggestions reprint on every bag or loot scan. Remember each
--- unique candidate + equipped comparison + rarity/bind gate and print that warning
--- at most once per 15 minutes. A different unique warning still prints immediately.
+-- Bind-cell upgrade suggestions and locked-slot warnings reprint on every bag or
+-- loot scan. Remember each unique candidate + equipped comparison + slot and print
+-- that warning at most once per 15 minutes. A different unique warning still prints
+-- immediately. Equipping and other non-spam decisions stay on every scan.
 -- tygear-bind-upgrade-throttle:begin
 TyGearBindUpgradeSuggestionInterval = 15 * 60
 TyGearBindUpgradeSuggestionPrintedAt = TyGearBindUpgradeSuggestionPrintedAt or {}
 TyGearBindCellBlockedEquipMessage = "Would equip if automatic equipping for this rarity and bind type was enabled."
+TyGearLockedSlotWarningPrefix = "Would equip, but slot "
+TyGearLockedSlotWarningSuffix = " is locked."
 
 function TyGearUpgradeSuggestionItemToken(info)
 	if not info or info.empty then return "empty" end
@@ -15427,11 +15430,19 @@ function TyGearShouldPrintBindUpgradeSuggestion(key, now)
 	return true
 end
 
+function TyGearDecisionIsLockedSlotWarning(decision)
+	if type(decision) ~= "string" then return false end
+	local prefix = TyGearLockedSlotWarningPrefix
+	local suffix = TyGearLockedSlotWarningSuffix
+	if #decision <= (#prefix + #suffix) then return false end
+	return decision:sub(1, #prefix) == prefix and decision:sub(-#suffix) == suffix
+end
+
 function TyGearShouldAnnounceUpgradeSuggestion(candidate, equipped, otherCandidate, otherEquipped, slot, decision)
 	if TyGearUpgradeAnnouncementIsQuiet(candidate, otherCandidate) then
 		return false
 	end
-	if decision == TyGearBindCellBlockedEquipMessage then
+	if decision == TyGearBindCellBlockedEquipMessage or TyGearDecisionIsLockedSlotWarning(decision) then
 		return TyGearShouldPrintBindUpgradeSuggestion(
 			TyGearBindUpgradeSuggestionKey(candidate, equipped, otherCandidate, otherEquipped, slot, decision)
 		)
