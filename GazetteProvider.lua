@@ -5,6 +5,7 @@
 -- TyGear keeps JustLevel's data shape but always returns true from this TOC chunk.
 -- Forever may keep an on-disk folder case that differs from package-as (e.g. tygear vs TyGear).
 -- Register must use C_AddOns' canonical folder name so /gazette check matches.
+-- Addon Gazette's release validator runs this file without pcall/rawget/rawset.
 local profile = {
     ["title"] = "TyGear",
     ["category"] = "utility",
@@ -39,7 +40,7 @@ local releases = {
         ["date"] = "2026-12-23",
         ["headline"] = "Loot, tooltip, and soulbind fixes",
         ["id"] = 52,
-        ["version"] = "3-0-15-release",
+        ["version"] = "3-0-16-release",
     },
     {
         ["changes"] = {
@@ -65,6 +66,28 @@ local releases = {
         ["id"] = 50,
         ["version"] = "3-0-13-release",
     },
+    {
+        ["changes"] = {
+            {
+                ["text"] = "Add Addon Gazette API v1.1 patch notes provider (#191).",
+                ["type"] = "added",
+            },
+        },
+        ["date"] = "2026-12-16",
+        ["headline"] = "Patch notes in Addon Gazette",
+        ["id"] = 49,
+        ["version"] = "3-0-11-release",
+    },
+    {
+        ["lines"] = {
+            "Only run secondary bag scan when offspec decide path needs it. (#190)",
+            "Fix ignored loot calling ConsiderAllItems before resolve. (#189)",
+            "Fix poor/common upgrades printing Equipping without swapping. (#188)",
+        },
+        ["date"] = "2026-12-16",
+        ["id"] = 48,
+        ["version"] = "3-0-10-release",
+    },
 }
 
 -- Addon Gazette API v1.1. The host addon also works without Gazette.
@@ -73,21 +96,46 @@ local releases = {
 --
 -- Forever-safe adapter (JustLevel data + truthy TOC return):
 -- 1) Always return true from this TOC chunk (nil/false is a Forever load failure).
--- 2) pcall name resolution, Gazette probes, Register, and pending queue writes.
+-- 2) Use pcall when the client provides it; Gazette validate has no pcall.
 local addonName = ...
 
-pcall(function()
+local function safeCall(fn, ...)
+    if type(fn) ~= "function" then
+        return false
+    end
+    if type(pcall) == "function" then
+        return pcall(fn, ...)
+    end
+    return true, fn(...)
+end
+
+local function globalGet(key)
+    if type(rawget) == "function" then
+        return rawget(_G, key)
+    end
+    return _G[key]
+end
+
+local function globalSet(key, value)
+    if type(rawset) == "function" then
+        rawset(_G, key, value)
+    else
+        _G[key] = value
+    end
+end
+
+safeCall(function()
     if type(addonName) == "string" and addonName ~= "" and C_AddOns and C_AddOns.GetAddOnInfo then
         local canonical
-        local okInfo, info = pcall(C_AddOns.GetAddOnInfo, addonName)
+        local okInfo, info = safeCall(C_AddOns.GetAddOnInfo, addonName)
         if okInfo and type(info) == "string" and info ~= "" then
             canonical = info
         elseif C_AddOns.GetNumAddOns then
-            local okNum, total = pcall(C_AddOns.GetNumAddOns)
+            local okNum, total = safeCall(C_AddOns.GetNumAddOns)
             if okNum and type(total) == "number" then
                 local needle = addonName:lower()
                 for index = 1, total do
-                    local okName, name = pcall(C_AddOns.GetAddOnInfo, index)
+                    local okName, name = safeCall(C_AddOns.GetAddOnInfo, index)
                     if okName and type(name) == "string" and name:lower() == needle then
                         canonical = name
                         break
@@ -101,13 +149,13 @@ pcall(function()
     end
 
     local function gazettePresent()
-        local ok, exists = pcall(function()
+        local ok, exists = safeCall(function()
             return C_AddOns and C_AddOns.DoesAddOnExist and C_AddOns.DoesAddOnExist("AddonGazette")
         end)
         if not ok or not exists then
             return false
         end
-        local okState, state = pcall(function()
+        local okState, state = safeCall(function()
             if not (C_AddOns and C_AddOns.GetAddOnEnableState) then
                 return 2
             end
@@ -123,7 +171,7 @@ pcall(function()
         return state ~= 0
     end
 
-    local api = rawget(_G, "AddonGazette")
+    local api = globalGet("AddonGazette")
     if api == nil and not gazettePresent() then
         return
     end
@@ -187,12 +235,12 @@ pcall(function()
 
     if type(api) == "table" and api.apiVersion == 1 and (api.apiMinorVersion or 0) >= 1
         and type(api.Register) == "function" then
-        pcall(api.Register, addonName, provider)
+        safeCall(api.Register, addonName, provider)
     elseif api == nil then
-        local pending = rawget(_G, "AddonGazettePendingV1")
+        local pending = globalGet("AddonGazettePendingV1")
         if pending == nil then
             pending = {}
-            rawset(_G, "AddonGazettePendingV1", pending)
+            globalSet("AddonGazettePendingV1", pending)
         end
         if type(pending) == "table" then
             pending[#pending + 1] = {addonName, provider}

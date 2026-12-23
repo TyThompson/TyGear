@@ -84,7 +84,7 @@ do
 	eq(type(env.AddonGazettePendingV1), "table", "pending queue created")
 	eq(#env.AddonGazettePendingV1, 1, "one queued provider")
 	eq(env.AddonGazettePendingV1[1][1], "TyGear", "queued addon name")
-	eq(env.AddonGazettePendingV1[1][2].currentVersion, "3-0-15-release", "current version")
+	eq(env.AddonGazettePendingV1[1][2].currentVersion, "3-0-16-release", "current version")
 	eq(env.AddonGazettePendingV1[1][2].schemaVersion, 1.1, "schema 1.1")
 end
 
@@ -261,6 +261,47 @@ do
 	assert(svPos and gpPos and svPos < gpPos, "SavedVariables appear before GazetteProvider.lua")
 	local optionalLine = tocText:match("## OptionalDeps:[^\r\n]*")
 	assert(optionalLine and not optionalLine:find("AddonGazette", 1, true), "AddonGazette is not a hard OptionalDep")
+end
+
+-- Addon Gazette validate runs without pcall/rawget/rawset.
+do
+	local env = {
+		_G = {},
+		pairs = pairs,
+		ipairs = ipairs,
+		type = type,
+		select = select,
+		assert = assert,
+		error = error,
+		math = math,
+		string = string,
+		table = table,
+		tonumber = tonumber,
+		tostring = tostring,
+		unpack = unpack,
+	}
+	env._G = env
+	env.C_AddOns = {
+		DoesAddOnExist = function()
+			return true
+		end,
+		GetAddOnEnableState = function()
+			return 2
+		end,
+	}
+	local registered
+	env.AddonGazette = {
+		apiVersion = 1,
+		apiMinorVersion = 1,
+		Register = function(name, provider)
+			registered = { name = name, provider = provider }
+			return true
+		end,
+	}
+	local ret = loadProvider(env)
+	eq(ret, true, "validator sandbox returns true")
+	eq(registered.name, "TyGear", "validator sandbox Register name")
+	eq(registered.provider.currentVersion, "3-0-16-release", "validator sandbox current version")
 end
 
 -- Keep the provider small like JustLevel (short checked-in history).
