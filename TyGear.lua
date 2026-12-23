@@ -9723,7 +9723,7 @@ local function TyGearAddonVersionLabel()
 		version = getMetadata("TyGear", "Version")
 		updated = getMetadata("TyGear", "X-TyGear-Updated")
 	end
-	return TyGearVersionHeader(version, updated, date, "2026-12-17") -- tygear-source-updated
+	return TyGearVersionHeader(version, updated, date, "2026-12-23") -- tygear-source-updated
 end
 
 local function optionsSetup(optionsMenu)

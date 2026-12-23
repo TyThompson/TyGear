@@ -16,24 +16,28 @@ local releases = {
     {
         ["changes"] = {
             {
-                ["text"] = "Forever TOC load no longer fails on GazetteProvider when Gazette is absent or Register returns false.",
+                ["text"] = "Start upgrade scans after out-of-combat loot.",
                 ["type"] = "fixed",
             },
-        },
-        ["date"] = "2026-12-16",
-        ["headline"] = "Gazette provider loads cleanly on Forever",
-        ["id"] = 53,
-        ["version"] = "3-0-16-release",
-    },
-    {
-        ["changes"] = {
             {
-                ["text"] = "Register Addon Gazette with Forever's exact installed folder name (case-accurate).",
+                ["text"] = "Show (won't equip) only on the worse comparison tooltip, including two-handers.",
+                ["type"] = "fixed",
+            },
+            {
+                ["text"] = "Leave player soulbind dialogs alone when a bind cell is off.",
+                ["type"] = "fixed",
+            },
+            {
+                ["text"] = "Print each bind-cell upgrade suggestion at most once every 15 minutes.",
+                ["type"] = "fixed",
+            },
+            {
+                ["text"] = "Load GazetteProvider on Forever and register with the installed folder name.",
                 ["type"] = "fixed",
             },
         },
-        ["date"] = "2026-12-16",
-        ["headline"] = "Gazette register folder name",
+        ["date"] = "2026-12-23",
+        ["headline"] = "Loot, tooltip, and soulbind fixes",
         ["id"] = 52,
         ["version"] = "3-0-15-release",
     },

@@ -12,27 +12,19 @@ list stays within Addon Gazette API limits.
 
 ## [Unreleased]
 
-### Fixed
+## [3-0-15-release] - 2026-12-23
 
-- Print each unique rarity/bind auto-equip suggestion at most once every 15 minutes. Repeat scans no longer spam the same "Would equip if automatic equipping for this rarity and bind type was enabled" warning.
-- Do not cancel player-initiated equip-bind / soulbind dialogs when a soul-binding cell is off; only refuse binds from TyGear's own auto-equip path.
-- Trigger the upgrade scan after out-of-combat loot via hardened CHAT_MSG_LOOT classification, LOOT_CLOSED backup, and combat-end deferred flush.
-
-## [3-0-16-release] - 2026-12-16
-
-headline: Gazette provider loads cleanly on Forever
+headline: Loot, tooltip, and soulbind fixes
 
 ### Fixed
 
-- Forever TOC load no longer fails on GazetteProvider when Gazette is absent or Register returns false.
-
-## [3-0-15-release] - 2026-12-16
-
-headline: Gazette register folder name
-
-### Fixed
-
-- Register Addon Gazette with Forever's exact installed folder name (case-accurate).
+- Print each unique rarity/bind auto-equip suggestion at most once every 15 minutes. Repeat scans no longer spam the same "Would equip if automatic equipping for this rarity and bind type was enabled" warning. (#201)
+- Do not cancel player-initiated equip-bind / soulbind dialogs when a soul-binding cell is off; only refuse binds from TyGear's own auto-equip path. (#200)
+- Show (won't equip) only on the worse comparison tooltip, including better equipped two-handers. (#199)
+- Stop comparison tooltips from painting (won't equip) on the equipped piece. (#198)
+- Forever TOC load no longer fails on GazetteProvider when Gazette is absent or Register returns false. (#197)
+- Trigger the upgrade scan after out-of-combat loot via hardened CHAT_MSG_LOOT classification, LOOT_CLOSED backup, and combat-end deferred flush. (#196)
+- Register Addon Gazette with Forever's exact installed folder name (case-accurate). (#195)
 
 ## [3-0-14-release] - 2026-12-16
 
