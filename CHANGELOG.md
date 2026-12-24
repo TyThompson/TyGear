@@ -14,7 +14,7 @@ list stays within Addon Gazette API limits.
 
 ### Fixed
 
-- Print each unique locked-slot upgrade suggestion at most once every 15 minutes. Repeat scans no longer spam the same "Would equip, but slot N is locked" warning, including when GUID, bind flags, or the weapon announce slot change between scans.
+- Print each unique locked-slot upgrade suggestion at most once every 15 minutes. Repeat scans no longer spam the same "Would equip, but slot N is locked" warning, including after combat when a later loot scan first fills in item ids.
 
 ## [3-0-16-release] - 2026-12-23
 

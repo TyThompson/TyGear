@@ -9723,7 +9723,7 @@ local function TyGearAddonVersionLabel()
 		version = getMetadata("TyGear", "Version")
 		updated = getMetadata("TyGear", "X-TyGear-Updated")
 	end
-	return TyGearVersionHeader(version, updated, date, "2026-12-23") -- tygear-source-updated
+	return TyGearVersionHeader(version, updated, date, "2026-12-24") -- tygear-source-updated
 end
 
 local function optionsSetup(optionsMenu)
@@ -15358,7 +15358,8 @@ end
 -- immediately. Equipping and other non-spam decisions stay on every scan.
 -- Locked-slot keys follow the printed line (item id/name + decision). GUID, bind
 -- flags, and the announce slot can change between a loot scan and a bag scan while
--- the chat line stays identical.
+-- the chat line stays identical. After combat, item ids can also appear only on the
+-- later loot scan; remember both the id key and the name key so that reprint stays quiet.
 -- tygear-bind-upgrade-throttle:begin
 TyGearBindUpgradeSuggestionInterval = 15 * 60
 TyGearBindUpgradeSuggestionPrintedAt = TyGearBindUpgradeSuggestionPrintedAt or {}
@@ -15443,37 +15444,102 @@ end
 
 -- Printed upgrade lines identify gear by link/name. GUID and bind flags can settle
 -- after the first scan, and 2H vs 1H+empty-OH paths use different announce slots,
--- while chat still shows the same locked-slot sentence.
-function TyGearLockedSlotWarningItemToken(info)
-	if not info or info.empty then return "empty" end
-	local id = info.id
-	local name = info.name
-	if (not id) and type(info.link) == "string" then
-		id = tonumber(info.link:match("item:(%d+)"))
+-- while chat still shows the same locked-slot sentence. Item ids can also be missing
+-- on the first post-combat scan and present on the next loot scan.
+function TyGearLockedSlotWarningReadable(value)
+	if value == nil then return nil end
+	if issecretvalue then
+		local ok, secret = pcall(issecretvalue, value)
+		if (not ok) or secret then return nil end
 	end
-	if (not name or name == "") and type(info.link) == "string" then
-		name = info.link:match("%[(.-)%]")
+	return value
+end
+
+function TyGearLockedSlotWarningPlainName(name)
+	name = TyGearLockedSlotWarningReadable(name)
+	if type(name) ~= "string" or name == "" then return nil end
+	if string.find(name, "|", 1, true) then
+		name = name:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
 	end
-	if id or (name and name ~= "") then
-		return "i:"..tostring(id or "")..":"..tostring(name or "")
+	if name == "" then return nil end
+	return name
+end
+
+function TyGearLockedSlotWarningItemParts(info)
+	if not info or info.empty then return nil, nil, true end
+	local link = TyGearLockedSlotWarningReadable(info.link)
+	local id = TyGearLockedSlotWarningReadable(info.id)
+	local name = TyGearLockedSlotWarningPlainName(info.name)
+	if type(link) == "string" and link ~= "" then
+		if not id then id = tonumber(link:match("item:(%d+)")) end
+		if not name then name = TyGearLockedSlotWarningPlainName(link:match("%[(.-)%]")) end
 	end
-	if info.guid and info.guid ~= "" then return "g:"..tostring(info.guid) end
+	if type(id) == "string" then id = tonumber(id) end
+	if type(id) ~= "number" then id = nil end
+	return id, name, false
+end
+
+function TyGearLockedSlotWarningItemToken(info, useName)
+	local id, name, empty = TyGearLockedSlotWarningItemParts(info)
+	if empty then return "empty" end
+	if useName then
+		if name then return "n:"..name end
+		if id then return "i:"..tostring(id) end
+	else
+		if id then return "i:"..tostring(id) end
+		if name then return "n:"..name end
+	end
+	local guid = TyGearLockedSlotWarningReadable(info.guid)
+	if type(guid) == "string" and guid ~= "" then return "g:"..guid end
 	return "?"
 end
 
-function TyGearLockedSlotWarningKey(candidate, equipped, otherCandidate, otherEquipped, decision)
+function TyGearLockedSlotWarningKey(candidate, equipped, otherCandidate, otherEquipped, decision, useName)
 	local otherCand = otherCandidate
 	if otherCand and otherCand.empty then otherCand = nil end
 	local otherEq = otherEquipped
 	if otherEq and otherEq.empty then otherEq = nil end
-	local key = TyGearLockedSlotWarningItemToken(candidate)
-		..">"..TyGearLockedSlotWarningItemToken(equipped)
+	local key = TyGearLockedSlotWarningItemToken(candidate, useName)
+		..">"..TyGearLockedSlotWarningItemToken(equipped, useName)
 	if otherCand or otherEq then
 		key = key
-			.."+"..TyGearLockedSlotWarningItemToken(otherCand)
-			..">"..TyGearLockedSlotWarningItemToken(otherEq)
+			.."+"..TyGearLockedSlotWarningItemToken(otherCand, useName)
+			..">"..TyGearLockedSlotWarningItemToken(otherEq, useName)
 	end
 	return key.."|"..tostring(decision or "")
+end
+
+function TyGearShouldPrintLockedSlotWarning(candidate, equipped, otherCandidate, otherEquipped, decision, now)
+	if type(TyGearBindUpgradeSuggestionPrintedAt) ~= "table" then
+		TyGearBindUpgradeSuggestionPrintedAt = {}
+	end
+	if now == nil then
+		now = (GetTime and GetTime()) or 0
+	end
+	local interval = TyGearBindUpgradeSuggestionInterval or (15 * 60)
+	local idKey = TyGearLockedSlotWarningKey(candidate, equipped, otherCandidate, otherEquipped, decision, false)
+	local nameKey = TyGearLockedSlotWarningKey(candidate, equipped, otherCandidate, otherEquipped, decision, true)
+	local lastId = TyGearBindUpgradeSuggestionPrintedAt[idKey]
+	local lastName = TyGearBindUpgradeSuggestionPrintedAt[nameKey]
+	local seenAt
+	if type(lastId) == "number" and (now - lastId) < interval then
+		seenAt = lastId
+	elseif type(lastName) == "number" and (now - lastName) < interval then
+		seenAt = lastName
+	end
+	if seenAt then
+		TyGearBindUpgradeSuggestionPrintedAt[idKey] = seenAt
+		TyGearBindUpgradeSuggestionPrintedAt[nameKey] = seenAt
+		return false
+	end
+	for printedKey, printedAt in pairs(TyGearBindUpgradeSuggestionPrintedAt) do
+		if type(printedAt) ~= "number" or (now - printedAt) >= interval then
+			TyGearBindUpgradeSuggestionPrintedAt[printedKey] = nil
+		end
+	end
+	TyGearBindUpgradeSuggestionPrintedAt[idKey] = now
+	TyGearBindUpgradeSuggestionPrintedAt[nameKey] = now
+	return true
 end
 
 function TyGearShouldAnnounceUpgradeSuggestion(candidate, equipped, otherCandidate, otherEquipped, slot, decision)
@@ -15481,9 +15547,7 @@ function TyGearShouldAnnounceUpgradeSuggestion(candidate, equipped, otherCandida
 		return false
 	end
 	if TyGearDecisionIsLockedSlotWarning(decision) then
-		return TyGearShouldPrintBindUpgradeSuggestion(
-			TyGearLockedSlotWarningKey(candidate, equipped, otherCandidate, otherEquipped, decision)
-		)
+		return TyGearShouldPrintLockedSlotWarning(candidate, equipped, otherCandidate, otherEquipped, decision)
 	end
 	if decision == TyGearBindCellBlockedEquipMessage then
 		return TyGearShouldPrintBindUpgradeSuggestion(
