@@ -74,12 +74,39 @@ eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammer, harpoon, shield, nil, 19, l
 now = 1000 + 899
 eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammer, harpoon, shield, nil, 19, locked16), false, "same locked-slot suggestion stays silent at 14:59")
 
-eq(env.TyGearShouldAnnounceUpgradeSuggestion({ guid = "other-hammer", rarity = 2, soulbound = 1 }, harpoon, shield, nil, 19, locked16), true, "different candidate prints immediately")
-eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammer, { guid = "other-equipped", rarity = 2 }, shield, nil, 19, locked16), true, "different equipped comparison prints immediately")
-eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammer, harpoon, { guid = "other-shield", rarity = 2, soulbound = 1 }, nil, 19, locked16), true, "different paired off-hand prints immediately")
-eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammer, harpoon, shield, nil, 16, locked16), true, "same items in a different announce slot print immediately")
+eq(env.TyGearShouldAnnounceUpgradeSuggestion({ guid = "other-hammer", id = 9, name = "Other Hammer", rarity = 2, soulbound = 1 }, harpoon, shield, nil, 19, locked16), true, "different candidate prints immediately")
+eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammer, { guid = "other-equipped", id = 8, name = "Other Harpoon", rarity = 2 }, shield, nil, 19, locked16), true, "different equipped comparison prints immediately")
+eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammer, harpoon, { guid = "other-shield", id = 7, name = "Other Shield", rarity = 2, soulbound = 1 }, nil, 19, locked16), true, "different paired off-hand prints immediately")
+eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammer, harpoon, shield, nil, 16, locked16), false, "same printed locked-slot line stays silent when the announce slot changes")
+eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammer, harpoon, shield, { empty = 1, name = "nothing" }, 16, locked16), false, "2H path and 1H path with an empty off-hand share one locked-slot line")
 eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammer, harpoon, shield, nil, 19, locked17), true, "same items with a different locked slot print immediately")
 eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammer, harpoon, shield, nil, 19, env.TyGearBindCellBlockedEquipMessage), true, "a bind-cell warning for the same items prints immediately")
+
+local hammerNoGuid = {
+	link = hammer.link,
+	id = hammer.id,
+	name = hammer.name,
+	rarity = 2,
+	soulbound = 1,
+}
+eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammerNoGuid, harpoon, shield, nil, 19, locked16), false, "GUID appearing after a link-only parse does not reprint the same locked-slot line")
+local hammerUnbound = {
+	guid = hammer.guid,
+	link = hammer.link,
+	id = hammer.id,
+	name = hammer.name,
+	rarity = 2,
+	bop = 1,
+}
+eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammerUnbound, harpoon, shield, nil, 19, locked16), false, "soulbound settling does not reprint the same locked-slot line")
+local hammerRelink = {
+	link = "|Hitem:1:0:0:0:0:0:0:99|h[Goblin Hammer]|h",
+	id = 1,
+	name = "Goblin Hammer",
+	rarity = 2,
+	soulbound = 1,
+}
+eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammerRelink, harpoon, shield, nil, 19, locked16), false, "item-link unique-id text changing does not reprint the same locked-slot line")
 
 now = 1000 + 900
 eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammer, harpoon, shield, nil, 19, locked16), true, "same locked-slot suggestion prints again after 15 minutes")
