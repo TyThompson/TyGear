@@ -108,6 +108,25 @@ local hammerRelink = {
 }
 eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammerRelink, harpoon, shield, nil, 19, locked16), false, "item-link unique-id text changing does not reprint the same locked-slot line")
 
+now = 1000
+env.TyGearBindUpgradeSuggestionPrintedAt = {}
+local hammerNameOnly = { name = "Goblin Hammer", rarity = 2, soulbound = 1 }
+local shieldNameOnly = { name = "Box Shield", rarity = 0 }
+local harpoonNameOnly = { name = "Impaling Harpoon", rarity = 3 }
+eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammerNameOnly, harpoonNameOnly, shieldNameOnly, nil, 19, locked16), true, "post-combat name-only locked-slot suggestion prints once")
+eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammer, harpoon, shield, nil, 19, locked16), false, "later loot scan with item ids does not reprint the same locked-slot line")
+eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammerNameOnly, harpoonNameOnly, shieldNameOnly, nil, 19, locked16), false, "name-only rescan stays quiet after the id scan")
+
+env.TyGearBindUpgradeSuggestionPrintedAt = {}
+local hammerMarkup = {
+	id = hammer.id,
+	name = "|cff0070ddGoblin Hammer|r",
+	rarity = 2,
+	soulbound = 1,
+}
+eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammerMarkup, harpoon, shield, nil, 19, locked16), true, "markup name still prints the first locked-slot suggestion")
+eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammer, harpoon, shield, nil, 19, locked16), false, "plain name after a markup name does not reprint the same locked-slot line")
+
 now = 1000 + 900
 eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammer, harpoon, shield, nil, 19, locked16), true, "same locked-slot suggestion prints again after 15 minutes")
 eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammer, harpoon, shield, nil, 19, locked16), false, "reprint is throttled for another 15 minutes")
