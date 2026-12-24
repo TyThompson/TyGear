@@ -15356,6 +15356,9 @@ end
 -- loot scan. Remember each unique candidate + equipped comparison + slot and print
 -- that warning at most once per 15 minutes. A different unique warning still prints
 -- immediately. Equipping and other non-spam decisions stay on every scan.
+-- Locked-slot keys follow the printed line (item id/name + decision). GUID, bind
+-- flags, and the announce slot can change between a loot scan and a bag scan while
+-- the chat line stays identical.
 -- tygear-bind-upgrade-throttle:begin
 TyGearBindUpgradeSuggestionInterval = 15 * 60
 TyGearBindUpgradeSuggestionPrintedAt = TyGearBindUpgradeSuggestionPrintedAt or {}
@@ -15438,11 +15441,51 @@ function TyGearDecisionIsLockedSlotWarning(decision)
 	return decision:sub(1, #prefix) == prefix and decision:sub(-#suffix) == suffix
 end
 
+-- Printed upgrade lines identify gear by link/name. GUID and bind flags can settle
+-- after the first scan, and 2H vs 1H+empty-OH paths use different announce slots,
+-- while chat still shows the same locked-slot sentence.
+function TyGearLockedSlotWarningItemToken(info)
+	if not info or info.empty then return "empty" end
+	local id = info.id
+	local name = info.name
+	if (not id) and type(info.link) == "string" then
+		id = tonumber(info.link:match("item:(%d+)"))
+	end
+	if (not name or name == "") and type(info.link) == "string" then
+		name = info.link:match("%[(.-)%]")
+	end
+	if id or (name and name ~= "") then
+		return "i:"..tostring(id or "")..":"..tostring(name or "")
+	end
+	if info.guid and info.guid ~= "" then return "g:"..tostring(info.guid) end
+	return "?"
+end
+
+function TyGearLockedSlotWarningKey(candidate, equipped, otherCandidate, otherEquipped, decision)
+	local otherCand = otherCandidate
+	if otherCand and otherCand.empty then otherCand = nil end
+	local otherEq = otherEquipped
+	if otherEq and otherEq.empty then otherEq = nil end
+	local key = TyGearLockedSlotWarningItemToken(candidate)
+		..">"..TyGearLockedSlotWarningItemToken(equipped)
+	if otherCand or otherEq then
+		key = key
+			.."+"..TyGearLockedSlotWarningItemToken(otherCand)
+			..">"..TyGearLockedSlotWarningItemToken(otherEq)
+	end
+	return key.."|"..tostring(decision or "")
+end
+
 function TyGearShouldAnnounceUpgradeSuggestion(candidate, equipped, otherCandidate, otherEquipped, slot, decision)
 	if TyGearUpgradeAnnouncementIsQuiet(candidate, otherCandidate) then
 		return false
 	end
-	if decision == TyGearBindCellBlockedEquipMessage or TyGearDecisionIsLockedSlotWarning(decision) then
+	if TyGearDecisionIsLockedSlotWarning(decision) then
+		return TyGearShouldPrintBindUpgradeSuggestion(
+			TyGearLockedSlotWarningKey(candidate, equipped, otherCandidate, otherEquipped, decision)
+		)
+	end
+	if decision == TyGearBindCellBlockedEquipMessage then
 		return TyGearShouldPrintBindUpgradeSuggestion(
 			TyGearBindUpgradeSuggestionKey(candidate, equipped, otherCandidate, otherEquipped, slot, decision)
 		)
