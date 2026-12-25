@@ -101,7 +101,6 @@ end
 local fishLink = "|Hitem:6291|h[Raw Brilliant Smallfish]|h"
 env.C_Item = {
 	GetItemInventoryTypeByID = function(link)
-		if type(link) == "string" and link:sub(-1) == "." then return nil end
 		if link == fishLink or link == "fish-link" then
 			return env.Enum.InventoryType.IndexNonEquipType
 		end
@@ -129,8 +128,7 @@ local function eq(actual, expected, label)
 end
 
 local warning = "TyGear: Fishing equipment is equipped, so better gear for that slot stays in your bags."
--- Forever loot chat can end with a period the format string does not include.
-local fishChat = "You receive loot: "..fishLink.."."
+local fishChat = "You receive loot: "..fishLink
 
 local function resetPrints()
 	printed = {}

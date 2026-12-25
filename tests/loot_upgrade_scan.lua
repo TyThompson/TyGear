@@ -69,8 +69,6 @@ end
 
 local function fishLink(link)
 	if type(link) ~= "string" then return false end
-	-- A trailing chat period makes the lookup miss, which is what the screenshot line did.
-	if link:sub(-1) == "." then return false end
 	return link == "junk-link"
 		or link:find("Raw Rockscale Cod", 1, true) ~= nil
 		or link:find("Oily Blackmouth", 1, true) ~= nil
@@ -102,14 +100,13 @@ eq(env.TyGearLootChatShouldRequestUpgradeScan("secret-message"), true, "secret l
 eq(env.TyGearLootChatShouldRequestUpgradeScan("You receive loot: gear-link"), true, "gear loot requests a scan")
 eq(env.TyGearLootChatShouldRequestUpgradeScan("You receive loot: junk-link"), false, "known non-gear loot skips the upgrade scan")
 
--- Screenshot chat from the fish that still reprinted the hold line. Forever's format
--- string has no trailing period, but this line does.
-local rockscaleChat = "You receive loot: [Raw Rockscale Cod]."
-local rockscaleLinkChat = "You receive loot: |cffffffff|Hitem:6362|h[Raw Rockscale Cod]|h|r."
-local blackmouthChat = "You receive loot: |cffffffff|Hitem:6358|h[Oily Blackmouth]|h|r."
+-- Screenshot chat. There is no period after the item.
+local rockscaleChat = "You receive loot: [Raw Rockscale Cod]"
+local rockscaleLinkChat = "You receive loot: |cffffffff|Hitem:6362|h[Raw Rockscale Cod]|h|r"
+local blackmouthChat = "You receive loot: |cffffffff|Hitem:6358|h[Oily Blackmouth]|h|r"
 eq(env.TyGearLootChatShouldRequestUpgradeScan(rockscaleChat), false, "screenshot Rockscale Cod line classifies as known non-gear")
-eq(env.TyGearLootChatShouldRequestUpgradeScan(rockscaleLinkChat), false, "Rockscale Cod link with a trailing period classifies as known non-gear")
-eq(env.TyGearLootChatShouldRequestUpgradeScan(blackmouthChat), false, "Oily Blackmouth link with a trailing period classifies as known non-gear")
+eq(env.TyGearLootChatShouldRequestUpgradeScan(rockscaleLinkChat), false, "Rockscale Cod link classifies as known non-gear")
+eq(env.TyGearLootChatShouldRequestUpgradeScan(blackmouthChat), false, "Oily Blackmouth link classifies as known non-gear")
 eq(env.TyGearLootChatShouldRequestUpgradeScan("You receive loot: throw-link"), true, "inventory-type errors still request a scan")
 eq(env.TyGearLootChatShouldRequestUpgradeScan("You receive loot: unknown-link"), true, "unknown inventory type still requests a scan")
 eq(env.TyGearLootChatShouldRequestUpgradeScan("Someone won: gear-link"), true, "unmatched loot chat still requests a scan")

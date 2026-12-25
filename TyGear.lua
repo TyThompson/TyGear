@@ -20466,9 +20466,8 @@ function TyGearFlushPendingUpgradeScan()
 	return true
 end
 
--- Forever's loot format is "You receive loot: %s", with no trailing period.
--- The chat line can still end with one, and the unanchored capture keeps it.
--- A period left on the link makes the inventory lookup miss, so the fish looks unclear.
+-- Keep the captured loot link as the classifier input. The screenshot line has
+-- no trailing period: "You receive loot: [Raw Rockscale Cod]".
 local function TyGearCleanLootLink(link)
 	if type(link) ~= "string" or link == "" then return end
 	if TyGearIsSecret and TyGearIsSecret(link) then return end
