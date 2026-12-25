@@ -80,9 +80,12 @@ function env.TyGearQueueScan()
 	queued = queued + 1
 end
 
+local function lootPattern(fmt)
+	return (fmt:gsub("%%s", "(.+)"):gsub("%%d", "(%%d+)"):gsub("^", "^"))
+end
 env.TyGearLootPatterns = {
-	"^You receive loot: (.+)$",
-	"^You receive item: (.+)$",
+	lootPattern("You receive loot: %sx%d"),
+	lootPattern("You receive loot: %s"),
 }
 function env.TyGearGetLootPatterns()
 	return env.TyGearLootPatterns
@@ -98,6 +101,7 @@ end
 local fishLink = "|Hitem:6291|h[Raw Brilliant Smallfish]|h"
 env.C_Item = {
 	GetItemInventoryTypeByID = function(link)
+		if type(link) == "string" and link:sub(-1) == "." then return nil end
 		if link == fishLink or link == "fish-link" then
 			return env.Enum.InventoryType.IndexNonEquipType
 		end
@@ -125,31 +129,33 @@ local function eq(actual, expected, label)
 end
 
 local warning = "TyGear: Fishing equipment is equipped, so better gear for that slot stays in your bags."
-local fishChat = "You receive loot: "..fishLink
+-- Forever loot chat can end with a period the format string does not include.
+local fishChat = "You receive loot: "..fishLink.."."
 
 local function resetPrints()
 	printed = {}
 end
 
 local function fishingCastOrLoot()
-	-- A cast does not scan by itself. A fish-only close skips the full scan, so
-	-- that close does not announce the hold line. A scan that still runs can.
-	if env.TyGearRecordLootWindowChat then
-		env.TyGearRecordLootWindowChat(fishChat)
-	end
-	if env.TyGearLootChatShouldRequestUpgradeScan(fishChat) then
-		env.TyGearRequestUpgradeScan()
-	end
-	local closeNeedsScan = true
-	if env.TyGearLootClosedShouldRequestUpgradeScan then
-		closeNeedsScan = env.TyGearLootClosedShouldRequestUpgradeScan()
-	end
-	if closeNeedsScan then
-		env.TyGearRequestUpgradeScan()
-		env.TyGearAnnounceFishingHoldWarning()
-	end
-	if env.TyGearResetLootWindowScanState then
+	-- A cast does not scan by itself. Close can arrive before the fish line.
+	-- A fish-only window must not scan, and must not announce the hold line.
+	if env.TyGearBeginLootWindow then
+		env.TyGearBeginLootWindow()
+	elseif env.TyGearResetLootWindowScanState then
 		env.TyGearResetLootWindowScanState()
+	end
+	local closeResult = "scan"
+	if env.TyGearHandleLootClosed then
+		closeResult = env.TyGearHandleLootClosed()
+	end
+	local chatResult = "scan"
+	if env.TyGearHandleLootChat then
+		chatResult = env.TyGearHandleLootChat(fishChat)
+	elseif env.TyGearLootChatShouldRequestUpgradeScan(fishChat) then
+		env.TyGearRequestUpgradeScan()
+	end
+	if closeResult == "scan" or chatResult == "scan" then
+		env.TyGearAnnounceFishingHoldWarning()
 	end
 end
 

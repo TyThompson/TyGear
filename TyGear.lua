@@ -12179,8 +12179,8 @@ optionsTabs.menu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 		pcall(TyGearFrame.RegisterEvent,TyGearFrame,"START_LOOT_ROLL")
 		pcall(TyGearFrame.RegisterEvent,TyGearFrame,"CONFIRM_LOOT_ROLL")
 		pcall(TyGearFrame.RegisterEvent,TyGearFrame,"CHAT_MSG_LOOT")
-		pcall(TyGearFrame.RegisterEvent,TyGearFrame,"LOOT_OPENED")                  --start a fresh loot-window record before self-loot chat arrives
-		pcall(TyGearFrame.RegisterEvent,TyGearFrame,"LOOT_CLOSED")                  --CHAT_MSG_LOOT can fail or skip; bags are settled when loot closes
+		pcall(TyGearFrame.RegisterEvent,TyGearFrame,"LOOT_OPENED")                  --record loot slots and start a fresh window before self-loot chat
+		pcall(TyGearFrame.RegisterEvent,TyGearFrame,"LOOT_CLOSED")                  --CHAT_MSG_LOOT can arrive after close; wait, then scan if the line never comes
 		pcall(TyGearFrame.RegisterEvent,TyGearFrame,"PLAYER_REGEN_ENABLED")         --flush upgrade scans deferred while in combat
 		pcall(TyGearFrame.RegisterEvent,TyGearFrame,"EQUIP_BIND_CONFIRM")
 		pcall(TyGearFrame.RegisterEvent,TyGearFrame,"EQUIP_BIND_TRADEABLE_CONFIRM") --Fires when the player tries to equip a soulbound item that can still be traded to eligible players
@@ -12461,18 +12461,33 @@ TyGearFrame:SetScript("OnEvent", function (this, event, arg1, arg2, arg3, arg4, 
 		TyGearQueueVendorJunkRefresh()
 		TyGearQueueUpgradeRefresh()
 	elseif event == "LOOT_OPENED" then
-		if TyGearResetLootWindowScanState then TyGearResetLootWindowScanState() end
+		-- Read loot slots while they are still in the window. Chat can arrive after close.
+		if TyGearBeginLootWindow then
+			TyGearBeginLootWindow()
+		elseif TyGearResetLootWindowScanState then
+			TyGearResetLootWindowScanState()
+		end
 	elseif event == "LOOT_CLOSED" then
 		-- Backup for loot that never yields a usable CHAT_MSG_LOOT (secret/tainted classify failures,
 		-- Forever loot UI quirks). Coalesces with any scan already requested from CHAT_MSG_LOOT.
 		-- A window whose self-loot lines were all known non-gear does not need that full scan.
-		if TyGearLootClosedShouldRequestUpgradeScan and (not TyGearLootClosedShouldRequestUpgradeScan()) then
-			TyGearQueueVendorJunkRefresh()
-			TyGearQueueUpgradeRefresh()
+		-- LOOT_CLOSED can fire before that chat line, so an empty record waits instead of scanning.
+		local closeResult = "scan"
+		if TyGearHandleLootClosed then
+			closeResult = TyGearHandleLootClosed()
 		else
 			TyGearRequestUpgradeScan()
 		end
-		if TyGearResetLootWindowScanState then TyGearResetLootWindowScanState() end
+		if closeResult == "wait" then
+			local function finishMissingLootLine()
+				if TyGearLootCloseChatTimedOut then TyGearLootCloseChatTimedOut() end
+			end
+			if C_Timer and C_Timer.After then
+				C_Timer.After(1, finishMissingLootLine)
+			else
+				finishMissingLootLine()
+			end
+		end
 	elseif event == "PLAYER_REGEN_ENABLED" then
 		TyGearFlushPendingUpgradeScan()
 	elseif event == "MERCHANT_CLOSED" or event == "PLAYER_LEVEL_UP" then
@@ -12504,12 +12519,16 @@ TyGearFrame:SetScript("OnEvent", function (this, event, arg1, arg2, arg3, arg4, 
 		if TyGearHandleLootRollDecisionMessage then
 			pcall(TyGearHandleLootRollDecisionMessage, message)
 		end
-		if TyGearRecordLootWindowChat then TyGearRecordLootWindowChat(message) end
-		if TyGearLootChatShouldRequestUpgradeScan(message) then
-			TyGearRequestUpgradeScan()
+		if TyGearHandleLootChat then
+			TyGearHandleLootChat(message)
 		else
-			TyGearQueueVendorJunkRefresh()
-			TyGearQueueUpgradeRefresh()
+			if TyGearRecordLootWindowChat then TyGearRecordLootWindowChat(message) end
+			if TyGearLootChatShouldRequestUpgradeScan(message) then
+				TyGearRequestUpgradeScan()
+			else
+				TyGearQueueVendorJunkRefresh()
+				TyGearQueueUpgradeRefresh()
+			end
 		end
 	elseif (event == "EQUIP_BIND_CONFIRM") or
 	(event == "EQUIP_BIND_REFUNDABLE_CONFIRM") or
@@ -20447,6 +20466,17 @@ function TyGearFlushPendingUpgradeScan()
 	return true
 end
 
+-- Forever's loot format is "You receive loot: %s", with no trailing period.
+-- The chat line can still end with one, and the unanchored capture keeps it.
+-- A period left on the link makes the inventory lookup miss, so the fish looks unclear.
+local function TyGearCleanLootLink(link)
+	if type(link) ~= "string" or link == "" then return end
+	if TyGearIsSecret and TyGearIsSecret(link) then return end
+	link = string.gsub(link, "%.$", "")
+	if link == "" then return end
+	return link
+end
+
 local function TyGearMatchSelfLootLink(message)
 	if type(message) ~= "string" or message == "" then return end
 	if TyGearIsSecret and TyGearIsSecret(message) then return end
@@ -20457,7 +20487,7 @@ local function TyGearMatchSelfLootLink(message)
 		if type(pattern) == "string" then
 			local ok, link = pcall(string.match, message, pattern)
 			if ok and link then
-				return link
+				return TyGearCleanLootLink(link)
 			end
 		end
 	end
@@ -20470,8 +20500,40 @@ local function TyGearLootLinkInventoryType(link)
 	end
 	if C_Item and C_Item.GetItemInventoryTypeByID then
 		local ok, invType = pcall(C_Item.GetItemInventoryTypeByID, link)
-		if ok then return invType end
+		if ok and not (TyGearIsSecret and TyGearIsSecret(invType)) then return invType end
 	end
+end
+
+-- Instant item data does not need the item cache. Use it only when inventory type is missing.
+local function TyGearLootLinkEquipLoc(link)
+	if not link or (TyGearIsSecret and TyGearIsSecret(link)) then return end
+	local instant = GetItemInfoInstant
+	if type(instant) ~= "function" and C_Item then instant = C_Item.GetItemInfoInstant end
+	if type(instant) ~= "function" then return end
+	local ok, _, _, _, equipLoc = pcall(instant, link)
+	if not ok or (TyGearIsSecret and TyGearIsSecret(equipLoc)) then return end
+	if type(equipLoc) ~= "string" then return end
+	return equipLoc
+end
+
+-- false → known non-gear; true → gear or still unclear.
+local function TyGearLootLinkShouldRequestUpgradeScan(link)
+	link = TyGearCleanLootLink(link)
+	if not link then return true end
+	local linkInvType = TyGearLootLinkInventoryType(link)
+	local nonEquip = Enum and Enum.InventoryType and Enum.InventoryType.IndexNonEquipType
+	if linkInvType ~= nil then
+		if nonEquip ~= nil and linkInvType == nonEquip then
+			return false
+		end
+		return true
+	end
+	local equipLoc = TyGearLootLinkEquipLoc(link)
+	if equipLoc == "" or equipLoc == "INVTYPE_NON_EQUIP" then
+		return false
+	end
+	-- Missing inventory type and no clear equip location: scan in case it was gear.
+	return true
 end
 
 -- true → request an upgrade scan; false → known non-gear loot (junk/consumable refresh only).
@@ -20489,26 +20551,46 @@ function TyGearLootChatShouldRequestUpgradeScan(message)
 		-- Unmatched self-loot / win / other loot chat: scan rather than miss an upgrade.
 		return true
 	end
-	local linkInvType = TyGearLootLinkInventoryType(link)
-	if linkInvType == nil then
-		-- Inventory type unavailable or call failed: scan anyway in case it was gear.
-		return true
-	end
-	local nonEquip = Enum and Enum.InventoryType and Enum.InventoryType.IndexNonEquipType
-	if nonEquip ~= nil and linkInvType == nonEquip then
-		return false
-	end
-	return true
+	return TyGearLootLinkShouldRequestUpgradeScan(link)
 end
 
 -- Remember what this loot window actually gave the player. LOOT_CLOSED has no item
--- list, so the close scan uses the self-loot chat recorded while the window was open.
+-- list, and it can fire before the self-loot chat line arrives.
 TyGearLootWindowSelfLootSeen = nil
 TyGearLootWindowNeedsUpgradeScan = nil
+TyGearLootCloseWaitingForChat = nil
 
 function TyGearResetLootWindowScanState()
 	TyGearLootWindowSelfLootSeen = nil
 	TyGearLootWindowNeedsUpgradeScan = nil
+	TyGearLootCloseWaitingForChat = nil
+end
+
+local function TyGearRecordLootWindowLink(link)
+	if type(link) ~= "string" or link == "" or (TyGearIsSecret and TyGearIsSecret(link)) then
+		TyGearLootWindowSelfLootSeen = true
+		TyGearLootWindowNeedsUpgradeScan = true
+		return
+	end
+	TyGearLootWindowSelfLootSeen = true
+	if TyGearLootLinkShouldRequestUpgradeScan(link) then
+		TyGearLootWindowNeedsUpgradeScan = true
+	end
+end
+
+-- Loot slots are still readable when the window opens, before close and before chat.
+function TyGearRecordLootWindowSlots()
+	if type(GetNumLootItems) ~= "function" or type(GetLootSlotLink) ~= "function" then return end
+	local ok, count = pcall(GetNumLootItems)
+	if not ok or (TyGearIsSecret and TyGearIsSecret(count)) or type(count) ~= "number" or count < 1 then return end
+	for slot = 1, count do
+		local linkOk, link = pcall(GetLootSlotLink, slot)
+		if not linkOk then
+			TyGearLootWindowNeedsUpgradeScan = true
+		elseif link ~= nil and link ~= "" then
+			TyGearRecordLootWindowLink(link)
+		end
+	end
 end
 
 function TyGearRecordLootWindowChat(message)
@@ -20526,13 +20608,84 @@ function TyGearRecordLootWindowChat(message)
 	end
 end
 
--- Skip the close scan only when at least one self-loot line was seen and every
--- recorded line was known non-gear. A missing line keeps the backup scan.
+-- Skip the close scan only when at least one self-loot item was seen and every
+-- recorded item was known non-gear. A missing line keeps the backup scan.
 function TyGearLootClosedShouldRequestUpgradeScan()
 	if TyGearLootWindowSelfLootSeen and not TyGearLootWindowNeedsUpgradeScan then
 		return false
 	end
 	return true
+end
+
+local function TyGearRefreshNonGearLootMarks()
+	if TyGearQueueVendorJunkRefresh then TyGearQueueVendorJunkRefresh() end
+	if TyGearQueueUpgradeRefresh then TyGearQueueUpgradeRefresh() end
+end
+
+-- "skip", "scan", or "wait". Wait means close arrived before any self-loot line.
+function TyGearLootClosedScanDecision()
+	if TyGearLootWindowSelfLootSeen and not TyGearLootWindowNeedsUpgradeScan then
+		return "skip"
+	end
+	if TyGearLootWindowSelfLootSeen or TyGearLootWindowNeedsUpgradeScan then
+		return "scan"
+	end
+	return "wait"
+end
+
+function TyGearBeginLootWindow()
+	-- A new window means the previous close never received its loot line.
+	if TyGearLootCloseWaitingForChat then
+		TyGearLootCloseChatTimedOut()
+	end
+	TyGearResetLootWindowScanState()
+	TyGearRecordLootWindowSlots()
+end
+
+function TyGearHandleLootClosed()
+	local decision = TyGearLootClosedScanDecision()
+	if decision == "skip" then
+		TyGearRefreshNonGearLootMarks()
+		TyGearResetLootWindowScanState()
+		return "skip"
+	end
+	if decision == "scan" then
+		if TyGearRequestUpgradeScan then TyGearRequestUpgradeScan() end
+		TyGearResetLootWindowScanState()
+		return "scan"
+	end
+	-- Do not scan yet. The last CHAT_MSG_LOOT can arrive after LOOT_CLOSED.
+	TyGearLootCloseWaitingForChat = true
+	return "wait"
+end
+
+function TyGearHandleLootChat(message)
+	if TyGearRecordLootWindowChat then TyGearRecordLootWindowChat(message) end
+	if TyGearLootCloseWaitingForChat then
+		-- Close already happened. Decide from the line that just arrived.
+		if TyGearLootWindowSelfLootSeen and not TyGearLootWindowNeedsUpgradeScan then
+			TyGearRefreshNonGearLootMarks()
+			TyGearResetLootWindowScanState()
+			return "skip"
+		end
+		if TyGearRequestUpgradeScan then TyGearRequestUpgradeScan() end
+		TyGearResetLootWindowScanState()
+		return "scan"
+	end
+	if TyGearLootChatShouldRequestUpgradeScan(message) then
+		if TyGearRequestUpgradeScan then TyGearRequestUpgradeScan() end
+		return "scan"
+	end
+	TyGearRefreshNonGearLootMarks()
+	return "skip"
+end
+
+-- Missing loot line after close: keep the backup scan.
+function TyGearLootCloseChatTimedOut()
+	if not TyGearLootCloseWaitingForChat then return end
+	if TyGearRequestUpgradeScan then TyGearRequestUpgradeScan() end
+	TyGearResetLootWindowScanState()
+	return "scan"
 end
 -- tygear-loot-upgrade-scan:end
 
