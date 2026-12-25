@@ -131,8 +131,8 @@ now = 1000 + 900
 eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammer, harpoon, shield, nil, 19, locked16), true, "same locked-slot suggestion prints again after 15 minutes")
 eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammer, harpoon, shield, nil, 19, locked16), false, "reprint is throttled for another 15 minutes")
 
-eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammer, harpoon, shield, nil, 19, "Equipping."), true, "Equipping is not throttled")
-eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammer, harpoon, shield, nil, 19, "Equipping."), true, "Equipping still prints on the next scan")
+eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammer, harpoon, shield, nil, 19, "Equipping."), true, "first Equipping reminder prints")
+eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammer, harpoon, shield, nil, 19, "Equipping."), false, "same Equipping reminder stays quiet on the next scan")
 eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammer, harpoon, shield, nil, 19, "Asking before equipping this crafted bind-on-equip item."), true, "crafted prompts are not this throttle")
 eq(env.TyGearShouldAnnounceUpgradeSuggestion(hammer, harpoon, shield, nil, 19, "Asking before equipping this crafted bind-on-equip item."), true, "crafted prompts still print on the next scan")
 

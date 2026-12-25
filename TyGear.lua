@@ -1141,7 +1141,7 @@ function TyGearPrint(text, verbosity)
 	-- The fishing-hold sentence is the chat line Ty sees. Gate it here so a scan,
 	-- cast, loot, or any later caller cannot reprint it inside the 15-minute window.
 	if type(text) == "string" and TyGearFishingHoldWarningMessage and TyGearShouldPrintFishingHoldWarning then
-		if text == ("TyGear: "..TyGearFishingHoldWarningMessage) and (not TyGearShouldPrintFishingHoldWarning()) then
+		if string.find(text, TyGearFishingHoldWarningMessage, 1, true) and (not TyGearShouldPrintFishingHoldWarning()) then
 			return
 		end
 	end
@@ -15359,10 +15359,10 @@ function TyGearUpgradeAnnouncementIsQuiet(info, other)
 	return one(info)
 end
 
--- Bind-cell upgrade suggestions, locked-slot warnings, and the fishing-hold line
--- reprint on every bag or loot scan. Remember each unique warning and print it at
--- most once per 15 minutes. A different unique warning still prints immediately.
--- Equipping and other non-spam decisions stay on every scan.
+-- Bind-cell upgrade suggestions, locked-slot warnings, Equipping reminders, and
+-- the fishing-hold line reprint on every bag or loot scan. Remember each unique
+-- line and print it at most once per 15 minutes. A different unique line still
+-- prints immediately.
 -- Locked-slot keys follow the printed line (item id/name + decision). GUID, bind
 -- flags, and the announce slot can change between a loot scan and a bag scan while
 -- the chat line stays identical. After combat, item ids can also appear only on the
@@ -15564,18 +15564,13 @@ function TyGearFishingHoldWarningKey()
 	return "fishing-hold|"..tostring(TyGearFishingHoldWarningMessage or "")
 end
 
+-- Use GetTime only. time() is unix seconds, and mixing it with uptime makes
+-- now - last jump past 15 minutes and reprint the fishing line on the next loot.
 function TyGearWarningThrottleNow()
-	local stamp
-	if GetTime then
-		local ok, value = pcall(GetTime)
-		if ok then stamp = value end
-	end
-	if TyGearIsSecret and TyGearIsSecret(stamp) then stamp = nil end
-	if type(stamp) ~= "number" and time then
-		local ok, value = pcall(time)
-		if ok then stamp = value end
-	end
-	if TyGearIsSecret and TyGearIsSecret(stamp) then stamp = nil end
+	if not GetTime then return nil end
+	local ok, stamp = pcall(GetTime)
+	if not ok then return nil end
+	if TyGearIsSecret and TyGearIsSecret(stamp) then return nil end
 	if type(stamp) ~= "number" then return nil end
 	return stamp
 end
@@ -15586,18 +15581,81 @@ function TyGearShouldPrintFishingHoldWarning(now)
 		now = TyGearWarningThrottleNow and TyGearWarningThrottleNow() or nil
 	end
 	if TyGearIsSecret and TyGearIsSecret(now) then now = nil end
+	if type(now) ~= "number" then now = nil end
 	local last = TyGearFishingHoldWarningPrintedAt
-	if type(now) == "number" and type(last) == "number" and (now - last) < interval then
-		return false
+	if type(last) ~= "number" then last = nil end
+	if TyGearFishingHoldWarningPrintedSession then
+		if now and last then
+			-- A backward clock is not a new window. Stay quiet until this clock
+			-- catches up to the stored reading plus 15 minutes.
+			if (now - last) < interval then
+				return false
+			end
+		else
+			-- Already printed, and this reading cannot be compared with the stored one.
+			-- Start the window once a clock is readable, and do not reprint.
+			if now and not last then
+				TyGearFishingHoldWarningPrintedAt = now
+			end
+			return false
+		end
 	end
-	-- No readable clock: print once for this session, then stay quiet.
-	if type(now) ~= "number" and TyGearFishingHoldWarningPrintedSession then
-		return false
-	end
-	if type(now) == "number" then
+	if now then
 		TyGearFishingHoldWarningPrintedAt = now
 	end
 	TyGearFishingHoldWarningPrintedSession = true
+	return true
+end
+
+-- Same bag upgrade can be announced again on every fish-loot scan while the item
+-- is still waiting in the bags. Key the Equipping reminder like a locked-slot line
+-- so GUID, bind flags, and name-only versus id scans do not reprint it.
+function TyGearEquipSuggestionKey(candidate, equipped, otherCandidate, otherEquipped, decision, useName)
+	return "equip|"..TyGearLockedSlotWarningKey(candidate, equipped, otherCandidate, otherEquipped, decision, useName)
+end
+
+TyGearEquipSuggestionPrintedAt = TyGearEquipSuggestionPrintedAt or {}
+
+function TyGearShouldPrintEquipSuggestion(candidate, equipped, otherCandidate, otherEquipped, decision, now)
+	if type(TyGearEquipSuggestionPrintedAt) ~= "table" then
+		TyGearEquipSuggestionPrintedAt = {}
+	end
+	if now == nil then
+		now = TyGearWarningThrottleNow and TyGearWarningThrottleNow() or nil
+	end
+	if TyGearIsSecret and TyGearIsSecret(now) then now = nil end
+	if type(now) ~= "number" then now = nil end
+	local interval = TyGearBindUpgradeSuggestionInterval or (15 * 60)
+	local idKey = TyGearEquipSuggestionKey(candidate, equipped, otherCandidate, otherEquipped, decision, false)
+	local nameKey = TyGearEquipSuggestionKey(candidate, equipped, otherCandidate, otherEquipped, decision, true)
+	local lastId = TyGearEquipSuggestionPrintedAt[idKey]
+	local lastName = TyGearEquipSuggestionPrintedAt[nameKey]
+	local last = lastId
+	if type(last) ~= "number" then last = lastName end
+	if type(last) == "number" then
+		if not now then
+			return false
+		end
+		-- A stamp of 0 means the first print had no readable clock. Start the
+		-- window on this reading and do not reprint. A backward clock stays quiet.
+		if last == 0 or (now - last) < interval then
+			local stamp = last
+			if last == 0 then stamp = now end
+			TyGearEquipSuggestionPrintedAt[idKey] = stamp
+			TyGearEquipSuggestionPrintedAt[nameKey] = stamp
+			return false
+		end
+	end
+	local stamp = now or 0
+	if now then
+		for printedKey, printedAt in pairs(TyGearEquipSuggestionPrintedAt) do
+			if type(printedAt) ~= "number" or (printedAt ~= 0 and (now - printedAt) >= interval) then
+				TyGearEquipSuggestionPrintedAt[printedKey] = nil
+			end
+		end
+	end
+	TyGearEquipSuggestionPrintedAt[idKey] = stamp
+	TyGearEquipSuggestionPrintedAt[nameKey] = stamp
 	return true
 end
 
@@ -15612,6 +15670,9 @@ function TyGearShouldAnnounceUpgradeSuggestion(candidate, equipped, otherCandida
 		return TyGearShouldPrintBindUpgradeSuggestion(
 			TyGearBindUpgradeSuggestionKey(candidate, equipped, otherCandidate, otherEquipped, slot, decision)
 		)
+	end
+	if decision == "Equipping." then
+		return TyGearShouldPrintEquipSuggestion(candidate, equipped, otherCandidate, otherEquipped, decision)
 	end
 	return true
 end
