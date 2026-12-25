@@ -122,5 +122,68 @@ env._dead = true
 dirty, queued = 0, 0
 eq(env.TyGearRequestUpgradeScan(), "deferred", "dead/ghost defers the scan")
 eq(queued, 0, "dead/ghost does not queue yet")
+env._dead = false
+env._inCombat = false
+
+local function closeLootWindow()
+	local requested = env.TyGearLootClosedShouldRequestUpgradeScan()
+	if requested then
+		env.TyGearRequestUpgradeScan()
+	end
+	env.TyGearResetLootWindowScanState()
+	return requested
+end
+
+-- Fish-only loot: every self-loot line is known non-gear, so close skips the full scan.
+env.TyGearResetLootWindowScanState()
+dirty, queued = 0, 0
+env.TyGearRecordLootWindowChat("You receive loot: junk-link")
+eq(env.TyGearLootChatShouldRequestUpgradeScan("You receive loot: junk-link"), false, "fish-only chat still classifies as non-gear")
+eq(closeLootWindow(), false, "fish-only loot window skips the close scan")
+eq(queued, 0, "fish-only close does not queue TyGearQueueScan")
+
+-- Mixed loot: one gear line keeps the close scan.
+env.TyGearResetLootWindowScanState()
+dirty, queued = 0, 0
+env.TyGearRecordLootWindowChat("You receive loot: junk-link")
+env.TyGearRecordLootWindowChat("You receive loot: gear-link")
+eq(closeLootWindow(), true, "mixed gear and non-gear loot still requests the close scan")
+eq(queued, 1, "mixed loot close queues TyGearQueueScan")
+
+-- An unreadable loot line keeps the backup scan even if a fish line was also seen.
+env.TyGearResetLootWindowScanState()
+dirty, queued = 0, 0
+env.TyGearRecordLootWindowChat("You receive loot: junk-link")
+env.TyGearRecordLootWindowChat("secret-message")
+eq(closeLootWindow(), true, "secret loot chat keeps the backup close scan")
+eq(queued, 1, "unreadable loot line queues TyGearQueueScan")
+
+env.TyGearResetLootWindowScanState()
+dirty, queued = 0, 0
+env.TyGearRecordLootWindowChat("You receive loot: unknown-link")
+eq(closeLootWindow(), true, "missing inventory type keeps the backup close scan")
+
+env.TyGearResetLootWindowScanState()
+dirty, queued = 0, 0
+env.TyGearRecordLootWindowChat("Someone won: gear-link")
+eq(closeLootWindow(), true, "unmatched loot chat keeps the backup close scan")
+
+-- No self-loot line means the close cannot prove the window was non-gear.
+env.TyGearResetLootWindowScanState()
+eq(env.TyGearLootClosedShouldRequestUpgradeScan(), true, "a loot window with no recorded self-loot keeps the backup scan")
+
+-- A gear scan already queued stays queued when a later fish-only close skips.
+env.TyGearResetLootWindowScanState()
+dirty, queued = 0, 0
+env.TyGearRecordLootWindowChat("You receive loot: gear-link")
+env.TyGearRequestUpgradeScan()
+eq(queued, 1, "gear chat queues a scan before the window closes")
+env.TyGearResetLootWindowScanState()
+env.TyGearRecordLootWindowChat("You receive loot: junk-link")
+eq(closeLootWindow(), false, "later fish-only window skips its own close scan")
+eq(queued, 1, "skipping the fish-only close leaves the earlier gear scan queued")
+
+eq(source:find("TyGearLootClosedShouldRequestUpgradeScan", 1, true) ~= nil, true, "LOOT_CLOSED asks whether the recorded window needs a scan")
+eq(source:find("fishing gear came off: pick up the upgrades that were left in the bags", 1, true) ~= nil, true, "taking fishing gear off still has its own scan")
 
 print("loot_upgrade_scan: ok")

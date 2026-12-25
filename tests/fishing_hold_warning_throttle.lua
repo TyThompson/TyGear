@@ -132,28 +132,45 @@ local function resetPrints()
 end
 
 local function fishingCastOrLoot()
-	-- A cast does not scan by itself. Closing the catch still queues a full scan,
-	-- and that scan announces the hold line while fishing gear is worn.
+	-- A cast does not scan by itself. A fish-only close skips the full scan, so
+	-- that close does not announce the hold line. A scan that still runs can.
+	if env.TyGearRecordLootWindowChat then
+		env.TyGearRecordLootWindowChat(fishChat)
+	end
 	if env.TyGearLootChatShouldRequestUpgradeScan(fishChat) then
 		env.TyGearRequestUpgradeScan()
 	end
-	env.TyGearRequestUpgradeScan() -- LOOT_CLOSED backup
-	env.TyGearAnnounceFishingHoldWarning()
+	local closeNeedsScan = true
+	if env.TyGearLootClosedShouldRequestUpgradeScan then
+		closeNeedsScan = env.TyGearLootClosedShouldRequestUpgradeScan()
+	end
+	if closeNeedsScan then
+		env.TyGearRequestUpgradeScan()
+		env.TyGearAnnounceFishingHoldWarning()
+	end
+	if env.TyGearResetLootWindowScanState then
+		env.TyGearResetLootWindowScanState()
+	end
 end
 
 eq(env.TyGearFishingHoldWarningMessage, "Fishing equipment is equipped, so better gear for that slot stays in your bags.", "fishing-hold warning text matches the printed line")
 eq(env.TyGearBindUpgradeSuggestionInterval, 900, "interval is 15 minutes")
 eq(source:find("string.find(text, TyGearFishingHoldWarningMessage, 1, true) and (not TyGearShouldPrintFishingHoldWarning())", 1, true) ~= nil, true, "TyGearPrint gates the fishing-hold sentence")
 
--- Fish loot: chat can skip the upgrade scan, but closing loot still queues one.
+-- Fish loot: chat skips the upgrade scan, and a fish-only close skips it too.
 eq(env.TyGearLootChatShouldRequestUpgradeScan(fishChat), false, "known fish loot skips the chat upgrade scan")
+env.TyGearResetLootWindowScanState()
+env.TyGearRecordLootWindowChat(fishChat)
 dirty, queued = 0, 0
-eq(env.TyGearRequestUpgradeScan(), "queued", "LOOT_CLOSED still queues a bag scan after fish loot")
-eq(queued, 1, "fish loot close queues TyGearQueueScan")
+eq(env.TyGearLootClosedShouldRequestUpgradeScan(), false, "fish-only LOOT_CLOSED skips the bag scan")
+eq(queued, 0, "fish-only close does not queue TyGearQueueScan")
+env.TyGearResetLootWindowScanState()
 
 resetPrints()
 fishingCastOrLoot()
-eq(#printed, 1, "first fishing cast/loot prints the fishing-hold warning")
+eq(#printed, 0, "fish-only close does not print the fishing-hold warning")
+env.TyGearAnnounceFishingHoldWarning()
+eq(#printed, 1, "a scan that still runs can print the fishing-hold warning")
 eq(printed[1], warning, "printed fishing-hold warning text")
 
 -- Repeated casts and loots must stay quiet inside the window.
@@ -222,7 +239,7 @@ env.TyGearAnnounceFishingHoldWarning()
 eq(#printed, 1, "same fishing-hold warning prints again after 15 minutes")
 eq(printed[1], warning, "reprint after 15 minutes uses the same fishing-hold text")
 resetPrints()
-fishingCastOrLoot()
+env.TyGearAnnounceFishingHoldWarning()
 eq(#printed, 0, "reprint is throttled for another 15 minutes")
 
 -- A later loot must stay quiet if GetTime drops out and time() would jump to unix seconds.
@@ -242,7 +259,7 @@ function env.GetTime()
 	error("GetTime unavailable")
 end
 resetPrints()
-fishingCastOrLoot()
+env.TyGearAnnounceFishingHoldWarning()
 eq(#printed, 0, "falling back from GetTime to time() does not reprint the fishing-hold warning")
 eq(env.TyGearFishingHoldWarningPrintedAt, 5000, "clock fallback does not replace the GetTime stamp with unix time")
 
@@ -263,7 +280,7 @@ function env.GetTime()
 	return 8000
 end
 resetPrints()
-fishingCastOrLoot()
+env.TyGearAnnounceFishingHoldWarning()
 eq(#printed, 0, "a readable clock on the next loot does not reprint the fishing-hold warning")
 
 -- The same bag upgrade reminder must not reprint on every fish loot scan.
@@ -292,8 +309,8 @@ resetPrints()
 env.TyGearAnnounceFishingHoldWarning()
 eq(#printed, 1, "first fishing-hold warning still prints when the clock is unreadable")
 resetPrints()
-fishingCastOrLoot()
-fishingCastOrLoot()
+env.TyGearAnnounceFishingHoldWarning()
+env.TyGearAnnounceFishingHoldWarning()
 eq(#printed, 0, "unreadable clock does not reprint the fishing-hold warning on later casts")
 
 -- Restore a normal clock print sink so a failed assertion still shows up.
