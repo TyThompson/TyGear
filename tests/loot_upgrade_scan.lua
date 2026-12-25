@@ -79,7 +79,9 @@ end
 env.C_Item = {
 	GetItemInventoryTypeByID = function(link)
 		if link == "gear-link" then return env.Enum.InventoryType.IndexChestType end
-		if fishLink(link) then return env.Enum.InventoryType.IndexNonEquipType end
+		if fishLink(link) or link == "food-link" or link == "reagent-link" then
+			return env.Enum.InventoryType.IndexNonEquipType
+		end
 		if link == "throw-link" then error("inventory type unavailable") end
 		return nil
 	end,
@@ -111,6 +113,12 @@ eq(env.TyGearLootChatShouldRequestUpgradeScan("You receive loot: throw-link"), t
 eq(env.TyGearLootChatShouldRequestUpgradeScan("You receive loot: unknown-link"), true, "unknown inventory type still requests a scan")
 eq(env.TyGearLootChatShouldRequestUpgradeScan("Someone won: gear-link"), true, "unmatched loot chat still requests a scan")
 eq(env.TyGearLootChatShouldRequestUpgradeScan(nil), true, "nil loot payload requests a scan")
+eq(env.TyGearLootChatShouldRequestUpgradeScan("You receive loot: food-link"), false, "known food loot skips the upgrade scan")
+eq(env.TyGearLootChatShouldRequestUpgradeScan("You receive loot: reagent-link"), false, "known reagent loot skips the upgrade scan")
+eq(env.TyGearLootChatShouldRequestUpgradeScan("Bob receives loot: gear-link"), false, "another player's gear loot does not scan")
+eq(env.TyGearLootChatShouldRequestUpgradeScan("Bob receives loot: junk-link"), false, "another player's non-gear loot does not scan")
+eq(env.TyGearLootChatIsOtherPlayerLoot("Bob receives loot: gear-link"), true, "other-player loot chat is recognized")
+eq(env.TyGearLootChatIsOtherPlayerLoot("You receive loot: gear-link"), false, "self loot is not treated as another player's")
 
 -- Out of combat: queue immediately
 env._inCombat = false
@@ -238,6 +246,20 @@ eq(env.TyGearLootChatShouldRequestUpgradeScan("You receive loot: unknown-link"),
 env.TyGearResetLootWindowScanState()
 eq(env.TyGearLootClosedShouldRequestUpgradeScan(), true, "a loot window with no recorded self-loot keeps the backup scan")
 
+-- Another player's loot during a waiting close must not stand in for the self-loot line.
+env.TyGearResetLootWindowScanState()
+dirty, queued = 0, 0
+eq(env.TyGearHandleLootClosed(), "wait", "close with no self-loot line waits")
+eq(env.TyGearHandleLootChat("Bob receives loot: gear-link"), "wait", "other-player loot does not finish a waiting close")
+eq(queued, 0, "other-player loot does not queue TyGearQueueScan")
+eq(env.TyGearHandleLootChat(rockscaleLinkChat), "skip", "the later fish line still skips the scan")
+eq(queued, 0, "fish chat after other-player loot does not queue TyGearQueueScan")
+
+env.TyGearResetLootWindowScanState()
+dirty, queued = 0, 0
+eq(env.TyGearHandleLootChat("Bob receives loot: gear-link"), "skip", "other-player loot outside a waiting close does not scan")
+eq(queued, 0, "other-player loot chat does not queue TyGearQueueScan")
+
 -- A gear scan already queued stays queued when a later fish-only close skips.
 env.TyGearResetLootWindowScanState()
 dirty, queued = 0, 0
@@ -252,5 +274,8 @@ eq(queued, 1, "skipping the fish-only close leaves the earlier gear scan queued"
 eq(source:find("TyGearHandleLootClosed", 1, true) ~= nil, true, "LOOT_CLOSED waits when the fish line has not arrived")
 eq(source:find("TyGearHandleLootChat", 1, true) ~= nil, true, "CHAT_MSG_LOOT finishes a close that was waiting for the fish line")
 eq(source:find("fishing gear came off: pick up the upgrades that were left in the bags", 1, true) ~= nil, true, "taking fishing gear off still has its own scan")
+eq(source:find("TyGearBeginMerchantSession", 1, true) ~= nil, true, "MERCHANT_SHOW starts a merchant session")
+eq(source:find("TyGearHandleMerchantClosed", 1, true) ~= nil, true, "MERCHANT_CLOSED waits before deciding whether to scan")
+eq(source:find('event == "MERCHANT_CLOSED" or event == "PLAYER_LEVEL_UP"', 1, true) == nil, true, "level-up no longer shares the merchant close scan")
 
 print("loot_upgrade_scan: ok")

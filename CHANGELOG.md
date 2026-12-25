@@ -19,6 +19,7 @@ list stays within Addon Gazette API limits.
 - Gate that fishing-hold sentence in TyGearPrint and remember it on its own timestamp, so repeated fishing casts and loots stay quiet even if the shared bind/locked-slot warning table is cleared.
 - Keep the fishing-hold throttle on one clock, and print the same Equipping reminder at most once every 15 minutes, so looting a fish cannot reprint the gear line when the clock reading changes or the same bag upgrade is still waiting.
 - Skip the full bag scan when a closed loot window contained only known non-gear, such as fish. Mixed gear loot, unreadable loot chat, and taking fishing gear off still scan.
+- Skip the upgrade scan unless the player looted or bought gear. Known non-gear loot and purchases, including fish, reagents, and food, do not scan. Unclear loot or purchases still scan. Another player's loot chat does not scan.
 
 ## [3-0-16-release] - 2026-12-23
 
