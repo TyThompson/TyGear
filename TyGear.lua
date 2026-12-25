@@ -15352,14 +15352,17 @@ function TyGearUpgradeAnnouncementIsQuiet(info, other)
 	return one(info)
 end
 
--- Bind-cell upgrade suggestions and locked-slot warnings reprint on every bag or
--- loot scan. Remember each unique candidate + equipped comparison + slot and print
--- that warning at most once per 15 minutes. A different unique warning still prints
--- immediately. Equipping and other non-spam decisions stay on every scan.
+-- Bind-cell upgrade suggestions, locked-slot warnings, and the fishing-hold line
+-- reprint on every bag or loot scan. Remember each unique warning and print it at
+-- most once per 15 minutes. A different unique warning still prints immediately.
+-- Equipping and other non-spam decisions stay on every scan.
 -- Locked-slot keys follow the printed line (item id/name + decision). GUID, bind
 -- flags, and the announce slot can change between a loot scan and a bag scan while
 -- the chat line stays identical. After combat, item ids can also appear only on the
 -- later loot scan; remember both the id key and the name key so that reprint stays quiet.
+-- The fishing-hold line is one sentence for every held slot, so its key is that
+-- printed text. Looting a fish still queues a full scan on LOOT_CLOSED, and GUID,
+-- item id, or name settling must not reprint the same fishing warning.
 -- tygear-bind-upgrade-throttle:begin
 TyGearBindUpgradeSuggestionInterval = 15 * 60
 TyGearBindUpgradeSuggestionPrintedAt = TyGearBindUpgradeSuggestionPrintedAt or {}
@@ -15542,6 +15545,18 @@ function TyGearShouldPrintLockedSlotWarning(candidate, equipped, otherCandidate,
 	return true
 end
 
+-- Chat prints one fishing-hold sentence no matter which slot or bag item caused it.
+-- Keep that printed line as the key so loot, combat, and id-versus-name scans share it.
+TyGearFishingHoldWarningMessage = "Fishing equipment is equipped, so better gear for that slot stays in your bags."
+
+function TyGearFishingHoldWarningKey()
+	return "fishing-hold|"..tostring(TyGearFishingHoldWarningMessage or "")
+end
+
+function TyGearShouldPrintFishingHoldWarning(now)
+	return TyGearShouldPrintBindUpgradeSuggestion(TyGearFishingHoldWarningKey(), now)
+end
+
 function TyGearShouldAnnounceUpgradeSuggestion(candidate, equipped, otherCandidate, otherEquipped, slot, decision)
 	if TyGearUpgradeAnnouncementIsQuiet(candidate, otherCandidate) then
 		return false
@@ -15555,6 +15570,12 @@ function TyGearShouldAnnounceUpgradeSuggestion(candidate, equipped, otherCandida
 		)
 	end
 	return true
+end
+
+function TyGearAnnounceFishingHoldWarning()
+	if TyGearShouldPrintFishingHoldWarning and TyGearShouldPrintFishingHoldWarning() then
+		TyGearPrint("TyGear: "..TyGearFishingHoldWarningMessage, 1)
+	end
 end
 -- tygear-bind-upgrade-throttle:end
 
@@ -15708,7 +15729,7 @@ function TyGearConsiderAllItems(lootRollItemID, arbitraryItemInfo, noActions)
 			if not TyGearSlotHeldForFishing(slot) then return false end
 			if not notedFishingHold then
 				notedFishingHold = true
-				TyGearPrint("TyGear: Fishing equipment is equipped, so better gear for that slot stays in your bags.", 1)
+				TyGearAnnounceFishingHoldWarning()
 			end
 			return true
 		end
@@ -17261,7 +17282,7 @@ function TyGearDropQueuedEquipsHeldForFishing()
 		TyGearActionQueue[index] = nil
 	end
 	if dropped then
-		TyGearPrint("TyGear: Fishing equipment is equipped, so better gear for that slot stays in your bags.", 1)
+		TyGearAnnounceFishingHoldWarning()
 	end
 end
 
@@ -20514,7 +20535,7 @@ function TyGearMain()
 						-- An equip already in progress is left alone so the cursor is not abandoned.
 						if (not curAction.messageAlready) and (not curAction.ensuringEquipped) and (not curAction.waitingOnEmptyMainHand)
 						and TyGearSlotHeldForFishing(curAction.replaceSlot) then
-							TyGearPrint("TyGear: Fishing equipment is equipped, so better gear for that slot stays in your bags.", 1)
+							TyGearAnnounceFishingHoldWarning()
 							curAction.t = nil
 							queueQueueRebuild = 1
 						end
