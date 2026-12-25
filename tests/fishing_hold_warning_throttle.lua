@@ -143,7 +143,7 @@ end
 
 eq(env.TyGearFishingHoldWarningMessage, "Fishing equipment is equipped, so better gear for that slot stays in your bags.", "fishing-hold warning text matches the printed line")
 eq(env.TyGearBindUpgradeSuggestionInterval, 900, "interval is 15 minutes")
-eq(source:find("if text == (\"TyGear: \"..TyGearFishingHoldWarningMessage) and (not TyGearShouldPrintFishingHoldWarning()) then", 1, true) ~= nil, true, "TyGearPrint gates the exact fishing-hold sentence")
+eq(source:find("string.find(text, TyGearFishingHoldWarningMessage, 1, true) and (not TyGearShouldPrintFishingHoldWarning())", 1, true) ~= nil, true, "TyGearPrint gates the fishing-hold sentence")
 
 -- Fish loot: chat can skip the upgrade scan, but closing loot still queues one.
 eq(env.TyGearLootChatShouldRequestUpgradeScan(fishChat), false, "known fish loot skips the chat upgrade scan")
@@ -224,6 +224,59 @@ eq(printed[1], warning, "reprint after 15 minutes uses the same fishing-hold tex
 resetPrints()
 fishingCastOrLoot()
 eq(#printed, 0, "reprint is throttled for another 15 minutes")
+
+-- A later loot must stay quiet if GetTime drops out and time() would jump to unix seconds.
+env.TyGearFishingHoldWarningPrintedAt = nil
+env.TyGearFishingHoldWarningPrintedSession = nil
+now = 5000
+function env.GetTime()
+	return now
+end
+function env.time()
+	return 1700000000
+end
+resetPrints()
+env.TyGearAnnounceFishingHoldWarning()
+eq(#printed, 1, "fishing-hold warning prints before the clock fallback")
+function env.GetTime()
+	error("GetTime unavailable")
+end
+resetPrints()
+fishingCastOrLoot()
+eq(#printed, 0, "falling back from GetTime to time() does not reprint the fishing-hold warning")
+eq(env.TyGearFishingHoldWarningPrintedAt, 5000, "clock fallback does not replace the GetTime stamp with unix time")
+
+-- An unreadable first print must stay quiet when a clock appears on the next loot.
+env.TyGearFishingHoldWarningPrintedAt = nil
+env.TyGearFishingHoldWarningPrintedSession = nil
+env._secret = {}
+function env.GetTime()
+	return env._secret
+end
+function env.time()
+	return nil
+end
+resetPrints()
+env.TyGearAnnounceFishingHoldWarning()
+eq(#printed, 1, "fishing-hold warning prints once while the clock is unreadable")
+function env.GetTime()
+	return 8000
+end
+resetPrints()
+fishingCastOrLoot()
+eq(#printed, 0, "a readable clock on the next loot does not reprint the fishing-hold warning")
+
+-- The same bag upgrade reminder must not reprint on every fish loot scan.
+now = 9000
+function env.GetTime()
+	return now
+end
+local betterChest = { id = 10, name = "Better Chest", link = "|Hitem:10|h[Better Chest]|h" }
+local wornChest = { id = 11, name = "Worn Chest", link = "|Hitem:11|h[Worn Chest]|h" }
+eq(env.TyGearShouldAnnounceUpgradeSuggestion(betterChest, wornChest, nil, nil, 5, "Equipping."), true, "first fish-loot scan prints the Equipping reminder")
+eq(env.TyGearShouldAnnounceUpgradeSuggestion(betterChest, wornChest, nil, nil, 5, "Equipping."), false, "later fish loot does not reprint the same Equipping reminder")
+eq(env.TyGearShouldAnnounceUpgradeSuggestion({ name = "Better Chest" }, { name = "Worn Chest" }, nil, nil, 5, "Equipping."), false, "name-only fish-loot scan does not reprint the Equipping reminder")
+eq(env.TyGearShouldAnnounceUpgradeSuggestion({ id = 12, name = "Other Chest" }, wornChest, nil, nil, 5, "Equipping."), true, "a different bag upgrade still prints immediately")
 
 -- Unreadable GetTime must not fail open and reprint on every cast.
 env.TyGearFishingHoldWarningPrintedAt = nil
