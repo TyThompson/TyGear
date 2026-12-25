@@ -16,6 +16,7 @@ list stays within Addon Gazette API limits.
 
 - Print each unique locked-slot upgrade suggestion at most once every 15 minutes. Repeat scans no longer spam the same "Would equip, but slot N is locked" warning, including after combat when a later loot scan first fills in item ids.
 - Print the fishing-equipment hold warning at most once every 15 minutes. Looting a fish with fishing gear on no longer reprints "Fishing equipment is equipped, so better gear for that slot stays in your bags." on every loot scan.
+- Gate that fishing-hold sentence in TyGearPrint and remember it on its own timestamp, so repeated fishing casts and loots stay quiet even if the shared bind/locked-slot warning table is cleared.
 
 ## [3-0-16-release] - 2026-12-23
 

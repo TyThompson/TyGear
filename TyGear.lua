@@ -1138,6 +1138,13 @@ function TyGearPrint(text, verbosity)
 	if TyGearDB.AllowedVerbosity ~= nil and verbosity > TyGearDB.AllowedVerbosity then
 		return
 	end
+	-- The fishing-hold sentence is the chat line Ty sees. Gate it here so a scan,
+	-- cast, loot, or any later caller cannot reprint it inside the 15-minute window.
+	if type(text) == "string" and TyGearFishingHoldWarningMessage and TyGearShouldPrintFishingHoldWarning then
+		if text == ("TyGear: "..TyGearFishingHoldWarningMessage) and (not TyGearShouldPrintFishingHoldWarning()) then
+			return
+		end
+	end
 	print(TyGearColorize(text))
 end
 
@@ -15360,9 +15367,11 @@ end
 -- flags, and the announce slot can change between a loot scan and a bag scan while
 -- the chat line stays identical. After combat, item ids can also appear only on the
 -- later loot scan; remember both the id key and the name key so that reprint stays quiet.
--- The fishing-hold line is one sentence for every held slot, so its key is that
--- printed text. Looting a fish still queues a full scan on LOOT_CLOSED, and GUID,
--- item id, or name settling must not reprint the same fishing warning.
+-- The fishing-hold line is one sentence for every held slot. Remember that print
+-- on its own timestamp, not in the bind/locked-slot table, so a later warning
+-- cannot clear it. Looting a fish still queues a full scan on LOOT_CLOSED, and a
+-- fishing cast can reprint through the same scan. GUID, item id, or name settling
+-- must not reprint the same fishing warning.
 -- tygear-bind-upgrade-throttle:begin
 TyGearBindUpgradeSuggestionInterval = 15 * 60
 TyGearBindUpgradeSuggestionPrintedAt = TyGearBindUpgradeSuggestionPrintedAt or {}
@@ -15546,15 +15555,50 @@ function TyGearShouldPrintLockedSlotWarning(candidate, equipped, otherCandidate,
 end
 
 -- Chat prints one fishing-hold sentence no matter which slot or bag item caused it.
--- Keep that printed line as the key so loot, combat, and id-versus-name scans share it.
+-- Keep a dedicated timestamp so wiping the bind/locked-slot table cannot reprint it.
 TyGearFishingHoldWarningMessage = "Fishing equipment is equipped, so better gear for that slot stays in your bags."
+TyGearFishingHoldWarningPrintedAt = TyGearFishingHoldWarningPrintedAt or nil
+TyGearFishingHoldWarningPrintedSession = TyGearFishingHoldWarningPrintedSession or nil
 
 function TyGearFishingHoldWarningKey()
 	return "fishing-hold|"..tostring(TyGearFishingHoldWarningMessage or "")
 end
 
+function TyGearWarningThrottleNow()
+	local stamp
+	if GetTime then
+		local ok, value = pcall(GetTime)
+		if ok then stamp = value end
+	end
+	if TyGearIsSecret and TyGearIsSecret(stamp) then stamp = nil end
+	if type(stamp) ~= "number" and time then
+		local ok, value = pcall(time)
+		if ok then stamp = value end
+	end
+	if TyGearIsSecret and TyGearIsSecret(stamp) then stamp = nil end
+	if type(stamp) ~= "number" then return nil end
+	return stamp
+end
+
 function TyGearShouldPrintFishingHoldWarning(now)
-	return TyGearShouldPrintBindUpgradeSuggestion(TyGearFishingHoldWarningKey(), now)
+	local interval = TyGearBindUpgradeSuggestionInterval or (15 * 60)
+	if now == nil then
+		now = TyGearWarningThrottleNow and TyGearWarningThrottleNow() or nil
+	end
+	if TyGearIsSecret and TyGearIsSecret(now) then now = nil end
+	local last = TyGearFishingHoldWarningPrintedAt
+	if type(now) == "number" and type(last) == "number" and (now - last) < interval then
+		return false
+	end
+	-- No readable clock: print once for this session, then stay quiet.
+	if type(now) ~= "number" and TyGearFishingHoldWarningPrintedSession then
+		return false
+	end
+	if type(now) == "number" then
+		TyGearFishingHoldWarningPrintedAt = now
+	end
+	TyGearFishingHoldWarningPrintedSession = true
+	return true
 end
 
 function TyGearShouldAnnounceUpgradeSuggestion(candidate, equipped, otherCandidate, otherEquipped, slot, decision)
@@ -15573,9 +15617,8 @@ function TyGearShouldAnnounceUpgradeSuggestion(candidate, equipped, otherCandida
 end
 
 function TyGearAnnounceFishingHoldWarning()
-	if TyGearShouldPrintFishingHoldWarning and TyGearShouldPrintFishingHoldWarning() then
-		TyGearPrint("TyGear: "..TyGearFishingHoldWarningMessage, 1)
-	end
+	-- TyGearPrint owns the 15-minute gate for this sentence.
+	TyGearPrint("TyGear: "..TyGearFishingHoldWarningMessage, 1)
 end
 -- tygear-bind-upgrade-throttle:end
 
