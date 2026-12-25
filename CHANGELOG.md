@@ -12,6 +12,10 @@ list stays within Addon Gazette API limits.
 
 ## [Unreleased]
 
+## [3-0-17-release] - 2026-12-25
+
+headline: Warning throttle and quieter loot scans
+
 ### Fixed
 
 - Print each unique locked-slot upgrade suggestion at most once every 15 minutes. Repeat scans no longer spam the same "Would equip, but slot N is locked" warning, including after combat when a later loot scan first fills in item ids. (#207, #208, #209)

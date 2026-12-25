@@ -84,7 +84,7 @@ do
 	eq(type(env.AddonGazettePendingV1), "table", "pending queue created")
 	eq(#env.AddonGazettePendingV1, 1, "one queued provider")
 	eq(env.AddonGazettePendingV1[1][1], "TyGear", "queued addon name")
-	eq(env.AddonGazettePendingV1[1][2].currentVersion, "3-0-16-release", "current version")
+	eq(env.AddonGazettePendingV1[1][2].currentVersion, "3-0-17-release", "current version")
 	eq(env.AddonGazettePendingV1[1][2].schemaVersion, 1.1, "schema 1.1")
 end
 
@@ -301,7 +301,7 @@ do
 	local ret = loadProvider(env)
 	eq(ret, true, "validator sandbox returns true")
 	eq(registered.name, "TyGear", "validator sandbox Register name")
-	eq(registered.provider.currentVersion, "3-0-16-release", "validator sandbox current version")
+	eq(registered.provider.currentVersion, "3-0-17-release", "validator sandbox current version")
 end
 
 -- Keep the provider small like JustLevel (short checked-in history).
