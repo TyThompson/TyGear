@@ -53,18 +53,33 @@ function env.TyGearCallItemAPI(func, ...)
 	return value
 end
 
+-- Build patterns the same way TyGearGetLootPatterns does from Forever's strings.
+local function lootPattern(fmt)
+	return (fmt:gsub("%%s", "(.+)"):gsub("%%d", "(%%d+)"):gsub("^", "^"))
+end
 env.TyGearLootPatterns = {
-	"^You receive loot: (.+)$",
-	"^You receive item: (.+)$",
+	lootPattern("You receive loot: %sx%d"),
+	lootPattern("You receive item: %sx%d"),
+	lootPattern("You receive loot: %s"),
+	lootPattern("You receive item: %s"),
 }
 function env.TyGearGetLootPatterns()
 	return env.TyGearLootPatterns
 end
 
+local function fishLink(link)
+	if type(link) ~= "string" then return false end
+	return link == "junk-link"
+		or link:find("Raw Rockscale Cod", 1, true) ~= nil
+		or link:find("Oily Blackmouth", 1, true) ~= nil
+		or link:find("item:6362", 1, true) ~= nil
+		or link:find("item:6358", 1, true) ~= nil
+end
+
 env.C_Item = {
 	GetItemInventoryTypeByID = function(link)
 		if link == "gear-link" then return env.Enum.InventoryType.IndexChestType end
-		if link == "junk-link" then return env.Enum.InventoryType.IndexNonEquipType end
+		if fishLink(link) then return env.Enum.InventoryType.IndexNonEquipType end
 		if link == "throw-link" then error("inventory type unavailable") end
 		return nil
 	end,
@@ -84,6 +99,14 @@ end
 eq(env.TyGearLootChatShouldRequestUpgradeScan("secret-message"), true, "secret loot chat always requests a scan")
 eq(env.TyGearLootChatShouldRequestUpgradeScan("You receive loot: gear-link"), true, "gear loot requests a scan")
 eq(env.TyGearLootChatShouldRequestUpgradeScan("You receive loot: junk-link"), false, "known non-gear loot skips the upgrade scan")
+
+-- Screenshot chat. There is no period after the item.
+local rockscaleChat = "You receive loot: [Raw Rockscale Cod]"
+local rockscaleLinkChat = "You receive loot: |cffffffff|Hitem:6362|h[Raw Rockscale Cod]|h|r"
+local blackmouthChat = "You receive loot: |cffffffff|Hitem:6358|h[Oily Blackmouth]|h|r"
+eq(env.TyGearLootChatShouldRequestUpgradeScan(rockscaleChat), false, "screenshot Rockscale Cod line classifies as known non-gear")
+eq(env.TyGearLootChatShouldRequestUpgradeScan(rockscaleLinkChat), false, "Rockscale Cod link classifies as known non-gear")
+eq(env.TyGearLootChatShouldRequestUpgradeScan(blackmouthChat), false, "Oily Blackmouth link classifies as known non-gear")
 eq(env.TyGearLootChatShouldRequestUpgradeScan("You receive loot: throw-link"), true, "inventory-type errors still request a scan")
 eq(env.TyGearLootChatShouldRequestUpgradeScan("You receive loot: unknown-link"), true, "unknown inventory type still requests a scan")
 eq(env.TyGearLootChatShouldRequestUpgradeScan("Someone won: gear-link"), true, "unmatched loot chat still requests a scan")
@@ -126,12 +149,12 @@ env._dead = false
 env._inCombat = false
 
 local function closeLootWindow()
-	local requested = env.TyGearLootClosedShouldRequestUpgradeScan()
-	if requested then
-		env.TyGearRequestUpgradeScan()
+	local result = env.TyGearHandleLootClosed()
+	if result == "wait" then
+		-- The test decides later whether the loot line arrived.
+		return true
 	end
-	env.TyGearResetLootWindowScanState()
-	return requested
+	return result == "scan"
 end
 
 -- Fish-only loot: every self-loot line is known non-gear, so close skips the full scan.
@@ -168,6 +191,49 @@ dirty, queued = 0, 0
 env.TyGearRecordLootWindowChat("Someone won: gear-link")
 eq(closeLootWindow(), true, "unmatched loot chat keeps the backup close scan")
 
+-- Close can fire before the fish line. Waiting is not itself a scan; a missing line still is.
+env.TyGearResetLootWindowScanState()
+dirty, queued = 0, 0
+eq(env.TyGearHandleLootClosed(), "wait", "close before the Rockscale Cod line waits for chat")
+eq(queued, 0, "close before the fish line does not scan yet")
+eq(env.TyGearHandleLootChat(rockscaleLinkChat), "skip", "Rockscale Cod line after close skips the scan")
+eq(queued, 0, "fish-only chat after close does not queue TyGearQueueScan")
+
+env.TyGearResetLootWindowScanState()
+dirty, queued = 0, 0
+eq(env.TyGearHandleLootClosed(), "wait", "close with no loot line waits")
+eq(env.TyGearLootCloseChatTimedOut(), "scan", "a missing loot line still runs the backup scan")
+eq(queued, 1, "missing loot line queues TyGearQueueScan")
+
+env.TyGearResetLootWindowScanState()
+dirty, queued = 0, 0
+eq(env.TyGearHandleLootClosed(), "wait", "close before an unclear line waits")
+eq(env.TyGearHandleLootChat("secret-message"), "scan", "unclear chat after close keeps the backup scan")
+eq(queued, 1, "unclear chat after close queues TyGearQueueScan")
+
+-- Slots read on open let close skip even when chat has not arrived.
+local codLink = "|cffffffff|Hitem:6362|h[Raw Rockscale Cod]|h|r"
+env.GetNumLootItems = function() return 1 end
+env.GetLootSlotLink = function() return codLink end
+env.TyGearBeginLootWindow()
+dirty, queued = 0, 0
+eq(env.TyGearHandleLootClosed(), "skip", "fish loot slot recorded on open skips the close scan")
+eq(queued, 0, "recorded fish slot does not queue TyGearQueueScan")
+eq(env.TyGearHandleLootChat(rockscaleLinkChat), "skip", "late Rockscale Cod chat does not scan after a fish-only close")
+eq(queued, 0, "late fish chat does not queue TyGearQueueScan")
+env.GetNumLootItems = nil
+env.GetLootSlotLink = nil
+
+-- Inventory type can be missing before the item is cached. An empty equip location is still non-gear.
+env.GetItemInfoInstant = function(link)
+	if fishLink(link) or link == "uncached-fish" then
+		return 6362, "Tradeskill", "Cooking", "", 1, 7, 0
+	end
+end
+eq(env.TyGearLootChatShouldRequestUpgradeScan("You receive loot: uncached-fish"), false, "empty equip location classifies uncached fish as non-gear")
+env.GetItemInfoInstant = nil
+eq(env.TyGearLootChatShouldRequestUpgradeScan("You receive loot: unknown-link"), true, "unknown inventory type still requests a scan")
+
 -- No self-loot line means the close cannot prove the window was non-gear.
 env.TyGearResetLootWindowScanState()
 eq(env.TyGearLootClosedShouldRequestUpgradeScan(), true, "a loot window with no recorded self-loot keeps the backup scan")
@@ -183,7 +249,8 @@ env.TyGearRecordLootWindowChat("You receive loot: junk-link")
 eq(closeLootWindow(), false, "later fish-only window skips its own close scan")
 eq(queued, 1, "skipping the fish-only close leaves the earlier gear scan queued")
 
-eq(source:find("TyGearLootClosedShouldRequestUpgradeScan", 1, true) ~= nil, true, "LOOT_CLOSED asks whether the recorded window needs a scan")
+eq(source:find("TyGearHandleLootClosed", 1, true) ~= nil, true, "LOOT_CLOSED waits when the fish line has not arrived")
+eq(source:find("TyGearHandleLootChat", 1, true) ~= nil, true, "CHAT_MSG_LOOT finishes a close that was waiting for the fish line")
 eq(source:find("fishing gear came off: pick up the upgrades that were left in the bags", 1, true) ~= nil, true, "taking fishing gear off still has its own scan")
 
 print("loot_upgrade_scan: ok")
