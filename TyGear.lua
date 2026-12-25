@@ -369,13 +369,20 @@ end
 
 function TyGearGetLootPatterns()
 	if TyGearLootPatterns then return TyGearLootPatterns end
+	-- Forever's self-loot line has no required trailing period:
+	-- "You receive loot: [Raw Rockscale Cod]".
+	local function lootPattern(fmt)
+		if type(fmt) ~= "string" or fmt == "" then return "^$" end
+		fmt = fmt:gsub("%.$", "")
+		return "^"..fmt:gsub("%%s", "(.+)"):gsub("%%d", "(%%d+)")
+	end
 	TyGearLootPatterns = {
-		LOOT_ITEM_SELF_MULTIPLE:gsub("%%s", "(.+)"):gsub("%%d", "(%%d+)"):gsub("^", "^"),
-		LOOT_ITEM_PUSHED_SELF_MULTIPLE:gsub("%%s", "(.+)"):gsub("%%d", "(%%d+)"):gsub("^", "^"),
-		LOOT_ITEM_CREATED_SELF_MULTIPLE:gsub("%%s", "(.+)"):gsub("%%d", "(%%d+)"):gsub("^", "^"),
-		LOOT_ITEM_SELF:gsub("%%s", "(.+)"):gsub("^", "^"),
-		LOOT_ITEM_PUSHED_SELF:gsub("%%s", "(.+)"):gsub("^", "^"),
-		LOOT_ITEM_CREATED_SELF:gsub("%%s", "(.+)"):gsub("^", "^"),
+		lootPattern(LOOT_ITEM_SELF_MULTIPLE),
+		lootPattern(LOOT_ITEM_PUSHED_SELF_MULTIPLE),
+		lootPattern(LOOT_ITEM_CREATED_SELF_MULTIPLE),
+		lootPattern(LOOT_ITEM_SELF),
+		lootPattern(LOOT_ITEM_PUSHED_SELF),
+		lootPattern(LOOT_ITEM_CREATED_SELF),
 	}
 	return TyGearLootPatterns
 end
@@ -12184,8 +12191,8 @@ optionsTabs.menu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 		pcall(TyGearFrame.RegisterEvent,TyGearFrame,"PLAYER_REGEN_ENABLED")         --flush upgrade scans deferred while in combat
 		pcall(TyGearFrame.RegisterEvent,TyGearFrame,"EQUIP_BIND_CONFIRM")
 		pcall(TyGearFrame.RegisterEvent,TyGearFrame,"EQUIP_BIND_TRADEABLE_CONFIRM") --Fires when the player tries to equip a soulbound item that can still be traded to eligible players
-		pcall(TyGearFrame.RegisterEvent,TyGearFrame,"MERCHANT_SHOW")
-		pcall(TyGearFrame.RegisterEvent,TyGearFrame,"MERCHANT_CLOSED")              --Purchases produce no CHAT_MSG_LOOT, so scan once the merchant closes
+		pcall(TyGearFrame.RegisterEvent,TyGearFrame,"MERCHANT_SHOW")                  --snapshot bags and watch buys; a visit alone is not a gear upgrade
+		pcall(TyGearFrame.RegisterEvent,TyGearFrame,"MERCHANT_CLOSED")              --Purchases produce no CHAT_MSG_LOOT; scan only if gear or an unclear item was bought
 		pcall(TyGearFrame.RegisterEvent,TyGearFrame,"PLAYER_LEVEL_UP")              --Items with a level requirement become usable without any loot event
 		pcall(TyGearFrame.RegisterEvent,TyGearFrame,"PLAYER_EQUIPMENT_CHANGED")     --Fires when equipment is equipped or unequipped from the player, excluding bags
 		pcall(TyGearFrame.RegisterEvent,TyGearFrame,"BAG_CONTAINER_UPDATE")         --Fires when bags are equipped or unequipped from the player
@@ -12490,20 +12497,35 @@ TyGearFrame:SetScript("OnEvent", function (this, event, arg1, arg2, arg3, arg4, 
 		end
 	elseif event == "PLAYER_REGEN_ENABLED" then
 		TyGearFlushPendingUpgradeScan()
-	elseif event == "MERCHANT_CLOSED" or event == "PLAYER_LEVEL_UP" then
-		if event == "MERCHANT_CLOSED" then
-			TyGearStopSellingGreys()
-			TyGearMarkBestItemsDirty()
-			TyGearQueueVendorJunkRefresh()
-			TyGearQueueUpgradeRefresh()
+	elseif event == "MERCHANT_CLOSED" then
+		TyGearStopSellingGreys()
+		TyGearMarkBestItemsDirty()
+		TyGearQueueVendorJunkRefresh()
+		TyGearQueueUpgradeRefresh()
+		-- Purchases do not print CHAT_MSG_LOOT. Wait a moment so bag contents settle, then
+		-- scan only if gear was bought or the purchase could not be classified.
+		local closeResult = "scan"
+		if TyGearHandleMerchantClosed then
+			closeResult = TyGearHandleMerchantClosed()
+		else
+			TyGearRequestUpgradeScan()
 		end
-		if event == "PLAYER_LEVEL_UP" then
-			-- Level gates in cached parses (Within5levels / requires level) go stale.
-			TyGearWipeTable(TyGearItemInfoByLink)
-			TyGearWipeTable(TyGearEquippedParsedBySlot)
-			TyGearMarkBestItemsDirty()
+		if closeResult == "wait" then
+			local function finishMerchantClose()
+				if TyGearFinishMerchantClose then TyGearFinishMerchantClose() end
+			end
+			if C_Timer and type(C_Timer.After) == "function" then
+				C_Timer.After(0.3, finishMerchantClose)
+			else
+				finishMerchantClose()
+			end
 		end
-		-- Scan after the merchant closes (not during selling, so bag slots stay stable) and after leveling up.
+	elseif event == "PLAYER_LEVEL_UP" then
+		-- Level gates in cached parses (Within5levels / requires level) go stale.
+		TyGearWipeTable(TyGearItemInfoByLink)
+		TyGearWipeTable(TyGearEquippedParsedBySlot)
+		TyGearMarkBestItemsDirty()
+		-- Items with a level requirement become usable without any loot or buy event.
 		TyGearRequestUpgradeScan()
 	elseif event == "UI_ERROR_MESSAGE" then
 		--in client versions before the original 7.0.3, the message is the only arg; in later mainline clients, and in classic clients since 1.13.2, a message type is the first arg
@@ -12557,6 +12579,7 @@ TyGearFrame:SetScript("OnEvent", function (this, event, arg1, arg2, arg3, arg4, 
 			end
 		end
 	elseif event == "MERCHANT_SHOW" then
+		if TyGearBeginMerchantSession then TyGearBeginMerchantSession() end
 		TyGearQueueVendorJunkRefresh()
 		TyGearQueueUpgradeRefresh()
 		if (TyGearDB.AutoSellGreys == true)
@@ -20481,10 +20504,14 @@ local function TyGearMatchSelfLootLink(message)
 	if TyGearIsSecret and TyGearIsSecret(message) then return end
 	local patterns = TyGearGetLootPatterns and TyGearGetLootPatterns()
 	if type(patterns) ~= "table" then return end
+	local trimmed = string.gsub(message, "%.$", "")
 	for i = 1, #patterns do
 		local pattern = patterns[i]
 		if type(pattern) == "string" then
 			local ok, link = pcall(string.match, message, pattern)
+			if (not ok or not link) and trimmed ~= message then
+				ok, link = pcall(string.match, trimmed, pattern)
+			end
 			if ok and link then
 				return TyGearCleanLootLink(link)
 			end
@@ -20494,6 +20521,7 @@ end
 
 local function TyGearLootLinkInventoryType(link)
 	if not link or (TyGearIsSecret and TyGearIsSecret(link)) then return end
+	if type(link) ~= "string" and type(link) ~= "number" then return end
 	if TyGearCallItemAPI and C_Item and C_Item.GetItemInventoryTypeByID then
 		return TyGearCallItemAPI(C_Item.GetItemInventoryTypeByID, link)
 	end
@@ -20506,6 +20534,7 @@ end
 -- Instant item data does not need the item cache. Use it only when inventory type is missing.
 local function TyGearLootLinkEquipLoc(link)
 	if not link or (TyGearIsSecret and TyGearIsSecret(link)) then return end
+	if type(link) ~= "string" and type(link) ~= "number" then return end
 	local instant = GetItemInfoInstant
 	if type(instant) ~= "function" and C_Item then instant = C_Item.GetItemInfoInstant end
 	if type(instant) ~= "function" then return end
@@ -20517,8 +20546,12 @@ end
 
 -- false → known non-gear; true → gear or still unclear.
 local function TyGearLootLinkShouldRequestUpgradeScan(link)
-	link = TyGearCleanLootLink(link)
-	if not link then return true end
+	if type(link) == "number" then
+		if TyGearIsSecret and TyGearIsSecret(link) then return true end
+	else
+		link = TyGearCleanLootLink(link)
+		if not link then return true end
+	end
 	local linkInvType = TyGearLootLinkInventoryType(link)
 	local nonEquip = Enum and Enum.InventoryType and Enum.InventoryType.IndexNonEquipType
 	if linkInvType ~= nil then
@@ -20547,10 +20580,65 @@ function TyGearLootChatShouldRequestUpgradeScan(message)
 	end
 	local link = TyGearMatchSelfLootLink(message)
 	if not link then
+		-- Another player's loot is not this player's loot or buy.
+		if TyGearLootChatIsOtherPlayerLoot and TyGearLootChatIsOtherPlayerLoot(message) then
+			return false
+		end
 		-- Unmatched self-loot / win / other loot chat: scan rather than miss an upgrade.
 		return true
 	end
 	return TyGearLootLinkShouldRequestUpgradeScan(link)
+end
+
+function TyGearLootPatternFromFormat(fmt)
+	if type(fmt) ~= "string" or fmt == "" then return end
+	if TyGearIsSecret and TyGearIsSecret(fmt) then return end
+	fmt = string.gsub(fmt, "%.$", "")
+	if fmt == "" then return end
+	return "^"..fmt:gsub("%%s", "(.+)"):gsub("%%d", "(%%d+)")
+end
+
+function TyGearGetOtherLootPatterns()
+	if TyGearOtherLootPatterns then return TyGearOtherLootPatterns end
+	local patterns = {}
+	local function add(fmt)
+		local pattern = TyGearLootPatternFromFormat(fmt)
+		if pattern then patterns[#patterns + 1] = pattern end
+	end
+	add(LOOT_ITEM_MULTIPLE)
+	add(LOOT_ITEM)
+	add(LOOT_ITEM_PUSHED_MULTIPLE)
+	add(LOOT_ITEM_PUSHED)
+	if #patterns == 0 then
+		-- Forever self-loot is "You receive loot: %s". Other players use the same stem.
+		add("%s receives loot: %sx%d")
+		add("%s receives loot: %s")
+		add("%s receives item: %sx%d")
+		add("%s receives item: %s")
+	end
+	TyGearOtherLootPatterns = patterns
+	return TyGearOtherLootPatterns
+end
+
+-- true when the line is known to be someone else's loot, not the player's.
+function TyGearLootChatIsOtherPlayerLoot(message)
+	if TyGearIsSecret and TyGearIsSecret(message) then return false end
+	if type(message) ~= "string" or message == "" then return false end
+	if TyGearMatchSelfLootLink(message) then return false end
+	local patterns = TyGearGetOtherLootPatterns and TyGearGetOtherLootPatterns()
+	if type(patterns) ~= "table" then return false end
+	for i = 1, #patterns do
+		local pattern = patterns[i]
+		if type(pattern) == "string" then
+			local ok, who = pcall(string.match, message, pattern)
+			if ok and type(who) == "string" and who ~= "" and not (TyGearIsSecret and TyGearIsSecret(who)) then
+				if who ~= "You" and who ~= "YOU" then
+					return true
+				end
+			end
+		end
+	end
+	return false
 end
 
 -- Remember what this loot window actually gave the player. LOOT_CLOSED has no item
@@ -20593,6 +20681,9 @@ function TyGearRecordLootWindowSlots()
 end
 
 function TyGearRecordLootWindowChat(message)
+	if TyGearLootChatIsOtherPlayerLoot and TyGearLootChatIsOtherPlayerLoot(message) then
+		return
+	end
 	local needsScan = TyGearLootChatShouldRequestUpgradeScan(message)
 	local selfLoot = false
 	if type(message) == "string" and message ~= "" and not (TyGearIsSecret and TyGearIsSecret(message)) then
@@ -20659,6 +20750,11 @@ function TyGearHandleLootClosed()
 end
 
 function TyGearHandleLootChat(message)
+	if TyGearLootChatIsOtherPlayerLoot and TyGearLootChatIsOtherPlayerLoot(message) then
+		-- Do not treat another player's line as the missing self-loot chat.
+		if TyGearLootCloseWaitingForChat then return "wait" end
+		return "skip"
+	end
 	if TyGearRecordLootWindowChat then TyGearRecordLootWindowChat(message) end
 	if TyGearLootCloseWaitingForChat then
 		-- Close already happened. Decide from the line that just arrived.
@@ -20685,6 +20781,193 @@ function TyGearLootCloseChatTimedOut()
 	if TyGearRequestUpgradeScan then TyGearRequestUpgradeScan() end
 	TyGearResetLootWindowScanState()
 	return "scan"
+end
+
+-- Merchant buys do not print CHAT_MSG_LOOT. Snapshot bags on show, watch buy calls,
+-- and scan on close only when gear arrived or the purchase stayed unclear.
+TyGearMerchantSessionOpen = nil
+TyGearMerchantBagSnapshot = nil
+TyGearMerchantBagSnapshotUnclear = nil
+TyGearMerchantPurchaseSeen = nil
+TyGearMerchantPurchaseNeedsScan = nil
+TyGearMerchantCloseWaiting = nil
+TyGearMerchantBuyHooksInstalled = nil
+
+function TyGearMerchantBagFn(globalFn, containerName)
+	if type(globalFn) == "function" then return globalFn end
+	if C_Container and type(C_Container[containerName]) == "function" then
+		return C_Container[containerName]
+	end
+end
+
+function TyGearMerchantLastBag()
+	if type(TyGearGetLastBagToScan) == "function" then
+		local ok, lastBag = pcall(TyGearGetLastBagToScan)
+		if ok and type(lastBag) == "number" then return lastBag end
+	end
+	local lastBag = NUM_BAG_SLOTS
+	if type(lastBag) ~= "number" then lastBag = 4 end
+	return lastBag
+end
+
+-- counts, unclear. Missing bag APIs are unclear so close keeps the scan.
+function TyGearSnapshotMerchantBags()
+	local getNumSlots = TyGearMerchantBagFn(GetContainerNumSlots, "GetContainerNumSlots")
+	local getLink = TyGearMerchantBagFn(GetContainerItemLink, "GetContainerItemLink")
+	local getID = TyGearMerchantBagFn(GetContainerItemID, "GetContainerItemID")
+	if type(getNumSlots) ~= "function" or (type(getLink) ~= "function" and type(getID) ~= "function") then
+		return nil, true
+	end
+	local counts = {}
+	local unclear = nil
+	for bag = 0, TyGearMerchantLastBag() do
+		local okSlots, slotMax = pcall(getNumSlots, bag)
+		if not okSlots or (TyGearIsSecret and TyGearIsSecret(slotMax)) or type(slotMax) ~= "number" then
+			unclear = true
+		else
+			for slot = 1, slotMax do
+				local link, itemID, count
+				if type(getLink) == "function" then
+					local okLink, value = pcall(getLink, bag, slot)
+					if not okLink or (TyGearIsSecret and TyGearIsSecret(value)) then
+						unclear = true
+					elseif type(value) == "string" and value ~= "" then
+						link = value
+					end
+				end
+				if type(getID) == "function" then
+					local okID, value = pcall(getID, bag, slot)
+					if not okID or (TyGearIsSecret and TyGearIsSecret(value)) then
+						unclear = true
+					elseif type(value) == "number" then
+						itemID = value
+					end
+				end
+				if type(TyGearGetContainerItemInfo) == "function" then
+					local okInfo, stackCount = pcall(TyGearGetContainerItemInfo, bag, slot)
+					if okInfo and type(stackCount) == "number" and not (TyGearIsSecret and TyGearIsSecret(stackCount)) then
+						count = stackCount
+					end
+				end
+				if link or itemID then
+					if type(count) ~= "number" or count < 1 then count = 1 end
+					local key = link or ("id:"..tostring(itemID))
+					counts[key] = (counts[key] or 0) + count
+				end
+			end
+		end
+	end
+	return counts, unclear
+end
+
+function TyGearRecordMerchantPurchase(link)
+	TyGearMerchantPurchaseSeen = true
+	if TyGearLootLinkShouldRequestUpgradeScan(link) then
+		TyGearMerchantPurchaseNeedsScan = true
+	end
+end
+
+function TyGearReadMerchantLink(getter, index)
+	if type(getter) ~= "function" then return end
+	local ok, link = pcall(getter, index)
+	if not ok or (TyGearIsSecret and TyGearIsSecret(link)) then return end
+	if type(link) ~= "string" or link == "" then return end
+	return link
+end
+
+function TyGearInstallMerchantBuyHooks()
+	if TyGearMerchantBuyHooksInstalled then return TyGearMerchantBuyHooksInstalled end
+	if type(hooksecurefunc) ~= "function" then return end
+	local hooked = nil
+	if type(BuyMerchantItem) == "function" then
+		local ok = pcall(hooksecurefunc, "BuyMerchantItem", function(index)
+			if not TyGearMerchantSessionOpen and not TyGearMerchantCloseWaiting then return end
+			TyGearRecordMerchantPurchase(TyGearReadMerchantLink(GetMerchantItemLink, index))
+		end)
+		if ok then hooked = true end
+	end
+	if type(BuybackItem) == "function" then
+		local ok = pcall(hooksecurefunc, "BuybackItem", function(index)
+			if not TyGearMerchantSessionOpen and not TyGearMerchantCloseWaiting then return end
+			TyGearRecordMerchantPurchase(TyGearReadMerchantLink(GetBuybackItemLink, index))
+		end)
+		if ok then hooked = true end
+	end
+	TyGearMerchantBuyHooksInstalled = hooked
+	return hooked
+end
+
+function TyGearResetMerchantSession()
+	TyGearMerchantSessionOpen = nil
+	TyGearMerchantBagSnapshot = nil
+	TyGearMerchantBagSnapshotUnclear = nil
+	TyGearMerchantPurchaseSeen = nil
+	TyGearMerchantPurchaseNeedsScan = nil
+	TyGearMerchantCloseWaiting = nil
+end
+
+function TyGearBeginMerchantSession()
+	if TyGearMerchantCloseWaiting and TyGearFinishMerchantClose then
+		TyGearFinishMerchantClose()
+	end
+	TyGearResetMerchantSession()
+	TyGearInstallMerchantBuyHooks()
+	local counts, unclear = TyGearSnapshotMerchantBags()
+	TyGearMerchantBagSnapshot = counts
+	TyGearMerchantBagSnapshotUnclear = unclear
+	TyGearMerchantSessionOpen = true
+end
+
+function TyGearMerchantAddedItemsNeedScan()
+	if TyGearMerchantBagSnapshotUnclear then return true end
+	if type(TyGearMerchantBagSnapshot) ~= "table" then return true end
+	local counts, unclear = TyGearSnapshotMerchantBags()
+	if unclear or type(counts) ~= "table" then return true end
+	for key, count in pairs(counts) do
+		local before = TyGearMerchantBagSnapshot[key] or 0
+		if type(count) == "number" and count > before then
+			local classify = key
+			if type(key) == "string" and string.sub(key, 1, 3) == "id:" then
+				classify = tonumber(string.sub(key, 4)) or key
+			end
+			if TyGearLootLinkShouldRequestUpgradeScan(classify) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- "skip", "scan", or "wait". Wait lets bag contents settle after the merchant closes.
+function TyGearHandleMerchantClosed()
+	TyGearMerchantSessionOpen = nil
+	TyGearMerchantCloseWaiting = true
+	return "wait"
+end
+
+function TyGearFinishMerchantClose()
+	if not TyGearMerchantCloseWaiting then return end
+	local needsScan = false
+	if TyGearMerchantPurchaseNeedsScan then
+		needsScan = true
+	elseif TyGearMerchantAddedItemsNeedScan() then
+		needsScan = true
+	elseif TyGearMerchantPurchaseSeen then
+		needsScan = false
+	elseif TyGearMerchantBagSnapshotUnclear or type(TyGearMerchantBagSnapshot) ~= "table" then
+		-- Could not read the opening bags, and no classified purchase was recorded.
+		needsScan = true
+	elseif not TyGearMerchantBuyHooksInstalled then
+		-- Bags were readable. No new item means nothing was bought.
+		needsScan = false
+	end
+	TyGearResetMerchantSession()
+	if needsScan then
+		if TyGearRequestUpgradeScan then TyGearRequestUpgradeScan() end
+		return "scan"
+	end
+	TyGearRefreshNonGearLootMarks()
+	return "skip"
 end
 -- tygear-loot-upgrade-scan:end
 
