@@ -14,12 +14,9 @@ list stays within Addon Gazette API limits.
 
 ### Fixed
 
-- Print each unique locked-slot upgrade suggestion at most once every 15 minutes. Repeat scans no longer spam the same "Would equip, but slot N is locked" warning, including after combat when a later loot scan first fills in item ids.
-- Print the fishing-equipment hold warning at most once every 15 minutes. Looting a fish with fishing gear on no longer reprints "Fishing equipment is equipped, so better gear for that slot stays in your bags." on every loot scan.
-- Gate that fishing-hold sentence in TyGearPrint and remember it on its own timestamp, so repeated fishing casts and loots stay quiet even if the shared bind/locked-slot warning table is cleared.
-- Keep the fishing-hold throttle on one clock, and print the same Equipping reminder at most once every 15 minutes, so looting a fish cannot reprint the gear line when the clock reading changes or the same bag upgrade is still waiting.
-- Skip the full bag scan when a closed loot window contained only known non-gear, such as fish. Mixed gear loot, unreadable loot chat, and taking fishing gear off still scan.
-- Skip the upgrade scan unless the player looted or bought gear. Known non-gear loot and purchases, including fish, reagents, and food, do not scan. Unclear loot or purchases still scan. Another player's loot chat does not scan.
+- Print each unique locked-slot upgrade suggestion at most once every 15 minutes. Repeat scans no longer spam the same "Would equip, but slot N is locked" warning, including after combat when a later loot scan first fills in item ids. (#207, #208, #209)
+- Print the fishing-equipment hold warning and the same Equipping reminder at most once every 15 minutes, including after fishing casts and fish loot. (#210, #211, #212)
+- Skip the upgrade scan unless the player looted or bought gear. Known non-gear loot and purchases, including fish, reagents, and food, do not scan. Mixed gear loot, unclear loot or purchases, and taking fishing gear off still scan. Another player's loot chat does not scan. (#213, #214, #215)
 
 ## [3-0-16-release] - 2026-12-23
 
