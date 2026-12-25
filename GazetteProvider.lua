@@ -17,6 +17,26 @@ local releases = {
     {
         ["changes"] = {
             {
+                ["text"] = "Print each locked-slot upgrade suggestion at most once every 15 minutes.",
+                ["type"] = "fixed",
+            },
+            {
+                ["text"] = "Print the fishing-hold warning and Equipping reminder at most once every 15 minutes.",
+                ["type"] = "fixed",
+            },
+            {
+                ["text"] = "Skip upgrade scans unless loot or a purchase includes gear.",
+                ["type"] = "fixed",
+            },
+        },
+        ["date"] = "2026-12-25",
+        ["headline"] = "Warning throttle and quieter loot scans",
+        ["id"] = 53,
+        ["version"] = "3-0-17-release",
+    },
+    {
+        ["changes"] = {
+            {
                 ["text"] = "Start upgrade scans after out-of-combat loot.",
                 ["type"] = "fixed",
             },
@@ -77,16 +97,6 @@ local releases = {
         ["headline"] = "Patch notes in Addon Gazette",
         ["id"] = 49,
         ["version"] = "3-0-11-release",
-    },
-    {
-        ["lines"] = {
-            "Only run secondary bag scan when offspec decide path needs it. (#190)",
-            "Fix ignored loot calling ConsiderAllItems before resolve. (#189)",
-            "Fix poor/common upgrades printing Equipping without swapping. (#188)",
-        },
-        ["date"] = "2026-12-16",
-        ["id"] = 48,
-        ["version"] = "3-0-10-release",
     },
 }
 
