@@ -20082,6 +20082,33 @@ function TyGearShouldShowWontEquipTooltipLabel(info, viewingEquipped, isShopping
 	return false
 end
 
+-- Bags replace bags. Hovering a bag should not add an equipped-gear comparison.
+function TyGearIsBagTooltipItem(info)
+	if not info then
+		return false
+	end
+	local itemClass = Enum and Enum.ItemClass
+	if itemClass and itemClass.Container and info.classID == itemClass.Container then
+		return true
+	end
+	if info.isReagentBag or info.isSoulBag then
+		return true
+	end
+	local equipLoc = info.equipLoc
+	if equipLoc == "INVTYPE_BAG" or equipLoc == "INVTYPE_REAGENTBAG" then
+		return true
+	end
+	local inv = Enum and Enum.InventoryType
+	if inv and inv.IndexBagType and info.invType == inv.IndexBagType then
+		return true
+	end
+	return false
+end
+
+function TyGearShouldAddTooltipEquippedComparison(info)
+	return not TyGearIsBagTooltipItem(info)
+end
+
 function TyGearTooltipHook(tooltip, tooltipData)
 	if (not TyGearDB.ScoreInTooltips) then return end
 	local tooltipName = tooltip:GetName()
@@ -20153,11 +20180,13 @@ function TyGearTooltipHook(tooltip, tooltipData)
 	local bestSet
 	local scoreColor = HIGHLIGHT_FONT_COLOR
 	if info.shouldShowScoreInTooltip then
+		-- Bags replace bags: keep the bag score, skip equipped-gear comparison on bag hovers.
+		local compareToEquipped = TyGearShouldAddTooltipEquippedComparison(info)
 		-- Weapon/off-hand "this and best pairing" is only meaningful against a two-hander.
 		-- Shields into an empty off-hand compare as a single slot, not against the main-hand.
-		local pairedAgainstTwoHand = info.is1hWeaponOrOffHand and TyGearIsTwoHandEquipped()
-		local multiSlotNonWeapon = (not info.is1hWeaponOrOffHand) and info.numValidGearSlots and info.numValidGearSlots > 1
-		local shouldShowBestSet = (not isAComparisonTooltip) and (pairedAgainstTwoHand or multiSlotNonWeapon) and not equipped
+		local pairedAgainstTwoHand = compareToEquipped and info.is1hWeaponOrOffHand and TyGearIsTwoHandEquipped()
+		local multiSlotNonWeapon = compareToEquipped and (not info.is1hWeaponOrOffHand) and info.numValidGearSlots and info.numValidGearSlots > 1
+		local shouldShowBestSet = compareToEquipped and (not isAComparisonTooltip) and (pairedAgainstTwoHand or multiSlotNonWeapon) and not equipped
 		lowestScoringEquippedItemInfo, lowestScoringEquippedItemScore, lowestScoringEquippedItemSlot, equippedSetScore = TyGearGetTooltipScoreComparisonInfo(info, equipped)
 		local scoreGearSlot = lowestScoringEquippedItemSlot
 			or (info.is2hWeapon and INVSLOT_MAINHAND)
@@ -20166,14 +20195,14 @@ function TyGearTooltipHook(tooltip, tooltipData)
 		bestSet, bestSetScore = TyGearGetBestSetItems(info)
 		scoreWithBestSet = score + (bestSetScore or 0)
 		local isAnyComparisonTooltipVisible = ItemRefTooltip:IsVisible() or ShoppingTooltip1:IsVisible() or ShoppingTooltip2:IsVisible()
-		local shouldShowComparisonLine = (not isAComparisonTooltip and (not isAnyComparisonTooltipVisible or TyGearDB.AlwaysShowScoreComparisons)) and not equipped
+		local shouldShowComparisonLine = compareToEquipped and (not isAComparisonTooltip and (not isAnyComparisonTooltipVisible or TyGearDB.AlwaysShowScoreComparisons)) and not equipped
 		local usePairScore = shouldShowBestSet
 		local compareScore = usePairScore and scoreWithBestSet or score
 		-- Empty/invalid slots leave the equipped score nil; treat as 0 so color compare never crashes.
 		local compareAgainst = (usePairScore and equippedSetScore or lowestScoringEquippedItemScore) or 0
-		if (compareScore > compareAgainst) and not info.ignored and not TyGearAllValidGearSlotsProtected(info) then
+		if compareToEquipped and (compareScore > compareAgainst) and not info.ignored and not TyGearAllValidGearSlotsProtected(info) then
 			scoreColor = GREEN_FONT_COLOR
-		elseif (compareScore < compareAgainst) and not info.ignored then
+		elseif compareToEquipped and (compareScore < compareAgainst) and not info.ignored then
 			scoreColor = RED_FONT_COLOR
 		end
 		-- 3 decimal places max
@@ -20187,8 +20216,9 @@ function TyGearTooltipHook(tooltip, tooltipData)
 		local scoreLinePrefix = TyGearGetTooltipScorePrefix()
 		if TyGearUsesSpecPercentTooltipFormat() then
 			-- One Spec: value +x% line. Rings/trinkets vs worse equipped; no equipped/this pairs.
-			-- Self-equipped: score only. Bag/loot: delta when a comparison line would have shown.
-			local showDelta = (not equipped) and (not isAComparisonTooltip)
+			-- Self-equipped: score only. Bag/loot gear: delta when a comparison line would have shown.
+			-- Hovered bags skip the delta; bags replace bags and are not compared to equipped gear.
+			local showDelta = compareToEquipped and (not equipped) and (not isAComparisonTooltip)
 				and (shouldShowComparisonLine or multiSlotNonWeapon or pairedAgainstTwoHand)
 			local compareAgainst = TyGearGetSpecPercentTooltipCompareAgainst(info, lowestScoringEquippedItemScore)
 			compareAgainst = math.floor((compareAgainst or 0) * 1000) / 1000

@@ -12,6 +12,10 @@ list stays within Addon Gazette API limits.
 
 ## [Unreleased]
 
+### Fixed
+
+- Stop adding an equipped-gear comparison on bag item tooltips. Bags replace bags, so a hovered bag keeps its score without a gear comparison. Gear comparison tooltips are unchanged.
+
 ## [3-0-17-release] - 2026-12-25
 
 headline: Warning throttle and quieter loot scans
