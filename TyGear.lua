@@ -9737,7 +9737,7 @@ local function TyGearAddonVersionLabel()
 		version = getMetadata("TyGear", "Version")
 		updated = getMetadata("TyGear", "X-TyGear-Updated")
 	end
-	return TyGearVersionHeader(version, updated, date, "2026-12-25") -- tygear-source-updated
+	return TyGearVersionHeader(version, updated, date, "2026-12-26") -- tygear-source-updated
 end
 
 local function optionsSetup(optionsMenu)
@@ -11961,14 +11961,14 @@ optionsTabs.menu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["cliTrue"] = { "enable", "on", "start" },
 				["cliFalse"] = { "disable", "off", "stop" },
 				["label"] = L["Secondary specialization (offspec)"],
-				["description"] = L["Optional secondary specialization for opportunistic offspec NEED rolls.  Main-spec rolling is unchanged: TyGear still NEEDs main-spec upgrades immediately and GREED otherwise.\n\nWhen this is enabled and a drop is not a main-spec upgrade, TyGear scores it with the secondary spec's stat weights against gear in your bags (not equipped gear).  If the drop is better than what you already have in bags for that slot, TyGear waits until the rest of the group greeds (or the roll is almost over), then rolls NEED.  If anyone else NEEDs, TyGear greeds instead.  Pick a different specialization than your main evaluation spec.  Saved per character."],
-				["toggleDescriptionTrue"] = L["Secondary specialization offspec rolling is now enabled.  TyGear may NEED bag upgrades for the selected secondary spec after the rest of the group greeds."],
+				["description"] = L["Optional secondary specialization for opportunistic offspec NEED rolls.  Main-spec rolling is unchanged: TyGear still NEEDs main-spec upgrades immediately and GREED otherwise.\n\nWhen this is enabled and a drop is not a main-spec upgrade, TyGear scores it with the secondary spec's stat weights against equipped gear that spec can use and against gear in your bags.  A bag piece counts when it is better than the worn piece.  If the drop is better than that gear for the slot, TyGear waits until the rest of the group greeds (or the roll is almost over), then rolls NEED.  If anyone else NEEDs, TyGear greeds instead.  Pick a different specialization than your main evaluation spec.  Saved per character."],
+				["toggleDescriptionTrue"] = L["Secondary specialization offspec rolling is now enabled.  TyGear may NEED offspec upgrades for the selected secondary spec after the rest of the group greeds, compared with worn gear that spec can use and with bags."],
 				["toggleDescriptionFalse"] = L["Secondary specialization offspec rolling is now disabled.  TyGear only uses main-spec weights for loot rolls."],
 				["child"] = {
 					["option"] = "SecondarySpecName",
 					["options"] = TyGearGetOverrideSpecs,
 					["label"] = "Secondary specialization",
-					["description"] = "Secondary specialization used for offspec NEED when the rest of the group greeds and the drop beats bag gear for that slot.",
+					["description"] = "Secondary specialization used for offspec NEED when the rest of the group greeds and the drop beats worn and bag gear for that slot.",
 					["dropdownPostHook"] = function() end
 				}
 			},
@@ -12252,7 +12252,7 @@ SlashCmdList["TyGear"] = function(msg)
 		end
 		if TyGearIsSecondarySpecActive and TyGearIsSecondarySpecActive() then
 			local secLocalized, secClass, secSpec = TyGearGetSecondaryClassAndSpec()
-			TyGearPrint("TyGear: Secondary specialization (offspec) is "..RAID_CLASS_COLORS[secClass]:WrapTextInColorCode(secSpec.." "..secLocalized)..".  TyGear may NEED bag upgrades for that spec after the rest of the group greeds.", 0)
+			TyGearPrint("TyGear: Secondary specialization (offspec) is "..RAID_CLASS_COLORS[secClass]:WrapTextInColorCode(secSpec.." "..secLocalized)..".  TyGear may NEED offspec upgrades for that spec after the rest of the group greeds, compared with worn gear that spec can use and with bags.", 0)
 		elseif TyGearCharDB and TyGearCharDB.SecondarySpec then
 			TyGearPrint("TyGear: Secondary specialization is enabled but matches main-spec weights, so offspec rolling is inactive.  Choose a different secondary specialization.", 0)
 		end
@@ -12622,25 +12622,22 @@ function TyGearEmptyGearSlotInfo()
 	return { empty = 1, name = "nothing" }
 end
 
--- Seed BestItems as empty slots so offspec compares the drop only against bags, not equipped main-spec gear.
-function TyGearResetBestItemsEmpty()
-	if not TyGearBestItems then
-		TyGearBestItems = {}
-	else
-		TyGearWipeTable(TyGearBestItems)
+-- Offspec compares against worn gear the secondary spec can use, then bags.
+-- Re-read equipped items so scores use the secondary weights already applied.
+-- Worn gear the secondary spec cannot use does not block a usable drop.
+function TyGearSeedOffspecBestItemsFromEquipped()
+	if TyGearUpdateEquippedItems then
+		TyGearUpdateEquippedItems()
 	end
-	for invSlot = INVSLOT_FIRST_EQUIPPED, TyGearLastManagedGearSlot do
-		if TyGearIsManagedGearSlot(invSlot) then
+	TyGearResetBestItemsFromEquipped()
+	for invSlot, data in pairs(TyGearBestItems) do
+		local info = data and data.info
+		if info and (not info.empty) and info.unusable then
 			TyGearBestItems[invSlot] = {
 				info = TyGearEmptyGearSlotInfo(),
 				score = 0,
 			}
 		end
-	end
-	if not TyGearBestItemsAlreadyAdded then
-		TyGearBestItemsAlreadyAdded = {}
-	else
-		TyGearWipeTable(TyGearBestItemsAlreadyAdded)
 	end
 end
 
@@ -12657,7 +12654,8 @@ function TyGearWouldNeedFromBestItems()
 	end
 end
 
--- Score the roll item with secondary weights against bag gear only. Restores main weights afterward.
+-- Score the roll item with secondary weights against usable equipped gear and bags.
+-- Restores main weights afterward.
 function TyGearIsSecondaryBagUpgrade(rollItemInfo)
 	local localizedClass, class, spec, classID = TyGearIsSecondarySpecActive()
 	if not (class and rollItemInfo and rollItemInfo.isGear) then return end
@@ -12686,7 +12684,7 @@ function TyGearIsSecondaryBagUpgrade(rollItemInfo)
 		TyGearSetStatWeights()
 		if not TyGearCurrentWeighting then return end
 		TyGearWipeTable(TyGearScoreCache)
-		TyGearResetBestItemsEmpty()
+		TyGearSeedOffspecBestItemsFromEquipped()
 		TyGearScanBagsForBestItems()
 		TyGearConsiderItem(rollItemInfo, nil, nil, 1)
 		return TyGearWouldNeedFromBestItems()
@@ -12871,9 +12869,9 @@ function TyGearQueueOffspecRollWait(link, lootRollID, rollItemInfo)
 	local localizedClass, class, spec = TyGearGetSecondaryClassAndSpec()
 	local specLabel = (class and RAID_CLASS_COLORS[class] and RAID_CLASS_COLORS[class]:WrapTextInColorCode(spec.." "..localizedClass)) or (spec or "offspec")
 	if TyGearPendingOffspecRolls[lootRollID].ready then
-		TyGearPrint("TyGear: "..(rollItemInfo.link or link).." is a "..specLabel.." bag upgrade and nobody else is rolling, so rolling "..GREEN_FONT_COLOR_CODE.."NEED"..FONT_COLOR_CODE_CLOSE.." for offspec.", 1)
+		TyGearPrint("TyGear: "..(rollItemInfo.link or link).." is a "..specLabel.." offspec upgrade and nobody else is rolling, so rolling "..GREEN_FONT_COLOR_CODE.."NEED"..FONT_COLOR_CODE_CLOSE.." for offspec.", 1)
 	else
-		TyGearPrint("TyGear: "..(rollItemInfo.link or link).." is a "..specLabel.." bag upgrade. Waiting to see if the rest of the group greeds before rolling "..GREEN_FONT_COLOR_CODE.."NEED"..FONT_COLOR_CODE_CLOSE.." for offspec.", 1)
+		TyGearPrint("TyGear: "..(rollItemInfo.link or link).." is a "..specLabel.." offspec upgrade. Waiting to see if the rest of the group greeds before rolling "..GREEN_FONT_COLOR_CODE.."NEED"..FONT_COLOR_CODE_CLOSE.." for offspec.", 1)
 	end
 	TyGearQueueAction({
 		action = "offspecroll",
