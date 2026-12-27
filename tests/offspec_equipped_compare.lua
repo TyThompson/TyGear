@@ -264,6 +264,17 @@ end
 if not source:find("equipped gear that spec can use and against gear in your bags", 1, true) then
 	error("secondary spec option does not say equipped gear is included")
 end
+if source:find("NEED bag upgrades", 1, true) then
+	error("player-facing offspec text still says NEED bag upgrades")
+end
+if source:find("bag upgrade and nobody else is rolling", 1, true)
+or source:find("bag upgrade. Waiting to see if the rest of the group greeds", 1, true) then
+	error("offspec roll chat still calls the drop a bag upgrade")
+end
+if not source:find("offspec upgrade and nobody else is rolling", 1, true)
+or not source:find("offspec upgrade. Waiting to see if the rest of the group greeds", 1, true) then
+	error("offspec roll chat does not call the drop an offspec upgrade")
+end
 
 -- Do not ignore Native Vest, and do not map fire damage onto SpellPower for every spec.
 local unmeasurable = assert(io.open(sourcePath.."TyGearUnmeasurableGear.lua", "r"))
