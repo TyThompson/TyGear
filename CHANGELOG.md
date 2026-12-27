@@ -15,6 +15,7 @@ list stays within Addon Gazette API limits.
 ### Fixed
 
 - Stop adding an equipped-gear comparison on bag item tooltips. Bags replace bags, so a hovered bag keeps its score without a gear comparison. Gear comparison tooltips are unchanged.
+- Compare offspec loot rolls with equipped gear the secondary spec can use, as well as bags. A worn Shadow priest chest now beats Native Vest of Fiery Wrath when Discipline is the backup spec. A better bag piece still wins.
 
 ## [3-0-17-release] - 2026-12-25
 
