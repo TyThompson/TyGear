@@ -17,6 +17,26 @@ local releases = {
     {
         ["changes"] = {
             {
+                ["text"] = "Skip the equipped-gear comparison on bag item tooltips.",
+                ["type"] = "fixed",
+            },
+            {
+                ["text"] = "Compare offspec rolls with usable worn gear, then bags.",
+                ["type"] = "fixed",
+            },
+            {
+                ["text"] = "Update offspec option and chat text for the worn-gear comparison.",
+                ["type"] = "fixed",
+            },
+        },
+        ["date"] = "2026-12-26",
+        ["headline"] = "Bag tooltips and offspec worn-gear rolls",
+        ["id"] = 54,
+        ["version"] = "3-0-18-release",
+    },
+    {
+        ["changes"] = {
+            {
                 ["text"] = "Print each locked-slot upgrade suggestion at most once every 15 minutes.",
                 ["type"] = "fixed",
             },
@@ -85,18 +105,6 @@ local releases = {
         ["headline"] = "Gazette provider load fix",
         ["id"] = 50,
         ["version"] = "3-0-13-release",
-    },
-    {
-        ["changes"] = {
-            {
-                ["text"] = "Add Addon Gazette API v1.1 patch notes provider (#191).",
-                ["type"] = "added",
-            },
-        },
-        ["date"] = "2026-12-16",
-        ["headline"] = "Patch notes in Addon Gazette",
-        ["id"] = 49,
-        ["version"] = "3-0-11-release",
     },
 }
 
