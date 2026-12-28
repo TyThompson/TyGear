@@ -17,6 +17,18 @@ local releases = {
     {
         ["changes"] = {
             {
+                ["text"] = "Keep permanently enchanted gear out of automatic vendor selling and junk marks.",
+                ["type"] = "fixed",
+            },
+        },
+        ["date"] = "2026-12-28",
+        ["headline"] = "Keep enchanted gear out of auto-sell",
+        ["id"] = 55,
+        ["version"] = "3-0-19-release",
+    },
+    {
+        ["changes"] = {
+            {
                 ["text"] = "Skip the equipped-gear comparison on bag item tooltips.",
                 ["type"] = "fixed",
             },
@@ -93,18 +105,6 @@ local releases = {
         ["headline"] = "Wired for Addon Gazette patch notes",
         ["id"] = 51,
         ["version"] = "3-0-14-release",
-    },
-    {
-        ["changes"] = {
-            {
-                ["text"] = "Fix GazetteProvider Forever TOC load when Gazette is optional (#192).",
-                ["type"] = "fixed",
-            },
-        },
-        ["date"] = "2026-12-16",
-        ["headline"] = "Gazette provider load fix",
-        ["id"] = 50,
-        ["version"] = "3-0-13-release",
     },
 }
 

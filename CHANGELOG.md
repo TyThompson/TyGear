@@ -12,9 +12,13 @@ list stays within Addon Gazette API limits.
 
 ## [Unreleased]
 
+## [3-0-19-release] - 2026-12-28
+
+headline: Keep enchanted gear out of auto-sell
+
 ### Fixed
 
-- Keep gear with a permanent enchant, such as Crusader on a dagger, out of automatic vendor selling and junk marks. Random suffixes such as "of Fiery Wrath" and temporary weapon buffs do not count as enchants.
+- Keep gear with a permanent enchant, such as Crusader on a dagger, out of automatic vendor selling and junk marks. Random suffixes such as "of Fiery Wrath" and temporary weapon buffs do not count as enchants. (#221)
 
 ## [3-0-18-release] - 2026-12-26
 
