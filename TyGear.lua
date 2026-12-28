@@ -9737,7 +9737,7 @@ local function TyGearAddonVersionLabel()
 		version = getMetadata("TyGear", "Version")
 		updated = getMetadata("TyGear", "X-TyGear-Updated")
 	end
-	return TyGearVersionHeader(version, updated, date, "2026-12-26") -- tygear-source-updated
+	return TyGearVersionHeader(version, updated, date, "2026-12-27") -- tygear-source-updated
 end
 
 local function optionsSetup(optionsMenu)
@@ -14395,6 +14395,15 @@ local function TyGearGetBagItemVendorInfo(bag, slot, link, containerQuality, con
 	return itemID, quality, sellPrice, classID, subclassID, equipLoc
 end
 
+--true when the item link carries a permanent enchant (item:itemID:enchantID:...)
+--Random suffixes live in later link fields (bonus IDs on Forever), and temporary weapon
+--buffs such as poisons, oils, and sharpening stones are not stored in this field.
+function TyGearHasPermanentEnchant(link)
+	if (type(link) ~= "string") or (issecretvalue and issecretvalue(link)) then return false end
+	local enchantID = tonumber(string.match(link, "item:%d+:?(%d*)"))
+	return (enchantID ~= nil) and (enchantID > 0)
+end
+
 --returns the sale value, link, and quality of the item in a bag slot if it should be sold to a vendor, or nil to keep it
 --context defaults to the active greySelling session; junk marking passes its own context
 --covers greys and, when those options are on, white weapons/armor TyGear would sell
@@ -14445,6 +14454,9 @@ function TyGearGetItemSaleValue(bag, slot, context)
 	else
 		return
 	end
+
+	--enchanted gear is never auto-sold or marked as junk
+	if TyGearHasPermanentEnchant(link) then return end
 
 	local bagSlotKey = bag..":"..slot
 	if context.upgradeBagSlots[bagSlotKey] then return end
