@@ -12,6 +12,10 @@ list stays within Addon Gazette API limits.
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep gear with a permanent enchant, such as Crusader on a dagger, out of automatic vendor selling and junk marks. Random suffixes such as "of Fiery Wrath" and temporary weapon buffs do not count as enchants.
+
 ## [3-0-18-release] - 2026-12-26
 
 headline: Bag tooltips and offspec worn-gear rolls
