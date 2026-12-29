@@ -30,4 +30,5 @@ localization.ru.lua
 localization.de.lua
 TyGearUnmeasurableGear.lua
 TyGearMythicSimWeights.lua
+TyGearFLBScoring.lua
 TyGear.lua
