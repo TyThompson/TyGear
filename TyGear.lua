@@ -2608,6 +2608,7 @@ end
 
 function TyGearItemHasMeasurableStats(info)
 	if not info then return false end
+	if info.flbStats and TyGearCurrentWeighting and TyGearCurrentWeighting.flb and next(info.flbStats) ~= nil then return true end
 	local fields = {
 		"Strength", "Agility", "Stamina", "Intellect", "Spirit", "Armor",
 		"Dodge", "Parry", "Block", "Defense", "SpellPower", "SpellPenetration",
@@ -2746,7 +2747,8 @@ function TyGearIsItemIgnored(info)
 	if TyGearIsKnownUnmeasurableGear(itemID) then
 		return true
 	end
-	if IS_WOW_FOREVER and TyGearCharDB and TyGearCharDB.DiscoveredUnmeasurableGear and TyGearCharDB.DiscoveredUnmeasurableGear[itemID] then
+	if IS_WOW_FOREVER and TyGearCharDB and TyGearCharDB.DiscoveredUnmeasurableGear and TyGearCharDB.DiscoveredUnmeasurableGear[itemID]
+	and not (type(info) == "table" and info.flbStats and TyGearCurrentWeighting and TyGearCurrentWeighting.flb and next(info.flbStats) ~= nil) then
 		return true
 	end
 	if type(info) == "table" and info.unmeasurableOnly then
@@ -5680,7 +5682,15 @@ function TyGearConvertForeverLevelingBISWeights(weights, setup, flbSpec)
 	return out
 end
 
-function TyGearGetForeverLevelingBISWeighting(class, spec)
+-- True when FLB's picked spec is a build of flbSpec (Shadow PvP, Shockadin, ...).
+function TyGearIsForeverLevelingBISBuildOf(api, class, mainSpec, flbSpec)
+	if type(api.GetBuild) ~= "function" then return false end
+	local ok, build = pcall(api.GetBuild, class, mainSpec)
+	return ok and type(build) == "table" and build.parent == flbSpec
+end
+
+-- forScoring: the weights TyGear scores with. Personal baselines keep the legacy conversion.
+function TyGearGetForeverLevelingBISWeighting(class, spec, forScoring)
 	if not TyGearIsForeverLevelingBISReady() then
 		return nil, nil
 	end
@@ -5689,26 +5699,44 @@ function TyGearGetForeverLevelingBISWeighting(class, spec)
 	local setup
 	local mainSpec, mainSetup, classFile
 	if type(api.GetSpec) == "function" then
-		mainSpec, mainSetup, classFile = api.GetSpec()
+		local ok
+		ok, mainSpec, mainSetup, classFile = pcall(api.GetSpec)
+		if not ok then mainSpec, mainSetup, classFile = nil, nil, nil end
 	end
-	local weights
+	local ok, weights
 	if (not flbSpec) or spec == "None" then
 		-- No TyGear talent tree yet: use the main spec/setup the player picked in Forever Leveling BiS.
-		weights = api.GetWeights()
+		ok, weights = pcall(api.GetWeights)
 		flbSpec = mainSpec
 		setup = mainSetup
 	else
 		if classFile == class and mainSpec then
-			if mainSpec == flbSpec or (flbSpec == "survival" and mainSpec == "survivalmelee") then
+			if mainSpec == flbSpec or (flbSpec == "survival" and mainSpec == "survivalmelee")
+			or (forScoring and TyGearIsForeverLevelingBISBuildOf(api, class, mainSpec, flbSpec)) then
 				flbSpec = mainSpec
 				setup = mainSetup
 			end
 		end
-		weights = api.GetWeights(class, flbSpec, nil, setup)
+		ok, weights = pcall(api.GetWeights, class, flbSpec, nil, setup)
+	end
+	if not ok then
+		return nil, nil
+	end
+	if forScoring and (type(weights) ~= "table" or next(weights) == nil) then
+		return nil, nil
 	end
 	local converted = TyGearConvertForeverLevelingBISWeights(weights, setup, flbSpec)
 	if not converted then
 		return nil, nil
+	end
+	if forScoring then
+		-- TyGearDetermineItemScore scores each FLB key directly from this table.
+		local formSpec = flbSpec
+		if class == "DRUID" and flbSpec and type(api.GetBuild) == "function" then
+			local buildOk, build = pcall(api.GetBuild, class, flbSpec)
+			if buildOk and type(build) == "table" and build.parent then formSpec = build.parent end
+		end
+		converted.flb = TyGearFLBCreateScoring(weights, class, formSpec)
 	end
 	return converted, TyGearStatWeightSystemForeverLevelingBIS
 end
@@ -6575,8 +6603,8 @@ function TyGearGetWeightSourceLabel()
 	or TyGearCurrentWeightSource == TyGearStatWeightSystemPersonal then
 		return "Personal"
 	end
-	if TyGearGetStatWeightSystem() == TyGearStatWeightSystemForeverLevelingBIS
-	or TyGearCurrentWeightSource == TyGearStatWeightSystemForeverLevelingBIS then
+	if TyGearCurrentWeightSource == TyGearStatWeightSystemForeverLevelingBIS
+	or (TyGearGetStatWeightSystem() == TyGearStatWeightSystemForeverLevelingBIS and not TyGearCurrentWeightSource) then
 		return "Forever Leveling BiS"
 	end
 	if TyGearCurrentWeightSource == TyGearStatWeightSystemMythicSim then
@@ -6794,9 +6822,14 @@ function TyGearSetStatWeights()
 	end
 	weightingKey = weightingKey.."|"..tostring(TyGearGetStatWeightSystem()).."|"..tostring(TyGearDB and TyGearDB.OverridePawnScale and TyGearDB.PawnScale or "")
 	if TyGearWeightingCacheKey == weightingKey then
-		-- CanDualWield can change after learning the skill; refresh weapons even on a cache hit.
-		TyGearApplyWeaponsPreference()
-		return
+		local flbBack = TyGearCurrentWeightSource ~= TyGearStatWeightSystemForeverLevelingBIS
+			and TyGearGetStatWeightSystem() == TyGearStatWeightSystemForeverLevelingBIS
+			and TyGearGetForeverLevelingBISWeighting(class, spec, true)
+		if not flbBack then
+			-- CanDualWield can change after learning the skill; refresh weapons even on a cache hit.
+			TyGearApplyWeaponsPreference()
+			return
+		end
 	end
 	TyGearInvalidatePerformanceCaches()
 	TyGearCachedClassLocalized, TyGearCachedClass, TyGearCachedSpec, TyGearCachedClassID = localizedClass, class, spec, classID
@@ -6810,7 +6843,11 @@ function TyGearSetStatWeights()
 		baseWeighting = TyGearGetPersonalWeighting(class, spec)
 		weightSource = baseWeighting and TyGearStatWeightSystemPersonal or nil
 	elseif TyGearGetStatWeightSystem() == TyGearStatWeightSystemForeverLevelingBIS then
-		baseWeighting, weightSource = TyGearGetForeverLevelingBISWeighting(class, spec)
+		baseWeighting, weightSource = TyGearGetForeverLevelingBISWeighting(class, spec, true)
+		if not baseWeighting then
+			-- Keep the saved choice and switch back once FLB's weights load.
+			baseWeighting, weightSource = TyGearGetInternalWeighting(class, spec)
+		end
 	else
 		baseWeighting, weightSource = TyGearGetInternalWeighting(class, spec)
 	end
@@ -9737,7 +9774,7 @@ local function TyGearAddonVersionLabel()
 		version = getMetadata("TyGear", "Version")
 		updated = getMetadata("TyGear", "X-TyGear-Updated")
 	end
-	return TyGearVersionHeader(version, updated, date, "2026-12-28") -- tygear-source-updated
+	return TyGearVersionHeader(version, updated, date, "2026-12-29") -- tygear-source-updated
 end
 
 local function optionsSetup(optionsMenu)
@@ -17470,6 +17507,16 @@ function TyGearPrintItem(info)
 		-- 3 decimal places max
 		score = math.floor(score * 1000) / 1000
 		TyGearPrint("TyGear:         "..TyGearGetWeightSourceLabel().." score: "..(score or "nil"),2)
+	elseif TyGearCurrentWeighting and TyGearCurrentWeighting.flb then
+		local flb = TyGearCurrentWeighting.flb
+		for k, v in pairs(TyGearFLBItemStats(info)) do
+			local weight = flb.stats[k] or 0
+			TyGearPrint("TyGear:         "..k..": "..string.format("%.2f", v).." * "..weight.." = "..string.format("%.2f", v * weight), 2)
+		end
+		local weaponScore = TyGearFLBWeaponScore(flb, info, nil)
+		if weaponScore ~= 0 then
+			TyGearPrint("TyGear:         weapon: "..string.format("%.2f", weaponScore), 2)
+		end
 	elseif TyGearCurrentWeighting then
 		for k,v in pairs(info) do
 			if (k ~= "Name" and TyGearCurrentWeighting[k]) then
@@ -17594,6 +17641,7 @@ end
 function TyGearApplyItemStatsFromAPI(info)
 	if not info or info.empty then return end
 	local stats = TyGearGetItemStatsTable(info.link, info.id)
+	if info.flbRead then info.flbRaw = stats end
 	if not stats then return end
 	for apiKey, field in pairs(TyGearItemStatsAPIFieldMap) do
 		local apiValue = TyGearReadableStatNumber(stats[apiKey])
@@ -17877,6 +17925,9 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 	info.YellowSockets = 0
 	info.BlueSockets = 0
 	info.MetaSockets = 0
+	if info.isGear and TyGearDB and TyGearDB.StatWeightSystem == TyGearStatWeightSystemForeverLevelingBIS then
+		info.flbRead = 1
+	end
 	local localizedClass, class, spec = TyGearGetClassAndSpec()
 
 	if info.isGear then
@@ -17982,6 +18033,9 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 			end
 			if TyGearLineIsItemEffect(text) then
 				info.sawEquipEffect = 1
+			end
+			if info.flbRead and i > 1 and not isInItemSetSection then
+				TyGearFLBReadTooltipLine(info, text, textRightText)
 			end
 			if (not info.isFishingEquipment) and TyGearLineGrantsFishing(text) then
 				info.isFishingEquipment = 1
@@ -18204,6 +18258,11 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 	TyGearApplyItemStatsFromAPI(info)
 	TyGearPreferRangedAttackPowerOverDuplicate(info)
 	TyGearNormalizeWeaponDamageStats(info)
+	if info.flbRead then
+		local raw = info.flbRaw
+		info.flbRaw = nil
+		TyGearFLBBuildItemStats(info, raw)
+	end
 	if (not info.isFishingEquipment) and TyGearItemStatsGrantFishing(info) then
 		info.isFishingEquipment = 1
 	end
@@ -18748,6 +18807,9 @@ function TyGearDetermineItemScore(info, gearSlot)
 
 		-- Green/white stats from GetItemStats + tooltip. Weapon swing EP is separate (base damage/speed).
 		local w = TyGearCurrentWeighting
+		if w.flb then
+			score = TyGearFLBScoreItem(w.flb, info, scoreSlot)
+		else
 		score = (w.Strength or 0) * (info.Strength or 0) +
 			(w.Agility or 0) * (info.Agility or 0) +
 			(w.Stamina or 0) * (info.Stamina or 0) +
@@ -18786,6 +18848,7 @@ function TyGearDetermineItemScore(info, gearSlot)
 			score = score
 				+ (w.DPS or 0) * (info.DPS or 0)
 				+ (w.Damage or 0) * (info.Damage or 0)
+		end
 		end
 
 		-- Gear is never worth a negative score (speed penalties and negative weights included).

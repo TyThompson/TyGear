@@ -12,6 +12,10 @@ list stays within Addon Gazette API limits.
 
 ## [Unreleased]
 
+### Fixed
+
+- Score gear in Forever Leveling BiS mode with each of its weights applied to the matching stat. School damage, wand DPS, expertise, haste, crit, hit, dodge, parry, armor, block, attack power, and weapon DPS and speed now follow Forever Leveling BiS's units and rules. TyGear falls back to MythicSim when those weights are unavailable.
+
 ## [3-0-19-release] - 2026-12-28
 
 headline: Keep enchanted gear out of auto-sell
