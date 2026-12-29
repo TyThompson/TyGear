@@ -616,7 +616,8 @@ local function TypeScore(types, info, offHand)
 	return 0
 end
 
-function TyGearFLBWeaponScore(flb, info, gearSlot)
+-- breakdown: optional list that receives each contribution (see TyGearAddScorePart).
+function TyGearFLBWeaponScore(flb, info, gearSlot, breakdown)
 	if info.classID ~= Enum.ItemClass.Weapon then return 0 end
 	ItemStats(info)
 	local dps = info.flbDps
@@ -628,29 +629,48 @@ function TyGearFLBWeaponScore(flb, info, gearSlot)
 	if enchantDmg ~= 0 then
 		dps = dps + enchantDmg / ((speed and speed > 0) and speed or SPEED_REF_OTHER)
 	end
-	local score
+	local dpsWeight, rule, ref, typeScore, dpsKey, speedKey
 	if info.isRangedWeapon or invType == inv.IndexRangedType or invType == inv.IndexThrownType
 	or invType == inv.IndexRangedrightType then
-		score = dps * flb.rangedDps + SpeedScore(flb.rangedSpeed, speed, SPEED_REF_RANGED)
+		dpsWeight, rule, ref, typeScore = flb.rangedDps, flb.rangedSpeed, SPEED_REF_RANGED, 0
+		dpsKey, speedKey = "rangedDps", "rangedSpeed"
 	else
 		local offHand = gearSlot == INVSLOT_OFFHAND or (gearSlot == nil and invType == inv.IndexWeaponoffhandType)
-		local ref = invType == inv.Index2HweaponType and SPEED_REF_TWO_HAND or SPEED_REF_OTHER
+		ref = invType == inv.Index2HweaponType and SPEED_REF_TWO_HAND or SPEED_REF_OTHER
+		typeScore = TypeScore(flb.types, info, offHand)
 		if offHand then
-			score = dps * flb.ohDps + SpeedScore(flb.ohSpeed, speed, ref) + TypeScore(flb.types, info, true)
+			dpsWeight, rule, dpsKey, speedKey = flb.ohDps, flb.ohSpeed, "ohDps", "ohSpeed"
 		else
-			score = dps * flb.dps + SpeedScore(flb.speed, speed, ref) + TypeScore(flb.types, info, false)
+			dpsWeight, rule, dpsKey, speedKey = flb.dps, flb.speed, "dps", "speed"
 		end
+	end
+	local speedScore = SpeedScore(rule, speed, ref)
+	local score = dps * dpsWeight + speedScore + typeScore
+	if breakdown then
+		TyGearAddScorePart(breakdown, dpsKey, dps, dpsWeight)
+		if speedScore ~= 0 then
+			local delta = speed - (rule.ref or ref)
+			local curve = delta < 0 and rule.Fast or rule.Slow
+			if curve then
+				TyGearAddScorePart(breakdown, speedKey.."Curve", delta, nil, speedScore)
+			else
+				TyGearAddScorePart(breakdown, speedKey, delta * 10, rule.weight, speedScore)
+			end
+		end
+		if typeScore ~= 0 then TyGearAddScorePart(breakdown, "weaponType", nil, nil, typeScore) end
+		if score < 0 then TyGearAddScorePart(breakdown, "weaponFloor", nil, nil, -score) end
 	end
 	return max(0, score)
 end
 
-function TyGearFLBScoreItem(flb, info, gearSlot)
+function TyGearFLBScoreItem(flb, info, gearSlot, breakdown)
 	local stats = ItemStats(info)
 	local weights = flb.stats
 	local score = 0
 	for key, value in pairs(stats) do
 		local weight = weights[key]
 		if weight then score = score + value * weight end
+		if breakdown then TyGearAddScorePart(breakdown, key, value, weight or 0) end
 	end
-	return score + TyGearFLBWeaponScore(flb, info, gearSlot)
+	return score + TyGearFLBWeaponScore(flb, info, gearSlot, breakdown)
 end

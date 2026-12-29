@@ -5737,6 +5737,7 @@ function TyGearGetForeverLevelingBISWeighting(class, spec, forScoring)
 			if buildOk and type(build) == "table" and build.parent then formSpec = build.parent end
 		end
 		converted.flb = TyGearFLBCreateScoring(weights, class, formSpec)
+		converted.flb.spec = flbSpec
 	end
 	return converted, TyGearStatWeightSystemForeverLevelingBIS
 end
@@ -6723,7 +6724,7 @@ end
 
 -- +X Weapon Damage adds X to each melee swing. That is X / speed DPS on those weapons.
 -- The off-hand weight already includes the dual-wield penalty. Ranged shots are not included.
-function TyGearMeleeWeaponDamageBonusEP(info)
+function TyGearMeleeWeaponDamageBonusEP(info, breakdown)
 	local bonus = info and info.WeaponDamageBonus or 0
 	if bonus <= 0 then return 0 end
 	local weapon = TyGearCurrentWeighting and TyGearCurrentWeighting.weapon
@@ -6735,9 +6736,11 @@ function TyGearMeleeWeaponDamageBonusEP(info)
 	local ep = 0
 	if (weapon.mh_dps or 0) > E then
 		ep = ep + (bonus / norm) * weapon.mh_dps
+		if breakdown then TyGearAddScorePart(breakdown, "WeaponDamageBonus", bonus / norm, weapon.mh_dps) end
 	end
 	if (weapon.oh_dps or 0) > E then
 		ep = ep + (bonus / norm) * weapon.oh_dps
+		if breakdown then TyGearAddScorePart(breakdown, "WeaponDamageBonusOffHand", bonus / norm, weapon.oh_dps) end
 	end
 	if ep < 0 then
 		return 0
@@ -6748,15 +6751,18 @@ end
 -- Weapon swing contribution for a candidate slot. OH uses oh_dps; MH/2H use mh_dps + speed.
 -- Hunters score the ranged swing. Rogues and warriors do not: the listed bow or thrown damage is a pull.
 -- Floor at 0 (FLB ScoreItem parity).
-function TyGearGetWeaponSwingEP(info, gearSlot)
+function TyGearGetWeaponSwingEP(info, gearSlot, breakdown)
 	local weapon = TyGearCurrentWeighting and TyGearCurrentWeighting.weapon
 	if not weapon or not info or info.classID ~= Enum.ItemClass.Weapon then return 0 end
-	if Enum.ItemWeaponSubclass and info.subclassID == Enum.ItemWeaponSubclass.Wand then return 0 end
+	if Enum.ItemWeaponSubclass and info.subclassID == Enum.ItemWeaponSubclass.Wand then
+		if breakdown and (info.DPS or 0) > 0 then TyGearAddScorePart(breakdown, "WandDPS", info.DPS, 0) end
+		return 0
+	end
 
 	local isRangedItem = info.isRangedWeapon or TyGearIsInvTypeRanged(info.invType)
 	local _, class = TyGearGetClassAndSpec()
 	if isRangedItem and (class == "ROGUE" or class == "WARRIOR") then
-		return TyGearMeleeWeaponDamageBonusEP(info)
+		return TyGearMeleeWeaponDamageBonusEP(info, breakdown)
 	end
 
 	local dps = info.DPS or 0
@@ -6768,6 +6774,7 @@ function TyGearGetWeaponSwingEP(info, gearSlot)
 	if weapon.feral and not isRangedItem then
 		local feralWeight = weapon.mh_dps or 0
 		if feralWeight <= E then return 0 end
+		if breakdown then TyGearAddScorePart(breakdown, "WeaponDPS", dps, feralWeight) end
 		return dps * feralWeight
 	end
 
@@ -6775,6 +6782,7 @@ function TyGearGetWeaponSwingEP(info, gearSlot)
 		local dpsWeight = (weapon.ranged_dps and weapon.ranged_dps > E) and weapon.ranged_dps or (weapon.mh_dps or 0)
 		if dpsWeight <= E then return 0 end
 		local ep = dps * dpsWeight
+		if breakdown then TyGearAddScorePart(breakdown, "RangedDPS", dps, dpsWeight) end
 		-- Only hunters care about ranged weapon speed.
 		if class == "HUNTER" then
 			local speed = info.WeaponSpeed
@@ -6785,9 +6793,11 @@ function TyGearGetWeaponSwingEP(info, gearSlot)
 			end
 			if speed and norm and speedBonus > E then
 				ep = ep + (speed - norm) * speedBonus
+				if breakdown then TyGearAddScorePart(breakdown, "WeaponSpeed", speed - norm, speedBonus) end
 			end
 		end
 		if ep < 0 then
+			if breakdown then TyGearAddScorePart(breakdown, "weaponFloor", nil, nil, -ep) end
 			return 0
 		end
 		return ep
@@ -6797,6 +6807,7 @@ function TyGearGetWeaponSwingEP(info, gearSlot)
 	local dpsWeight = forOffHand and (weapon.oh_dps or 0) or (weapon.mh_dps or 0)
 	if dpsWeight <= E then return 0 end
 	local ep = dps * dpsWeight
+	if breakdown then TyGearAddScorePart(breakdown, forOffHand and "OffHandDPS" or "WeaponDPS", dps, dpsWeight) end
 	local speed = info.WeaponSpeed
 	local norm = weapon.norm_speed
 	local speedBonus = weapon.speed_bonus or 0
@@ -6805,8 +6816,10 @@ function TyGearGetWeaponSwingEP(info, gearSlot)
 	-- Shield profiles leave speed_bonus at 0; normalized specials ignore speed.
 	if (not forOffHand) and info.is2hWeapon and speed and norm and speedBonus > E then
 		ep = ep + (speed - norm) * speedBonus
+		if breakdown then TyGearAddScorePart(breakdown, "WeaponSpeed", speed - norm, speedBonus) end
 	end
 	if ep < 0 then
+		if breakdown then TyGearAddScorePart(breakdown, "weaponFloor", nil, nil, -ep) end
 		return 0
 	end
 	return ep
@@ -11605,6 +11618,7 @@ optionsTabs.menu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 			OverridePawnScale = false,
 			PawnScale = "",
 			DebugInfoInTooltips = false,
+			ScoreBreakdownInTooltips = false,
 			AllowedVerbosity = 1,
 			LockedGearSlots = TyGearGetDefaultLockedGearSlots()
 		}
@@ -12064,6 +12078,17 @@ optionsTabs.menu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["section"] = L["Locked gear slots"],
 				["label"] = L["Locked gear slots"],
 				["description"] = L["Checked slots are left alone: TyGear will not remove or equip items there. Scores are still evaluated for all slots."]
+			},
+			{
+				["option"] = "ScoreBreakdownInTooltips",
+				["tab"] = L["Tooltips"],
+				["cliCommands"] = { "breakdown", "scorebreakdown" },
+				["cliTrue"] = { "show", "enable", "on", "start" },
+				["cliFalse"] = { "hide", "disable", "off", "stop" },
+				["label"] = L["Show score breakdown"],
+				["description"] = L["Show where an item's score comes from: the active weight source and spec, and each stat's value, weight, and points."],
+				["toggleDescriptionTrue"] = L["Score breakdown is now enabled."],
+				["toggleDescriptionFalse"] = L["Score breakdown is now disabled."]
 			},
 			{
 				["option"] = "DebugInfoInTooltips",
@@ -18755,7 +18780,40 @@ function TyGearGetWeaponType(itemClassID, itemSubClassID)
 	end
 end
 
-function TyGearDetermineItemScore(info, gearSlot)
+-- Stats TyGear's own scorer sums as weight * item value.
+TyGearScoredStats = {
+	"Strength",
+	"Agility",
+	"Stamina",
+	"Intellect",
+	"Spirit",
+	"Armor",
+	"Dodge",
+	"Parry",
+	"Block",
+	"Defense",
+	"SpellPower",
+	"SpellPenetration",
+	"Haste",
+	"Mp5",
+	"AttackPower",
+	"ArmorPenetration",
+	"Crit",
+	"SpellCrit",
+	"Hit",
+	"SpellHit",
+	"Expertise",
+	"RedSockets",
+	"YellowSockets",
+	"BlueSockets",
+	"MetaSockets",
+	"Mastery",
+	"Multistrike",
+	"Versatility",
+}
+
+-- breakdown: optional list that receives each contribution. It skips the score cache.
+function TyGearDetermineItemScore(info, gearSlot, breakdown)
 	if info.empty then return 0 end
 	local UnitLevel = UnitLevel
 	local UnitClassBase = UnitClassBase
@@ -18768,7 +18826,9 @@ function TyGearDetermineItemScore(info, gearSlot)
 	if cacheKey and scoreSlot and info.classID == Enum.ItemClass.Weapon then
 		cacheKey = string.format("%s:%s", tostring(cacheKey), tostring(scoreSlot))
 	end
-	if cacheKey and TyGearScoreCache[cacheKey] ~= nil then
+	if breakdown then
+		cacheKey = nil
+	elseif cacheKey and TyGearScoreCache[cacheKey] ~= nil then
 		return TyGearScoreCache[cacheKey]
 	end
 	local score
@@ -18784,13 +18844,25 @@ function TyGearDetermineItemScore(info, gearSlot)
 		else
 			score = (info.numBagSlots or 0) * E -- specialized bags suck, so consider them only better than nothing
 		end
+		if breakdown then
+			local slots = info.numBagSlots or 0
+			TyGearAddScorePart(breakdown, "BagSlots", slots, slots > 0 and score / slots or 0, score)
+		end
 	elseif info.isAmmoBag and info.numBagSlots and (UnitClassBase("player") == "HUNTER") then
 		score = info.numBagSlots + (info.ammoBagRangedAttackSpeed and info.ammoBagRangedAttackSpeed or 0)
+		if breakdown then
+			TyGearAddScorePart(breakdown, "BagSlots", info.numBagSlots, 1)
+			TyGearAddScorePart(breakdown, "AmmoBagSpeed", info.ammoBagRangedAttackSpeed or 0, 1)
+		end
 	elseif TyGearUsingPawn() then
 		local pawnItemData = PawnGetItemData(info.link)
 		if pawnItemData then
 			score = PawnGetSingleValueFromItem(pawnItemData, TyGearGetPawnScaleName()) or 0
-			if score < 0 then score = 0 end
+			if breakdown then TyGearAddPawnScoreParts(breakdown, pawnItemData, score) end
+			if score < 0 then
+				if breakdown then TyGearAddScorePart(breakdown, "scoreFloor", nil, nil, -score) end
+				score = 0
+			end
 			if score == 0 then score = E end
 		end
 	end
@@ -18808,51 +18880,47 @@ function TyGearDetermineItemScore(info, gearSlot)
 		-- Green/white stats from GetItemStats + tooltip. Weapon swing EP is separate (base damage/speed).
 		local w = TyGearCurrentWeighting
 		if w.flb then
-			score = TyGearFLBScoreItem(w.flb, info, scoreSlot)
+			score = TyGearFLBScoreItem(w.flb, info, scoreSlot, breakdown)
 		else
-		score = (w.Strength or 0) * (info.Strength or 0) +
-			(w.Agility or 0) * (info.Agility or 0) +
-			(w.Stamina or 0) * (info.Stamina or 0) +
-			(w.Intellect or 0) * (info.Intellect or 0) +
-			(w.Spirit or 0) * (info.Spirit or 0) +
-			(w.Armor or 0) * (info.Armor or 0) +
-			(w.Dodge or 0) * (info.Dodge or 0) +
-			(w.Parry or 0) * (info.Parry or 0) +
-			(w.Block or 0) * (info.Block or 0) +
-			(w.Defense or 0) * (info.Defense or 0) +
-			(w.SpellPower or 0) * (info.SpellPower or 0) +
-			(w.SpellPenetration or 0) * (info.SpellPenetration or 0) +
-			(w.Haste or 0) * (info.Haste or 0) +
-			(w.Mp5 or 0) * (info.Mp5 or 0) +
-			(w.AttackPower or 0) * (info.AttackPower or 0) +
-			TyGearRangedAttackPowerWeight() * (info.RangedAttackPower or 0) +
-			(w.ArmorPenetration or 0) * (info.ArmorPenetration or 0) +
-			(w.Crit or 0) * (info.Crit or 0) +
-			(w.SpellCrit or 0) * (info.SpellCrit or 0) +
-			(w.Hit or 0) * (info.Hit or 0) +
-			(w.SpellHit or 0) * (info.SpellHit or 0) +
-			(w.Expertise or 0) * (info.Expertise or 0) +
-			(w.RedSockets or 0) * (info.RedSockets or 0) +
-			(w.YellowSockets or 0) * (info.YellowSockets or 0) +
-			(w.BlueSockets or 0) * (info.BlueSockets or 0) +
-			(w.MetaSockets or 0) * (info.MetaSockets or 0) +
-			(w.Mastery or 0) * (info.Mastery or 0) +
-			(w.Multistrike or 0) * (info.Multistrike or 0) +
-			(w.Versatility or 0) * (info.Versatility or 0) +
-			((UnitLevel("player") < maxPlayerLevel and not (IsXPUserDisabled and IsXPUserDisabled())) and
-			(w.ExperienceGained or 0) * (info.ExperienceGained or 0) or 0)
+		score = 0
+		local stats = TyGearScoredStats
+		for i = 1, #stats do
+			local key = stats[i]
+			local value = info[key]
+			if value then
+				local weight = w[key] or 0
+				score = score + weight * value
+				if breakdown then TyGearAddScorePart(breakdown, key, value, weight) end
+			end
+		end
+		local rangedWeight = TyGearRangedAttackPowerWeight()
+		score = score + rangedWeight * (info.RangedAttackPower or 0)
+		if breakdown and info.RangedAttackPower then
+			TyGearAddScorePart(breakdown, "RangedAttackPower", info.RangedAttackPower, rangedWeight)
+		end
+		if UnitLevel("player") < maxPlayerLevel and not (IsXPUserDisabled and IsXPUserDisabled()) then
+			score = score + (w.ExperienceGained or 0) * (info.ExperienceGained or 0)
+			if breakdown and info.ExperienceGained then
+				TyGearAddScorePart(breakdown, "ExperienceGained", info.ExperienceGained, w.ExperienceGained or 0)
+			end
+		end
 
 		if w.weapon then
-			score = score + TyGearGetWeaponSwingEP(info, scoreSlot)
+			score = score + TyGearGetWeaponSwingEP(info, scoreSlot, breakdown)
 		else
 			score = score
 				+ (w.DPS or 0) * (info.DPS or 0)
 				+ (w.Damage or 0) * (info.Damage or 0)
+			if breakdown then
+				if info.DPS then TyGearAddScorePart(breakdown, "DPS", info.DPS, w.DPS or 0) end
+				if info.Damage then TyGearAddScorePart(breakdown, "Damage", info.Damage, w.Damage or 0) end
+			end
 		end
 		end
 
 		-- Gear is never worth a negative score (speed penalties and negative weights included).
 		if score < 0 then
+			if breakdown then TyGearAddScorePart(breakdown, "scoreFloor", nil, nil, -score) end
 			score = 0
 		end
 		if score == 0 then
@@ -18864,6 +18932,110 @@ function TyGearDetermineItemScore(info, gearSlot)
 		TyGearScoreCache[cacheKey] = score or 0
 	end
 	return score or 0
+end
+
+-- Score breakdown for the optional tooltip debug lines. Only built when that option is on.
+TyGearScorePartLabels = {
+	str = "Strength", agi = "Agility", sta = "Stamina", int = "Intellect", spi = "Spirit",
+	atkpwr = "Attack Power", rgdatkpwr = "Ranged Attack Power", feratkpwr = "Feral Attack Power",
+	splpwr = "Spell Power", spldmg = "Spell Damage", splheal = "Healing",
+	arcsplpwr = "Arcane Damage", firsplpwr = "Fire Damage", frosplpwr = "Frost Damage",
+	holsplpwr = "Holy Damage", natsplpwr = "Nature Damage", shasplpwr = "Shadow Damage",
+	splpen = "Spell Penetration", defrtng = "Defense", block = "Block Value",
+	armor = "Armor", armorbonus = "Bonus Armor", manargn = "Mana per 5", healthrgn = "Health per 5",
+	critPct = "Crit %", physCritPct = "Weapon Crit %", spellCritPct = "Spell Crit %", rangedCritPct = "Ranged Crit %",
+	hitPct = "Hit %", rhitPct = "Ranged Hit %", expPct = "Expertise %", hastePct = "Haste %",
+	meleeSpeedPct = "Attack Speed %", dodgePct = "Dodge %", parryPct = "Parry %", blockPct = "Block %",
+	wpndmg = "Flat Weapon Damage", dps = "Weapon DPS", ohDps = "Off-hand DPS", rangedDps = "Ranged DPS",
+	speed = "Speed (0.1s vs ref)", ohSpeed = "Off-hand Speed (0.1s vs ref)", rangedSpeed = "Ranged Speed (0.1s vs ref)",
+	speedCurve = "Speed curve (s vs ref)", ohSpeedCurve = "Off-hand Speed curve (s vs ref)",
+	rangedSpeedCurve = "Ranged Speed curve (s vs ref)",
+	weaponType = "Weapon type", weaponFloor = "Weapon floor", scoreFloor = "Score floor",
+	WeaponDPS = "Weapon DPS", OffHandDPS = "Off-hand DPS", RangedDPS = "Ranged DPS", WandDPS = "Wand DPS",
+	WeaponSpeed = "Weapon Speed (s vs ref)", WeaponDamageBonus = "Weapon Damage Bonus",
+	WeaponDamageBonusOffHand = "Weapon Damage Bonus (off-hand)", RangedAttackPower = "Ranged Attack Power",
+	BagSlots = "Bag Slots", AmmoBagSpeed = "Ammo Bag Speed", PawnOther = "Other Pawn adjustments",
+}
+
+function TyGearAddScorePart(breakdown, key, value, weight, points)
+	if points == nil then points = (value or 0) * (weight or 0) end
+	if points == 0 and (value or 0) == 0 then return end
+	breakdown[#breakdown + 1] = { key = key, value = value, weight = weight, points = points }
+end
+
+function TyGearAddPawnScoreParts(breakdown, item, total)
+	local scaleName = TyGearGetPawnScaleName()
+	local scale = PawnCommon and PawnCommon.Scales and PawnCommon.Scales[scaleName]
+	local values = scale and scale.Values
+	local sum = 0
+	if type(values) == "table" and type(item.Stats) == "table" then
+		for stat, quantity in pairs(item.Stats) do
+			local weight = values[stat]
+			if type(quantity) == "number" and type(weight) == "number" and weight > (PawnIgnoreStatValue or -1000000)
+			and not string.find(stat, "Socket", 1, true) then
+				if values.SpeedBaseline and string.find(stat, "Speed$") then
+					quantity = quantity - values.SpeedBaseline
+				end
+				TyGearAddScorePart(breakdown, stat, quantity, weight)
+				sum = sum + quantity * weight
+			end
+		end
+	end
+	if math.abs(total - sum) > 0.0001 then
+		TyGearAddScorePart(breakdown, "PawnOther", nil, nil, total - sum)
+	end
+end
+
+function TyGearScorePartLabel(key)
+	local label = TyGearScorePartLabels[key]
+	if label then return label end
+	for _, field in ipairs(TyGearPersonalStatFields) do
+		if field.key == key then return TyGearPersonalStatLabel(field) end
+	end
+	return key
+end
+
+function TyGearFormatScorePartNumber(value)
+	local text = string.format("%.3f", value)
+	text = string.gsub(string.gsub(text, "0+$", ""), "%.$", "")
+	if text == "-0" then return "0" end
+	return text
+end
+
+function TyGearGetScoreBreakdown(info, gearSlot)
+	local parts = {}
+	local total = TyGearDetermineItemScore(info, gearSlot, parts)
+	table.sort(parts, function(a, b)
+		if a.points ~= b.points then return a.points > b.points end
+		return a.key < b.key
+	end)
+	local _, class, spec = TyGearGetClassAndSpec()
+	local source = TyGearGetWeightSourceLabel()
+	local w = TyGearCurrentWeighting
+	if w and w.flb and w.flb.spec then
+		spec = tostring(spec).." ("..w.flb.spec..")"
+	end
+	return { source = source, spec = spec or "None", class = class, total = total, parts = parts }
+end
+
+function TyGearAddScoreBreakdownTooltip(tooltip, info, gearSlot)
+	local breakdown = TyGearGetScoreBreakdown(info, gearSlot)
+	local fmt = TyGearFormatScorePartNumber
+	tooltip:AddDoubleLine("TyGear breakdown:", breakdown.source.." / "..breakdown.spec, 1, 0.82, 0, 1, 1, 1)
+	for i = 1, #breakdown.parts do
+		local part = breakdown.parts[i]
+		local text
+		if part.value ~= nil and part.weight ~= nil then
+			text = fmt(part.value).." x "..fmt(part.weight).." = "..fmt(part.points)
+		elseif part.value ~= nil then
+			text = fmt(part.value).." = "..fmt(part.points)
+		else
+			text = fmt(part.points)
+		end
+		local shade = part.points == 0 and 0.5 or 0.85
+		tooltip:AddDoubleLine("  "..TyGearScorePartLabel(part.key), text, shade, shade, shade, shade, shade, shade)
+	end
+	tooltip:AddDoubleLine("  Total", fmt(breakdown.total), 1, 0.82, 0, 1, 1, 1)
 end
 
 function TyGearInventoryItemIs(itemID, slot)
@@ -20357,6 +20529,9 @@ function TyGearTooltipHook(tooltip, tooltipData)
 					end
 				end
 			end
+		end
+		if TyGearDB.ScoreBreakdownInTooltips then
+			TyGearAddScoreBreakdownTooltip(tooltip, info, scoreGearSlot)
 		end
 	end
 	if (TyGearDB.DebugInfoInTooltips == true) then
