@@ -18035,7 +18035,7 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 				info.sawEquipEffect = 1
 			end
 			if info.flbRead and i > 1 and not isInItemSetSection then
-				TyGearFLBReadTooltipLine(info, text, textRightText)
+				TyGearFLBReadTooltipLine(info, text, textRightText, tooltipData and tooltipData.lines and tooltipData.lines[i].type)
 			end
 			if (not info.isFishingEquipment) and TyGearLineGrantsFishing(text) then
 				info.isFishingEquipment = 1

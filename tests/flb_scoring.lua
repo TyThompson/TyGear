@@ -237,6 +237,21 @@ near(score(localized, 16), 102, "localized weapon speed")
 use({ dps = 10, dagger = -5 }, "ROGUE", "Combat")
 near(score(weapon(10, 1.8, 13, 15), 16), 95, "dagger adjustment")
 
+-- Permanent enchants add to the item's own stats.
+use({ sta = 1, armorbonus = 0.1, str = 1, agi = 1, int = 1, spi = 1, splpwr = 2, splheal = 1, critPct = 10, manargn = 1, dps = 10 }, "WARRIOR", "Protection")
+near(score(item({ ITEM_MOD_STAMINA_SHORT = 5 }, { "+5 Stamina", "Enchanted: Stamina +3" })), 8, "enchant adds to the same stat")
+near(score(item(nil, { "Enchanted: Stamina +3 and Armor +24" })), 5.4, "two-stat enchant")
+near(score(item(nil, { "Enchanted: +4 Intellect and +2 Spirit" })), 6, "number-first enchant")
+near(score(item(nil, { "Enchanted: All Stats +1" })), 5, "all stats enchant")
+near(score(item(nil, { "Enchanted: Healing Spells +16, Damage Spells +6" })), 22, "healing and damage enchant")
+near(score(item(nil, { "Enchanted: Healing Spells +24" })), 32, "healing enchant")
+near(score(item(nil, { "Enchanted: +1% Critical Strike Chance" })), 10, "percent enchant")
+near(score(item(nil, { "Enchanted: Mana Regen 4 per 5 sec." })), 4, "mana regen enchant")
+near(score(item({ ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 10 }, { "Enchanted: Weapon Damage +4" },
+	{ classID = 2, subclassID = 8, invType = 17, WeaponSpeed = 2.0 }), 16), 120, "weapon damage enchant")
+near(score(item(nil, { "Enchanted: Crusader" })), env.E, "named enchant adds no stats")
+near(score(item(nil, { "Sharpened +3 (30 min)" })), env.E, "temporary enchant skipped")
+
 -- School-only gear counts as measurable.
 eq(env.TyGearItemHasMeasurableStats(item({ ITEM_MOD_HOLY_DAMAGE_DONE_SHORT = 5 })), true, "school damage is measurable")
 

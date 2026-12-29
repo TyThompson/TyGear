@@ -194,9 +194,124 @@ local function Add(stats, key, value)
 	stats[key] = (stats[key] or 0) + value
 end
 
+-- Permanent enchants ("Enchanted: Stamina +3 and Armor +24"). GetItemStats leaves them out.
+local ENCHANT_NAMES = {
+	["strength"] = "str", ["agility"] = "agi", ["stamina"] = "sta", ["intellect"] = "int", ["spirit"] = "spi",
+	["all stats"] = "allStats", ["stats"] = "allStats",
+	["armor"] = "armorbonus", ["defense"] = "defrtng", ["defense skill"] = "defrtng",
+	["attack power"] = "atkpwr", ["ranged attack power"] = "rgdatkpwr", ["feral attack power"] = "feratkpwr",
+	["spell power"] = "splpwr", ["healing and spell damage"] = "splpwr", ["spell damage and healing"] = "splpwr",
+	["spell damage"] = "spldmg", ["damage spells"] = "spldmg",
+	["healing"] = "splheal", ["healing spells"] = "splheal", ["healing power"] = "splheal",
+	["spell penetration"] = "splpen",
+	["block value"] = "block", ["block"] = "block", ["blocking"] = "blockPct",
+	["hit"] = "hitPct", ["spell hit"] = "hitPct", ["ranged hit"] = "rhitPct",
+	["crit"] = "critPct", ["critical strike"] = "critPct", ["critical strike chance"] = "critPct",
+	["spell critical strike"] = "spellCritPct", ["spell crit"] = "spellCritPct",
+	["haste"] = "hastePct", ["attack speed"] = "meleeSpeedPct",
+	["expertise"] = "expPct", ["dodge"] = "dodgePct", ["parry"] = "parryPct",
+	["weapon damage"] = "enchantDmg", ["damage"] = "enchantDmg",
+	["mana per 5 sec"] = "manargn", ["mana every 5 sec"] = "manargn", ["mana regen"] = "manargn",
+	["health per 5 sec"] = "healthrgn", ["health every 5 sec"] = "healthrgn", ["health regen"] = "healthrgn",
+}
+for i = 1, #SCHOOLS do
+	local s = SCHOOLS[i]
+	local school = lower(s[2])
+	ENCHANT_NAMES[school.." damage"] = s[3]
+	ENCHANT_NAMES[school.." spell damage"] = s[3]
+end
+
+local enchantPattern
+
+local function BuildEnchantNames()
+	for apiKey, key in pairs(API_STATS) do
+		local label = _G[apiKey]
+		if type(label) == "string" and label ~= "" and key ~= "wpndmg" and key ~= "feratkpwr" then
+			label = Normalize(label)
+			if not ENCHANT_NAMES[label] then ENCHANT_NAMES[label] = key end
+		end
+	end
+	for apiKey, key in pairs(API_RATINGS) do
+		local label = _G[apiKey]
+		if type(label) == "string" and label ~= "" then
+			label = Normalize(label)
+			if not ENCHANT_NAMES[label] then ENCHANT_NAMES[label] = key end
+		end
+	end
+	if type(ARMOR) == "string" and ARMOR ~= "" then ENCHANT_NAMES[Normalize(ARMOR)] = "armorbonus" end
+	local template = Normalize(ClientString("ENCHANTED_TOOLTIP_LINE", "Enchanted: %s"))
+	template = gsub(template, "%%%d*%$?s", "\1")
+	template = gsub(template, "[%^%$%(%)%.%[%]%*%+%-%?%%]", "%%%0")
+	enchantPattern = "^"..gsub(template, "\1", "(.+)").."$"
+end
+
+local function Trim(text)
+	return (gsub(gsub(text, "^%s+", ""), "[%s%.]+$", ""))
+end
+
+local function AddEnchant(enchant, name, number, percent)
+	local key = ENCHANT_NAMES[Trim(name)]
+	local value = tonumber(number)
+	if not key or not value then return false end
+	if key == "block" and percent ~= "" then key = "blockPct" end
+	local perPct = RATING_PER_PCT[key]
+	if perPct and percent == "" then value = value / perPct end
+	if key == "allStats" then
+		for i = 1, #PRIMARIES do Add(enchant, PRIMARIES[i][2], value) end
+	else
+		Add(enchant, key, value)
+	end
+	return true
+end
+
+-- Read "name +N" and "+N name" pieces. Commas are already gone, so pieces may run together.
+local function ReadEnchant(body)
+	local enchant = {}
+	local regen = match(body, "^mana regen (%d+) per 5 sec")
+	if regen then
+		enchant.manargn = tonumber(regen)
+		return enchant
+	end
+	body = gsub(body, "counterweight%s*", "")
+	local inner = match(body, "^[^%+%(]*%((.-)%)$")
+	if inner then body = inner end
+	body = gsub(body, "/", " ")
+	body = gsub(body, "%s+", " ")
+	body = Trim(body)
+	if sub(body, 1, 1) == "+" then
+		for number, percent, name in string.gmatch(body, "%+([%d%.]+)(%%?)%s*([^%+]+)") do
+			AddEnchant(enchant, (gsub(Trim(name), "%s+and$", "")), number, percent)
+		end
+	else
+		for name, number, percent in string.gmatch(body, "([^%+]+)%+([%d%.]+)(%%?)") do
+			AddEnchant(enchant, (gsub(Trim(name), "^and%s+", "")), number, percent)
+		end
+	end
+	if not next(enchant) then return nil end
+	-- Healing enchants also raise spell damage, by a third when the line names no damage.
+	if enchant.splheal then
+		local damage = enchant.spldmg or math.ceil(enchant.splheal / 3)
+		Add(enchant, "splpwr", damage)
+		enchant.splheal = enchant.splheal - damage
+		if enchant.splheal <= 0 then enchant.splheal = nil end
+		enchant.spldmg = nil
+	end
+	return enchant
+end
+
 -- Record one lowered, comma-free tooltip line for FLB scoring.
-function TyGearFLBReadTooltipLine(info, text, rightText)
+function TyGearFLBReadTooltipLine(info, text, rightText, lineType)
 	if not find(text, "%d") then return end
+	if not enchantPattern then BuildEnchantNames() end
+	local lineTypes = Enum.TooltipDataLineType
+	local permanent = lineTypes and type(lineType) == "number" and not (issecretvalue and issecretvalue(lineType))
+		and lineType == lineTypes.ItemEnchantmentPermanent
+	local enchantBody = match(text, enchantPattern)
+	if not enchantBody and permanent then enchantBody = text end
+	if enchantBody then
+		if not info.flbEnchant then info.flbEnchant = ReadEnchant(Trim(enchantBody)) end
+		return
+	end
 	-- Weapon speed in any locale ("Tempo 1,60" right of the damage line).
 	if rightText and info.classID == Enum.ItemClass.Weapon and not info.flbSpeed and type(rightText) == "string" then
 		local whole, frac = match(rightText, "(%d+)[%.,](%d+)%s*$")
@@ -319,6 +434,21 @@ function TyGearFLBBuildItemStats(info, raw)
 	end
 	info.flbSpeed = info.WeaponSpeed or info.flbSpeed
 	info.flbDps = apiDps
+
+	local enchant = info.flbEnchant
+	if enchant then
+		info.flbEnchant = nil
+		local ranged = info.isRangedWeapon
+		for key, value in pairs(enchant) do
+			if key == "enchantDmg" then
+				if info.classID == Enum.ItemClass.Weapon then info.flbEnchantDmg = value end
+			elseif key == "critPct" and ranged then
+				Add(stats, "rangedCritPct", value)
+			else
+				Add(stats, key, value)
+			end
+		end
+	end
 	info.flbStats = stats
 	return stats
 end
@@ -433,6 +563,14 @@ function TyGearFLBCreateScoring(weights, class, flbSpec)
 		statWeights.physCritPct = spellShare < 1 and crit * (1 - spellShare) or nil
 	end
 
+	local haste = w.hastePct or 0
+	if haste ~= 0 and class ~= "PRIEST" and class ~= "MAGE" and class ~= "WARLOCK" then
+		local ap, rap = w.atkpwr or 0, w.rgdatkpwr or 0
+		local share = (class == "HUNTER" and ap > 0) and max(0, ap - rap) / ap or 1
+		if share > 0 then statWeights.meleeSpeedPct = haste * share end
+	end
+	if crit ~= 0 and class == "HUNTER" and rangedDps > dps then statWeights.rangedCritPct = crit end
+
 	-- Keep TyGear's small floors so otherwise-unscored gear still compares.
 	if not statWeights.armor then statWeights.armor = 0.001 end
 	if not statWeights.armorbonus then statWeights.armorbonus = 0.001 end
@@ -449,6 +587,7 @@ function TyGearFLBCreateScoring(weights, class, flbSpec)
 		speed = SpeedRule(w, "speed"),
 		ohSpeed = SpeedRule(w, "ohSpeed"),
 		rangedSpeed = SpeedRule(w, "rangedSpeed"),
+		form = formSpeed ~= nil,
 		types = {
 			dagger = w.dagger, daggerRef = w.daggerRef, ohDagger = w.ohDagger,
 			ohAxeSword = w.ohAxeSword, thSword = w.thSword, thAxe = w.thAxe,
@@ -485,6 +624,10 @@ function TyGearFLBWeaponScore(flb, info, gearSlot)
 	local speed = info.flbSpeed or info.WeaponSpeed
 	local inv = Enum.InventoryType
 	local invType = info.invType
+	local enchantDmg = not flb.form and info.flbEnchantDmg or 0
+	if enchantDmg ~= 0 then
+		dps = dps + enchantDmg / ((speed and speed > 0) and speed or SPEED_REF_OTHER)
+	end
 	local score
 	if info.isRangedWeapon or invType == inv.IndexRangedType or invType == inv.IndexThrownType
 	or invType == inv.IndexRangedrightType then
