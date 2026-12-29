@@ -319,6 +319,12 @@ if GetLocale() == "deDE" then
 	T.Localization["ignored"] = "ignoriert"
 	T.Localization["every slot this item can use is ignored"] = "jeder Platz, den dieser Gegenstand nutzen kann, ist ignoriert"
 
+	-- option: ScoreBreakdownInTooltips
+	T.Localization["Show score breakdown"] = "Wertungsaufschlüsselung anzeigen"
+	T.Localization["Show where an item's score comes from: the active weight source and spec, and each stat's value, weight, and points."] = "Anzeigen, woher die Wertung eines Gegenstands kommt: die aktive Gewichtungsquelle und Spezialisierung sowie Wert, Gewichtung und Punkte jedes Attributs."
+	T.Localization["Score breakdown is now enabled."] = "Wertungsaufschlüsselung ist jetzt aktiviert."
+	T.Localization["Score breakdown is now disabled."] = "Wertungsaufschlüsselung ist jetzt deaktiviert."
+
 	-- option: DebugInfoInTooltips
 	T.Localization["Show debug info (%swarning%s: laggy!)"] = "Debug-Infos anzeigen (%sWarnung%s: verursacht Ruckler!)"
 	T.Localization["This is a test mode to show debug info, such as the real roll outcome if the item viewed dropped as a loot roll.  This is to help the developers find and fix bugs in TyGear.  You can use it to help too and report issues.\n\n%sWarning%s: laggy!"] = "Ein Testmodus, der Debug-Infos in Tooltips anzeigt, etwa wie TyGear würfeln würde, wenn der betrachtete Gegenstand als Beutewurf fiele.  Er hilft den Entwicklern, Fehler in TyGear zu finden und zu beheben.  Du kannst damit ebenfalls helfen und Probleme melden.\n\n%sWarnung%s: verursacht Ruckler!"

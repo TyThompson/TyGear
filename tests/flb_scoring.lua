@@ -59,6 +59,7 @@ load(assert(loadstring(table.concat({
 	tbl("TyGearFLBStatKeyMap"),
 	tbl("TyGearFLBSpecKeyByClass"),
 	tbl("TyGearFLBWeaponsBySetup"),
+	tbl("TyGearScoredStats"),
 	fn("TyGearIsForeverLevelingBISReady"),
 	fn("TyGearGetStatWeightSystem"),
 	fn("TyGearMapSpecToForeverLevelingBIS"),
