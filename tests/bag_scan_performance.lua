@@ -33,6 +33,9 @@ local chunk = assert(loadstring(table.concat({
 	fn("TyGearIsHoldableOffHand"),
 	fn("TyGearItemIdentity"),
 	fn("TyGearWalkBagGear"),
+	assert(source:match("(TyGearSchoolDamageLines = %b{})"), "TyGearSchoolDamageLines missing"),
+	fn("TyGearSchoolDamageFoldsIntoSpellPower"),
+	fn("TyGearReadSchoolDamageLine"),
 	fn("TyGearReadItemInfo"),
 }, "\n")))
 setfenv(chunk, env)

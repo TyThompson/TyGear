@@ -286,8 +286,12 @@ end
 if not source:find('spec=="Fire" or class=="MAGE" and spec=="None"', 1, true) then
 	error("fire damage parse gate changed")
 end
-if source:find("ITEM_MOD_FIRE_DAMAGE_DONE", 1, true) then
+if source:find('ITEM_MOD_FIRE_DAMAGE_DONE = "SpellPower"', 1, true)
+or source:find('ITEM_MOD_FIRE_DAMAGE_DONE_SHORT = "SpellPower"', 1, true) then
 	error("fire damage must not be mapped onto SpellPower")
+end
+if not source:find('ITEM_MOD_FIRE_DAMAGE_DONE_SHORT = "FireDamage"', 1, true) then
+	error("fire damage should map onto the FireDamage school field")
 end
 
 print("offspec_equipped_compare: ok")
