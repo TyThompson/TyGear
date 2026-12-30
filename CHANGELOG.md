@@ -16,6 +16,10 @@ list stays within Addon Gazette API limits.
 
 - Add Personal Stat Weight boxes for Arcane, Fire, Frost, Holy, Nature, and Shadow damage. Each school scores with its own weight. A school weight of 0 ignores that school and does not fall back to Spell Power. Existing saved Personal weights start each new school at that spec's Spell Power.
 
+### Fixed
+
+- Leave mounts, crafting recipes, trinkets, and junk for a manual loot roll. Gear rolls stay the same, including off-spec gear, weapons, and wands.
+
 ## [3-0-20-release] - 2026-12-29
 
 headline: BiS scoring fixes and score breakdown

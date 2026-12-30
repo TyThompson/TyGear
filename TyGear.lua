@@ -9010,7 +9010,7 @@ end
 
 --Forever Need List tab: add box near the top, then items TyGear should always NEED on
 local function buildNeedListPage(listMenu)
-	local needHelp = L["Items listed here are always rolled NEED when they appear as group loot, even if they are not gear upgrades. Useful for crafting uncommons you keep needing in a dungeon. Mounts, crafting patterns, and ignored items are still skipped."]
+	local needHelp = L["Items listed here are always rolled NEED when they appear as group loot, even if they are not gear upgrades. Useful for crafting uncommons you keep needing in a dungeon. Mounts, crafting patterns, trinkets, junk, and ignored items are still skipped."]
 	local addItemsHelp = L["Item names or IDs separated by commas. Shift-click an item while this box has focus to add it, or assign \"Toggle hovered item on need list\" in Key Bindings and press it while hovering an item. New items are added near the top of the list."]
 
 	local titleRow = CreateFrame("Frame", nil, listMenu)
@@ -9250,7 +9250,7 @@ end
 
 --Forever Greed List tab: add box near the top, then items TyGear should always GREED on
 local function buildGreedListPage(listMenu)
-	local greedHelp = L["Items listed here are always rolled GREED when they appear as group loot, even if TyGear would otherwise NEED them as upgrades. Useful when you want a drop for the auction house or an alt instead of needing it. Mounts, crafting patterns, and ignored items are still skipped. The Need List wins if an item is on both lists."]
+	local greedHelp = L["Items listed here are always rolled GREED when they appear as group loot, even if TyGear would otherwise NEED them as upgrades. Useful when you want a drop for the auction house or an alt instead of needing it. Mounts, crafting patterns, trinkets, junk, and ignored items are still skipped. The Need List wins if an item is on both lists."]
 	local addItemsHelp = L["Item names or IDs separated by commas. Shift-click an item while this box has focus to add it, or assign \"Toggle hovered item on greed list\" in Key Bindings and press it while hovering an item. New items are added near the top of the list."]
 
 	local titleRow = CreateFrame("Frame", nil, listMenu)
@@ -9847,7 +9847,7 @@ local function TyGearAddonVersionLabel()
 		version = getMetadata("TyGear", "Version")
 		updated = getMetadata("TyGear", "X-TyGear-Updated")
 	end
-	return TyGearVersionHeader(version, updated, date, "2026-12-29") -- tygear-source-updated
+	return TyGearVersionHeader(version, updated, date, "2026-12-30") -- tygear-source-updated
 end
 
 local function optionsSetup(optionsMenu)
@@ -11780,8 +11780,8 @@ optionsTabs.menu:SetScript("OnEvent", function (self, event, arg1, arg2, ...)
 				["cliTrue"] = { "enable", "on", "start" },
 				["cliFalse"] = { "disable", "off", "stop" },
 				["label"] = L["Roll greed on non-gear loot"],
-				["description"] = L["Roll GREED on group loot that is not gear.  Mounts and crafting patterns are never rolled on automatically."],
-				["toggleDescriptionTrue"] = L["Rolling greed on non-gear loot is now enabled.  TyGear will roll GREED on non-gear loot.  Mounts and crafting patterns are never rolled on automatically."],
+				["description"] = L["Roll GREED on group loot that is not gear.  Mounts, crafting patterns, trinkets, and junk are never rolled on automatically."],
+				["toggleDescriptionTrue"] = L["Rolling greed on non-gear loot is now enabled.  TyGear will roll GREED on non-gear loot.  Mounts, crafting patterns, trinkets, and junk are never rolled on automatically."],
 				["toggleDescriptionFalse"] = L["Rolling greed on non-gear loot is now disabled."]
 			},
 			{
@@ -12948,6 +12948,10 @@ end
 function TyGearAutoRollEnabledForItem(rollItemInfo, db)
 	db = db or TyGearDB
 	if not rollItemInfo or type(db) ~= "table" then return false end
+	-- Mounts, recipes, trinkets, and junk stay a manual roll even when rarity rolling is on.
+	if rollItemInfo.isMount or rollItemInfo.isPattern or rollItemInfo.isTrinket or rollItemInfo.isJunk then
+		return false
+	end
 	local rarity = rollItemInfo.rarity
 	if rarity == nil then return false end
 	if rarity == 2 then
@@ -13165,6 +13169,12 @@ function TyGearExplainRollDecision(facts)
 	if info.isPattern then
 		return TyGearRollSanityResult(nil, "pattern", facts)
 	end
+	if info.isTrinket then
+		return TyGearRollSanityResult(nil, "trinket", facts)
+	end
+	if info.isJunk then
+		return TyGearRollSanityResult(nil, "junk", facts)
+	end
 	if info.classCannotUseWeapon and info.unusable and (not facts.onNeedList) then
 		local boeBlueOrEpic = info.boe and (info.rarity == 3 or info.rarity == 4)
 		if boeBlueOrEpic then
@@ -13240,6 +13250,8 @@ function TyGearRollSanityReasonText(result)
 		ignored = L["Ignored List"],
 		mount = L["Mounts are never rolled on automatically."],
 		pattern = L["Crafting patterns are never rolled on automatically."],
+		trinket = L["Trinkets are never rolled on automatically."],
+		junk = L["Junk is never rolled on automatically."],
 		class_cannot_use = L["This class cannot use this weapon."],
 		profession = L["Profession skill bonus"],
 		protected_slots = L["Only fits ignored slots"],
@@ -13308,7 +13320,7 @@ function TyGearPreviewRollDecision(info, extras)
 	if ignored == nil then
 		ignored = TyGearIsItemIgnored(info) and true or false
 	end
-	local skipUpgrade = ignored or info.isMount or info.isPattern
+	local skipUpgrade = ignored or info.isMount or info.isPattern or info.isTrinket or info.isJunk
 		or (info.classCannotUseWeapon and info.unusable and (not onNeedList))
 		or (info.professionSkillBonus and (not onNeedList) and (not onGreedList))
 	if wouldNeed == nil and (not skipUpgrade) and TyGearConsiderAllItems then
@@ -13399,6 +13411,10 @@ function TyGearPrintRollSanityDecision(link, result, info)
 		TyGearPrint("TyGear: "..display.." is a mount, so not rolling.", 1)
 	elseif code == "pattern" then
 		TyGearPrint("TyGear: "..display.." is a crafting pattern, so not rolling.", 1)
+	elseif code == "trinket" then
+		TyGearPrint("TyGear: "..display.." is a trinket, so not rolling.", 1)
+	elseif code == "junk" then
+		TyGearPrint("TyGear: "..display.." is junk, so not rolling.", 1)
 	elseif code == "class_cannot_use" then
 		if result.rollType == TyGearRollTypeGreed then
 			TyGearPrint("TyGear: "..display.." "..(reason or "can't be used by this class")..", so rolling "..RED_FONT_COLOR_CODE.."GREED"..FONT_COLOR_CODE_CLOSE..".", 1)
@@ -17806,6 +17822,72 @@ end
 
 -- reuseScratch: fill TyGearScratchItemInfo instead of allocating. Callers that keep the
 -- result (BestItems, equipped cache, actions) must clone before the next scratch read.
+-- tygear-manual-roll-item:begin
+-- Mounts, crafting recipes, equipment trinkets, and junk stay a manual loot roll.
+-- Class ids fall back to Forever's Enum.ItemClass / Enum.ItemMiscellaneousSubclass values.
+function TyGearFillItemLink(info)
+	if not info or info.link then return end
+	local item = info.item
+	if not item or type(item.GetItemLink) ~= "function" then return end
+	local ok, link = pcall(item.GetItemLink, item)
+	if ok and type(link) == "string" and link ~= "" then
+		info.link = link
+	end
+end
+
+function TyGearItemTeachesMount(itemID)
+	itemID = tonumber(itemID)
+	if not itemID or not C_MountJournal or type(C_MountJournal.GetMountFromItem) ~= "function" then
+		return false
+	end
+	local ok, mountID = pcall(C_MountJournal.GetMountFromItem, itemID)
+	if not ok then return false end
+	return mountID ~= nil and mountID ~= false and mountID ~= 0
+end
+
+function TyGearApplyManualRollFlags(info)
+	if not info or info.empty then return false end
+	local classID, subclassID = info.classID, info.subclassID
+	local recipeClass = (Enum and Enum.ItemClass and Enum.ItemClass.Recipe) or 9
+	if classID == recipeClass then
+		info.isPattern = 1
+		info.isMount = nil
+		info.isTrinket = nil
+		info.isJunk = nil
+		info.isGear = nil
+		return true
+	end
+	local miscClass = (Enum and Enum.ItemClass and Enum.ItemClass.Miscellaneous) or 15
+	local mountSubclass = (Enum and Enum.ItemMiscellaneousSubclass and Enum.ItemMiscellaneousSubclass.Mount) or 5
+	local junkSubclass = (Enum and Enum.ItemMiscellaneousSubclass and Enum.ItemMiscellaneousSubclass.Junk) or 0
+	local isMount = (classID == miscClass and subclassID == mountSubclass)
+	-- Some Forever mounts are classed as Junk. Ask the mount journal only for miscellaneous items.
+	if (not isMount) and (classID == miscClass or classID == nil) then
+		isMount = TyGearItemTeachesMount(info.id)
+	end
+	if isMount then
+		info.isMount = 1
+		info.isPattern = nil
+		info.isTrinket = nil
+		info.isJunk = nil
+		info.isGear = nil
+		return true
+	end
+	local trinketType = (Enum and Enum.InventoryType and Enum.InventoryType.IndexTrinketType) or 12
+	if info.invType == trinketType or info.equipLoc == "INVTYPE_TRINKET" then
+		info.isTrinket = 1
+		info.isJunk = nil
+		-- Trinkets stay gear for scoring and tooltips. Only the loot roll stays manual.
+		return false
+	end
+	if classID == miscClass and subclassID == junkSubclass and not info.isGear then
+		info.isJunk = 1
+		return true
+	end
+	return false
+end
+-- tygear-manual-roll-item:end
+
 function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tooltipData, reuseScratch, bagItemID)
 	local strfind = string.find
 	local strlower = string.lower
@@ -17916,6 +17998,10 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 			end
 			if liveLoc then TyGearRefreshOwnedBindFromLocation(info) end
 			TyGearAssignReagentBagSlots(info)
+			if TyGearApplyManualRollFlags(info) then
+				TyGearFillItemLink(info)
+				return info
+			end
 			return TyGearApplyIgnoreAndProtectedFlags(info)
 		end
 	end
@@ -17938,9 +18024,24 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 			info.name = fromItem
 		end
 	end
-	info.rarity = info.item:GetItemQuality()
-	info.rarityColor = info.item:GetItemQualityColor()
-	info.invType = C_Item.GetItemInventoryTypeByID(info.id) or 0
+	if info.item and info.item.GetItemQuality then
+		local qualityOk, quality = pcall(info.item.GetItemQuality, info.item)
+		if qualityOk then info.rarity = quality end
+	end
+	if info.item and info.item.GetItemQualityColor then
+		local colorOk, color = pcall(info.item.GetItemQualityColor, info.item)
+		if colorOk then info.rarityColor = color end
+	end
+	if C_Item and C_Item.GetItemInventoryTypeByID then
+		local invOk, invType = pcall(C_Item.GetItemInventoryTypeByID, info.id)
+		if invOk and type(invType) == "number" then
+			info.invType = invType
+		else
+			info.invType = 0
+		end
+	else
+		info.invType = 0
+	end
 	-- Held In Off-hand frills (orbs/tomes): prefer IndexHoldableType when the client
 	-- reports a weapon-offhand inventory type for Armor/Miscellaneous items.
 	if TyGearIsHoldableOffHand(info)
@@ -17987,24 +18088,13 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 		end
 	end
 
-	if (info.classID == Enum.ItemClass.Miscellaneous) and
-	(info.subclassID == Enum.ItemMiscellaneousSubclass.Mount) then
-		info.isMount = 1
-		if not info.link then
-			info.link = info.item:GetItemLink()
-		end
-		return info -- mounts are never auto-rolled; leave them for the player
-	elseif info.classID == ((Enum.ItemClass and Enum.ItemClass.Recipe) or 9) then
-		info.isPattern = 1
-		if not info.link then
-			info.link = info.item:GetItemLink()
-		end
-		return info -- crafting patterns are never auto-rolled; leave them for the player
-	elseif not info.isGear then
+	if TyGearApplyManualRollFlags(info) then
+		TyGearFillItemLink(info)
+		return info -- mounts, recipes, and junk stay a manual roll
+	end
+	if not info.isGear then
 		-- Skip tooltip work for non-gear; bag scans hit this path often
-		if not info.link then
-			info.link = info.item:GetItemLink()
-		end
+		TyGearFillItemLink(info)
 		return info
 	end
 
