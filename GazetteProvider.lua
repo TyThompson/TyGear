@@ -17,6 +17,26 @@ local releases = {
     {
         ["changes"] = {
             {
+                ["text"] = "Add an optional score breakdown to item tooltips.",
+                ["type"] = "added",
+            },
+            {
+                ["text"] = "Apply each Forever Leveling BiS weight to its matching stat.",
+                ["type"] = "fixed",
+            },
+            {
+                ["text"] = "Count permanent enchant stats in Forever Leveling BiS scoring.",
+                ["type"] = "fixed",
+            },
+        },
+        ["date"] = "2026-12-29",
+        ["headline"] = "BiS scoring fixes and score breakdown",
+        ["id"] = 56,
+        ["version"] = "3-0-20-release",
+    },
+    {
+        ["changes"] = {
+            {
                 ["text"] = "Keep permanently enchanted gear out of automatic vendor selling and junk marks.",
                 ["type"] = "fixed",
             },
@@ -93,18 +113,6 @@ local releases = {
         ["headline"] = "Loot, tooltip, and soulbind fixes",
         ["id"] = 52,
         ["version"] = "3-0-16-release",
-    },
-    {
-        ["changes"] = {
-            {
-                ["text"] = "Now wired for patch notes via Addon Gazette (optional; TyGear still loads without it).",
-                ["type"] = "added",
-            },
-        },
-        ["date"] = "2026-12-16",
-        ["headline"] = "Wired for Addon Gazette patch notes",
-        ["id"] = 51,
-        ["version"] = "3-0-14-release",
     },
 }
 
