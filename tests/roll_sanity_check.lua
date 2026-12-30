@@ -65,6 +65,10 @@ eq(explain({ info = {}, noWeights = true }).reason, "no_weights", "missing weigh
 eq(explain({ info = { isGear = true }, ignored = true }).reason, "ignored", "ignored list")
 eq(explain({ info = { isMount = true } }).reason, "mount", "mounts stay manual")
 eq(explain({ info = { isPattern = true } }).reason, "pattern", "patterns stay manual")
+eq(explain({ info = { isTrinket = true, isGear = true }, wouldNeed = true, canNeed = true, autoRollEnabled = true }).reason, "trinket", "trinkets stay manual")
+eq(explain({ info = { isTrinket = true, isGear = true }, wouldNeed = true, canNeed = true, autoRollEnabled = true }).willRoll, false, "trinkets do not auto-roll")
+eq(explain({ info = { isJunk = true }, rollOnNonGearLoot = true, autoRollEnabled = true }).reason, "junk", "junk stays manual")
+eq(explain({ info = { isJunk = true }, onNeedList = true, autoRollEnabled = true }).willRoll, false, "junk stays manual even on the Need List")
 
 local classGreed = explain({
 	info = { classCannotUseWeapon = true, unusable = true, rarity = 2 },
