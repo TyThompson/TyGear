@@ -12,14 +12,18 @@ list stays within Addon Gazette API limits.
 
 ## [Unreleased]
 
+## [3-0-20-release] - 2026-12-29
+
+headline: BiS scoring fixes and score breakdown
+
 ### Added
 
-- Add an optional score breakdown on item tooltips that shows the active weight source and spec, and each stat's value, weight, and points. Turn it on under Tooltips or with `/tg breakdown on`.
+- Add an optional score breakdown on item tooltips that shows the active weight source and spec, and each stat's value, weight, and points. Turn it on under Tooltips or with `/tg breakdown on`. (#225)
 
 ### Fixed
 
-- Score gear in Forever Leveling BiS mode with each of its weights applied to the matching stat. School damage, wand DPS, expertise, haste, crit, hit, dodge, parry, armor, block, attack power, and weapon DPS and speed now follow Forever Leveling BiS's units and rules. TyGear falls back to MythicSim when those weights are unavailable.
-- Count permanent enchant stats, such as "Enchanted: Stamina +3", in Forever Leveling BiS mode.
+- Score gear in Forever Leveling BiS mode with each of its weights applied to the matching stat. School damage, wand DPS, expertise, haste, crit, hit, dodge, parry, armor, block, attack power, and weapon DPS and speed now follow Forever Leveling BiS's units and rules. TyGear falls back to MythicSim when those weights are unavailable. (#223)
+- Count permanent enchant stats, such as "Enchanted: Stamina +3", in Forever Leveling BiS mode. (#224)
 
 ## [3-0-19-release] - 2026-12-28
 
