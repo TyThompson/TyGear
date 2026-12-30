@@ -2625,6 +2625,19 @@ function TyGearItemHasMeasurableStats(info)
 			return true
 		end
 	end
+	-- School damage is scored on its own only under Personal weights. MythicSim still
+	-- treats an ungated school-only item the way it did before those fields existed.
+	if TyGearGetStatWeightSystem and TyGearGetStatWeightSystem() == TyGearStatWeightSystemPersonal then
+		local schools = TyGearPersonalSchoolStatKeys
+		if schools then
+			for i = 1, #schools do
+				local value = info[schools[i]]
+				if type(value) == "number" and value > 0 then
+					return true
+				end
+			end
+		end
+	end
 end
 
 -- Fill average damage and weapon DPS from whichever of min-max, DPS, or speed the tooltip provided.
@@ -5441,6 +5454,12 @@ TyGearPersonalStatFields = {
 	{ key = "Defense", code = "Def", label = "Defense" },
 	{ key = "AttackPower", code = "AP", label = "Attack Power" },
 	{ key = "SpellPower", code = "SP", label = "Spell Power" },
+	{ key = "ArcaneDamage", code = "Arc", label = "Arcane Damage", school = true },
+	{ key = "FireDamage", code = "Fir", label = "Fire Damage", school = true },
+	{ key = "FrostDamage", code = "Fro", label = "Frost Damage", school = true },
+	{ key = "HolyDamage", code = "Hol", label = "Holy Damage", school = true },
+	{ key = "NatureDamage", code = "Nat", label = "Nature Damage", school = true },
+	{ key = "ShadowDamage", code = "Sha", label = "Shadow Damage", school = true },
 	{ key = "Crit", code = "Cri", label = "Crit" },
 	{ key = "SpellCrit", code = "SC", label = "Spell Crit" },
 	{ key = "Hit", code = "Hit", label = "Hit" },
@@ -5627,6 +5646,14 @@ function TyGearConvertForeverLevelingBISWeights(weights, setup, flbSpec)
 		num(weights.holsplpwr), num(weights.natsplpwr), num(weights.shasplpwr)
 	)
 	if out.SpellPower == 0 then out.SpellPower = E end
+	-- Personal baselines can weight each school. A missing FLB school key stays unset so
+	-- the personal row can default that school to Spell Power. FLB scoring uses the raw table.
+	if weights.arcsplpwr ~= nil then out.ArcaneDamage = num(weights.arcsplpwr) end
+	if weights.firsplpwr ~= nil then out.FireDamage = num(weights.firsplpwr) end
+	if weights.frosplpwr ~= nil then out.FrostDamage = num(weights.frosplpwr) end
+	if weights.holsplpwr ~= nil then out.HolyDamage = num(weights.holsplpwr) end
+	if weights.natsplpwr ~= nil then out.NatureDamage = num(weights.natsplpwr) end
+	if weights.shasplpwr ~= nil then out.ShadowDamage = num(weights.shasplpwr) end
 
 	-- Prefer FLB's hand setup (twohand/held/…). Do not let wand/bow rangedDps redefine it.
 	local setupWeapons = setup and TyGearFLBWeaponsBySetup[setup]
@@ -5898,10 +5925,22 @@ function TyGearNormalizePersonalClassToken(text)
 	return nil
 end
 
+-- School keys scored by Personal weights. A school weight of 0 ignores that school;
+-- it does not fall back to the Spell Power weight.
+TyGearPersonalSchoolStatKeys = {
+	"ArcaneDamage", "FireDamage", "FrostDamage", "HolyDamage", "NatureDamage", "ShadowDamage",
+}
+
 function TyGearPersonalRowFromWeighting(source)
 	local row = {}
 	for _, field in ipairs(TyGearPersonalStatFields) do
-		row[field.key] = TyGearNormalizePersonalStatWeight(source and source[field.key]) or 0
+		local value = source and source[field.key]
+		-- MythicSim and older rows have no school weights. Start each school at Spell Power
+		-- so school damage still scores until the player sets that box.
+		if value == nil and field.school then
+			value = source and source.SpellPower
+		end
+		row[field.key] = TyGearNormalizePersonalStatWeight(value) or 0
 	end
 	if source and type(source.weapons) == "string" and source.weapons ~= "" then
 		row.weapons = source.weapons
@@ -6092,6 +6131,23 @@ function TyGearConvertPawnValuesToWeighting(values)
 	out.Defense = num("DefenseRating")
 	out.AttackPower = strongest("AttackPower", "RangedAttackPower", "FeralAttackPower")
 	out.SpellPower = strongest("SpellPower", "SpellDamage", "Healing")
+	-- Leave a school unset when the scale has no school stat, so the personal row
+	-- can default that school to Spell Power. A present school weight, including 0, is kept.
+	local pawnSchools = {
+		ArcaneDamage = "ArcaneSpellDamage",
+		FireDamage = "FireSpellDamage",
+		FrostDamage = "FrostSpellDamage",
+		HolyDamage = "HolySpellDamage",
+		NatureDamage = "NatureSpellDamage",
+		ShadowDamage = "ShadowSpellDamage",
+	}
+	for field, pawnKey in pairs(pawnSchools) do
+		if values[pawnKey] ~= nil then
+			out[field] = num(pawnKey)
+		else
+			out[field] = nil
+		end
+	end
 	out.Crit = strongest("CritRating", "Crit")
 	out.SpellCrit = num("SpellCritRating")
 	out.Hit = strongest("HitRating", "Hit")
@@ -6200,7 +6256,11 @@ function TyGearCopyMissingPersonalStatWeights(row, defaults)
 	if type(row) ~= "table" or type(defaults) ~= "table" then return end
 	for _, field in ipairs(TyGearPersonalStatFields) do
 		if row[field.key] == nil then
-			row[field.key] = defaults[field.key]
+			if field.school and row.SpellPower ~= nil then
+				row[field.key] = row.SpellPower
+			else
+				row[field.key] = defaults[field.key]
+			end
 		end
 	end
 	if row.weapons == nil and type(defaults.weapons) == "string" and defaults.weapons ~= "" then
@@ -17588,6 +17648,18 @@ local TyGearItemStatsAPIFieldMap = {
 	ITEM_MOD_SPELL_DAMAGE_DONE = "SpellPower",
 	ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = "SpellPower",
 	ITEM_MOD_SPELL_HEALING_DONE = "SpellPower",
+	ITEM_MOD_ARCANE_DAMAGE_DONE = "ArcaneDamage",
+	ITEM_MOD_ARCANE_DAMAGE_DONE_SHORT = "ArcaneDamage",
+	ITEM_MOD_FIRE_DAMAGE_DONE = "FireDamage",
+	ITEM_MOD_FIRE_DAMAGE_DONE_SHORT = "FireDamage",
+	ITEM_MOD_FROST_DAMAGE_DONE = "FrostDamage",
+	ITEM_MOD_FROST_DAMAGE_DONE_SHORT = "FrostDamage",
+	ITEM_MOD_HOLY_DAMAGE_DONE = "HolyDamage",
+	ITEM_MOD_HOLY_DAMAGE_DONE_SHORT = "HolyDamage",
+	ITEM_MOD_NATURE_DAMAGE_DONE = "NatureDamage",
+	ITEM_MOD_NATURE_DAMAGE_DONE_SHORT = "NatureDamage",
+	ITEM_MOD_SHADOW_DAMAGE_DONE = "ShadowDamage",
+	ITEM_MOD_SHADOW_DAMAGE_DONE_SHORT = "ShadowDamage",
 	ITEM_MOD_MANA_REGENERATION = "Mp5",
 	ITEM_MOD_MANA_REGENERATION_SHORT = "Mp5",
 	ITEM_MOD_POWER_REGEN0_SHORT = "Mp5",
@@ -17659,6 +17731,54 @@ function TyGearGetItemStatsTable(itemLink, itemID)
 		stats = tryStats("item:"..tostring(itemID))
 	end
 	return stats
+end
+
+-- School spell-damage lines. "30 - 57 Shadow Damage" is weapon damage and has no "spell".
+-- The fold check uses the same class/spec gate the Spell Power parser already uses.
+TyGearSchoolDamageLines = {
+	{ field = "ArcaneDamage", spells = "damage done by arcane spells and effects", short = "arcane spell damage" },
+	{ field = "FireDamage", spells = "damage done by fire spells and effects", short = "fire spell damage" },
+	{ field = "FrostDamage", spells = "damage done by frost spells and effects", short = "frost spell damage" },
+	{ field = "HolyDamage", spells = "damage done by holy spells and effects", short = "holy spell damage" },
+	{ field = "NatureDamage", spells = "damage done by nature spells and effects", short = "nature spell damage" },
+	{ field = "ShadowDamage", spells = "damage done by shadow spells and effects", short = "shadow spell damage" },
+}
+
+function TyGearSchoolDamageFoldsIntoSpellPower(text, field, class, spec)
+	local strfind = string.find
+	if strfind(text, "spell power", 1, true) or strfind(text, "spell damage", 1, true)
+	or strfind(text, "damage and healing", 1, true) then
+		return true
+	end
+	if field == "FrostDamage" then
+		return spec == "Frost" or class == "MAGE" and spec == "None"
+	elseif field == "FireDamage" then
+		return spec == "Fire" or class == "MAGE" and spec == "None"
+	elseif field == "ArcaneDamage" then
+		return spec == "Arcane" or class == "MAGE" and spec == "None"
+	elseif field == "ShadowDamage" then
+		return class == "WARLOCK"
+	elseif field == "NatureDamage" then
+		return spec == "Balance" or class == "DRUID" and spec == "None"
+	end
+	return false
+end
+
+function TyGearReadSchoolDamageLine(info, text, value, class, spec)
+	if not info or type(text) ~= "string" or not value or value == 0 then return end
+	if not string.find(text, "spell", 1, true) then return end
+	local strfind = string.find
+	local schools = TyGearSchoolDamageLines
+	for i = 1, #schools do
+		local school = schools[i]
+		if strfind(text, school.spells, 1, true) or strfind(text, school.short, 1, true) then
+			info[school.field] = (info[school.field] or 0) + value
+			if TyGearSchoolDamageFoldsIntoSpellPower(text, school.field, class, spec) then
+				info.SchoolSpellPower = (info.SchoolSpellPower or 0) + value
+			end
+			return
+		end
+	end
 end
 
 -- Fill gaps left by tooltip parsing. Uses max() so tooltip enchants/procs are not wiped,
@@ -18167,6 +18287,7 @@ function TyGearReadItemInfo(inventoryID, lootRollID, container, slot, link, tool
 			if L["spirit"] and strfind(text, L["spirit"], 1, true) then info.Spirit = (info.Spirit or 0) + value end
 			if L["armor"] and strfind(text, L["armor"], 1, true) and not strfind(text, "lowers their armor", 1, true) and not strfind(text, "armor penetration", 1, true) then info.Armor = (info.Armor or 0) + value end
 			TyGearReadAttackPowerLine(info, text, value, class)
+			TyGearReadSchoolDamageLine(info, text, value, class, spec)
 			if ((strfind(text, "spell power", 1, true) or strfind(text, "spell damage", 1, true)) or
 				strfind(text, "damage and healing", 1, true) or
 				(strfind(text, "frost spell damage", 1, true) or strfind(text, "damage done by frost spells and effects", 1, true)) and (spec=="Frost" or class=="MAGE" and spec=="None") or
@@ -18793,6 +18914,12 @@ TyGearScoredStats = {
 	"Block",
 	"Defense",
 	"SpellPower",
+	"ArcaneDamage",
+	"FireDamage",
+	"FrostDamage",
+	"HolyDamage",
+	"NatureDamage",
+	"ShadowDamage",
 	"SpellPenetration",
 	"Haste",
 	"Mp5",
@@ -18887,6 +19014,14 @@ function TyGearDetermineItemScore(info, gearSlot, breakdown)
 		for i = 1, #stats do
 			local key = stats[i]
 			local value = info[key]
+			-- Personal mode stores school damage on its own fields. Spell Power must not
+			-- also include the school amount the legacy parser folded in for this spec.
+			if key == "SpellPower" and value and info.SchoolSpellPower
+			and (TyGearCurrentWeightSource == TyGearStatWeightSystemPersonal
+				or (TyGearGetStatWeightSystem and TyGearGetStatWeightSystem() == TyGearStatWeightSystemPersonal)) then
+				value = value - info.SchoolSpellPower
+				if value < 0 then value = 0 end
+			end
 			if value then
 				local weight = w[key] or 0
 				score = score + weight * value
